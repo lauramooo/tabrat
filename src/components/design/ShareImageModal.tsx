@@ -92,8 +92,8 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 export function ShareImageModal({ variants, initialKey, fileName, title = 'Share summary', extra, onClose }: {
   variants: ShareImageVariant[];
   initialKey?: string;
-  /** Web download name, e.g. 'bill-summary.png'. */
-  fileName: string;
+  /** Web download name, e.g. 'bill-summary.png' — or one per variant. */
+  fileName: string | ((key: string) => string);
   title?: string;
   /** Rendered between the preview and the Share button (e.g. a share-code row). */
   extra?: ReactNode;
@@ -154,7 +154,7 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
     if (Platform.OS === 'web') {
       const a = document.createElement('a');
       a.href = previewUri;
-      a.download = fileName;
+      a.download = typeof fileName === 'function' ? fileName(mode) : fileName;
       a.click();
       return;
     }

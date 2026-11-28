@@ -13,7 +13,7 @@ import { GroupHeader, HeaderMonthPicker } from '@/components/GroupHeader';
 import { GroupActionsButton, GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { QuickAddBar } from '@/components/QuickAddBar';
-import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, DatePickerModal, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, Input, PayModal, RunningTotalsCard, SectionLabel, SettleModeBar, SettlementRow, SettleUpShareModal, ModalBackdrop, KeyboardAwareScrollView, MissingPayerNotice } from '@/components/design';
+import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, DatePickerModal, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, Input, PayModal, RunningTotalsCard, SectionLabel, PersonReceiptModal, ReceiptPeopleRow, SettleModeBar, SettlementRow, SettleUpShareModal, ModalBackdrop, KeyboardAwareScrollView, MissingPayerNotice } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { PersonChip } from '@/components/PersonChip';
@@ -449,6 +449,7 @@ export default function HomeDetailScreen() {
   useFocusEffect(useCallback(() => { if (takeGroupEditRequest(id!)) setEditVisible(true); }, [id]));
   const [shareModal, setShareModal] = useState(false);
   const [settleShareVisible, setSettleShareVisible] = useState(false);
+  const [receiptPerson, setReceiptPerson] = useState<string | null>(null);
   const [editVisible, setEditVisible] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [payModal, setPayModal] = useState<{ from: string; to: string; amount: number } | null>(null);
@@ -760,6 +761,14 @@ export default function HomeDetailScreen() {
               <Text style={s.noSettlementNote}>Set a payer on each expense to see who owes who.</Text>
             )}
 
+            {/* Receipts — each person's share, what they paid, and who to Zelle */}
+            {monthExpenses.length > 0 && (
+              <View style={s.section}>
+                <SectionLabel style={{ marginBottom: 8 }}>RECEIPTS</SectionLabel>
+                <ReceiptPeopleRow people={homePeople} onPick={setReceiptPerson} />
+              </View>
+            )}
+
             {personTotals.length === 0 && (
               <View style={s.section}>
                 <SectionLabel style={{ marginBottom: 8 }}>RUNNING TOTALS</SectionLabel>
@@ -786,6 +795,7 @@ export default function HomeDetailScreen() {
                 {totalsExpanded && (
                   <RunningTotalsCard
                     people={[...personTotals].sort((a, b) => sortDesc ? b.amount - a.amount : a.amount - b.amount)}
+                    onPressPerson={(name) => { selectionHaptic(); setReceiptPerson(name); }}
                   />
                 )}
               </View>
@@ -815,6 +825,18 @@ export default function HomeDetailScreen() {
         footerStyle={s.footer}
       />
 
+      {receiptPerson && (
+        <PersonReceiptModal
+          title={home.name}
+          subtitle={`${MONTH_NAMES[viewMonth]} ${viewYear}`}
+          people={homePeople}
+          records={[...monthExpenses].reverse()}
+          payments={myHomePayments}
+          settlements={settlements}
+          initialPerson={receiptPerson}
+          onClose={() => setReceiptPerson(null)}
+        />
+      )}
       {settleShareVisible && (
         <SettleUpShareModal
           title={home.name}

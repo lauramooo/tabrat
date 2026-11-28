@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { Avatar } from '@/components/Avatar';
+import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { fmt } from '@/utils/calculator';
@@ -12,20 +13,22 @@ import { Text } from './Text';
  * The avatar + name + amount list shown under "RUNNING TOTALS" — one canonical version so a
  * style change (trip/[id].tsx is the reference) applies to every screen that uses it.
  */
-export function RunningTotalsCard({ people, currency }: {
+export function RunningTotalsCard({ people, currency, onPressPerson }: {
   people: { name: string; amount: number }[];
   currency?: string;
+  /** Tap a row — opens that person's receipt on trips/homes. */
+  onPressPerson?: (name: string) => void;
 }) {
   return (
     <Card padding={0} row={false} style={[s.card, { marginTop: 10 }]}>
       {people.map((p, i) => (
         <View key={p.name}>
           {i > 0 && <Divider />}
-          <View style={s.row}>
+          <PressBtn style={s.row} onPress={onPressPerson && (() => onPressPerson(p.name))} disabled={!onPressPerson} activeOpacity={0.7} noShadow>
             <Avatar name={p.name} index={i} size={32} />
             <Text style={s.name}>{p.name}</Text>
             <Text style={s.amount}>{fmt(p.amount, currency)}</Text>
-          </View>
+          </PressBtn>
         </View>
       ))}
     </Card>

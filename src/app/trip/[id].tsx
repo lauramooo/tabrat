@@ -15,7 +15,7 @@ import { GroupHeader } from '@/components/GroupHeader';
 import { GroupActionsButton, GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { QuickAddBar } from '@/components/QuickAddBar';
-import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, CurrencyPickerList, DateRangeField, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, IconBadge, Input, PayModal, RunningTotalsCard, SearchInput, SettleModeBar, SettlementRow, SettleUpShareModal, KeyboardAwareScrollView, DROPDOWN_REVEAL, MissingPayerNotice } from '@/components/design';
+import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, CurrencyPickerList, DateRangeField, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, IconBadge, Input, PayModal, RunningTotalsCard, SearchInput, PersonReceiptModal, ReceiptPeopleRow, SettleModeBar, SettlementRow, SettleUpShareModal, KeyboardAwareScrollView, DROPDOWN_REVEAL, MissingPayerNotice } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { PersonChip } from '@/components/PersonChip';
@@ -568,6 +568,7 @@ export default function TripDetailScreen() {
   useFocusEffect(useCallback(() => { if (takeGroupEditRequest(id!)) setEditModalVisible(true); }, [id]));
   const [shareModal, setShareModal] = useState(false);
   const [settleShareVisible, setSettleShareVisible] = useState(false);
+  const [receiptPerson, setReceiptPerson] = useState<string | null>(null);
   const [payModal, setPayModal] = useState<{ from: string; to: string; amount: number } | null>(null);
   const [reopenConfirm, setReopenConfirm] = useState<{ from: string; to: string } | null>(null);
   const [myName, setMyName] = useState('');
@@ -930,6 +931,14 @@ export default function TripDetailScreen() {
           </View>
         )}
 
+        {/* ── Dashboard: Receipts — each person's share, what they paid, and who to Zelle ── */}
+        {tabs.length > 0 && (
+          <View style={s.section}>
+            <Text style={s.sectionLabel}>RECEIPTS</Text>
+            <ReceiptPeopleRow people={tripPeople} onPick={setReceiptPerson} />
+          </View>
+        )}
+
         {/* ── Dashboard: Running totals (always, not filtered by person) ── */}
         {personTotals.length > 0 && (
           <View style={s.section}>
@@ -950,6 +959,7 @@ export default function TripDetailScreen() {
               <RunningTotalsCard
                 people={[...personTotals].sort((a, b) => sortDesc ? b.amount - a.amount : a.amount - b.amount)}
                 currency={tripCurrency}
+                onPressPerson={(name) => { selectionHaptic(); setReceiptPerson(name); }}
               />
             )}
           </View>
@@ -993,6 +1003,19 @@ export default function TripDetailScreen() {
         onClose={() => setFriendsModalVisible(false)} onSave={handleSaveFriends} />
       <EditTripModal visible={editModalVisible} trip={trip} myName={myName}
         onClose={() => setEditModalVisible(false)} onSave={handleSaveTrip} onLivePreview={setEditHeaderPreview} />
+      {receiptPerson && (
+        <PersonReceiptModal
+          title={trip.name}
+          subtitle={fmtDateRange(trip.startDate, trip.endDate) || undefined}
+          people={tripPeople}
+          currency={tripCurrency}
+          records={[...convertedTabs].reverse()}
+          payments={myTripPayments}
+          settlements={settlement}
+          initialPerson={receiptPerson}
+          onClose={() => setReceiptPerson(null)}
+        />
+      )}
       {settleShareVisible && (
         <SettleUpShareModal
           title={trip.name}
