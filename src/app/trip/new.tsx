@@ -185,7 +185,7 @@ export default function NewTripScreen() {
               </PressBtn>
             )}
           />
-          <Dropdown mode="inline" visible={showDrop} position={{ top: InputMetrics.height + 4 }} onClose={() => setFriendDropOpen(false)}>
+          <Dropdown mode="inline" visible={showDrop} position={{ top: 4 }} onClose={() => setFriendDropOpen(false)}>
             {filteredFriends.map((f) => (
               <DropdownRow key={f.id} icon={<UserIcon size={15} color={C.textSub} />} onPress={() => addPerson(f.name)}>
                 <Text style={s.friendDropName}>{f.name}</Text>

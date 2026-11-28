@@ -31,6 +31,7 @@ import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import type { SplitRecord, Person } from '@/types';
 import { Text, TextInput } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
+import { openTripExpense } from '@/utils/openExpense';
 
 
 const SCREEN_H = Dimensions.get('window').height;
@@ -353,7 +354,7 @@ function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePreview }
                   )}
                 />
               </Pressable>
-              <Dropdown mode="inline" visible={showDrop} position={{ top: InputMetrics.height + 4 }} onClose={() => setFriendDropOpen(false)}>
+              <Dropdown mode="inline" visible={showDrop} position={{ top: 4 }} onClose={() => setFriendDropOpen(false)}>
                 {filteredFriends.map((f) => (
                   <DropdownRow key={f.id} icon={<UserIcon size={15} color={C.textSub} />} onPress={() => { addPerson(f.name); setFriendSearch(''); setFriendDropOpen(false); }}>
                     <Text style={s.friendDropName}>{f.name}</Text>
@@ -797,14 +798,7 @@ export default function TripDetailScreen() {
 
         <MissingPayerNotice
           expenses={tabs.filter((t) => !t.paidByName)}
-          onOpen={(e) => {
-            if (e.source === 'manual') {
-              router.push({ pathname: '/trip/manual-entry' as any, params: { tripId: id!, expenseId: e.id, direct: 'true' } });
-            } else {
-              useSplitStore.getState().loadSplit(e, true);
-              router.push('/summary');
-            }
-          }}
+          onOpen={(e) => openTripExpense(router, e, id!)}
         />
 
         {/* ── Dashboard: Who owes who (always, not filtered by person) ── */}

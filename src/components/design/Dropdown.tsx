@@ -17,13 +17,14 @@ export function Dropdown({
   /**
    * 'modal' (default): detached floating card rendered in a native Modal, positioned from
    * window coordinates (measureInWindow). Best for tap-to-pick pickers (currency, category…).
-   * 'inline': absolutely positioned in the normal view tree — no Modal, no backdrop. Required
-   * whenever the anchor is a live TextInput that must stay focused while the dropdown is open
-   * (e.g. type-ahead search): a Modal steals native focus from the input the instant it mounts,
-   * and its full-screen backdrop blocks touches on everything else on screen while it's up.
-   * The nearest ancestor should be `position:'relative'` with a raised `zIndex` while open, since
-   * the card spans the full width of that ancestor (left:0, right:0) — `position.top` is the only
-   * coordinate that matters here.
+   * 'inline': part of the normal layout, right under its anchor — no Modal, no backdrop.
+   * Required whenever the anchor is a live TextInput that must stay focused while the dropdown is
+   * open (e.g. type-ahead search): a Modal steals native focus from the input the instant it
+   * mounts, and its full-screen backdrop blocks touches on everything else on screen while it's up.
+   * Render it directly after the anchor; `position.top` is the gap between them. It takes up real
+   * space (pushing what's below down) rather than floating over it, because native only delivers
+   * taps to views inside their parent's bounds — a card hanging off the bottom of its parent
+   * showed its rows but swallowed every tap on them.
    */
   mode?: 'modal' | 'inline';
 }) {
@@ -37,7 +38,7 @@ export function Dropdown({
       // blur — so a normal-length click unmounted the row before its click landed. Keeping focus
       // on the input (as keyboardShouldPersistTaps does on native) lets the row's press go through.
       <View
-        style={[styles.card, styles.inlineCard, { top: position.top, maxHeight }, style]}
+        style={[styles.card, styles.inlineCard, { marginTop: position.top ?? 0, maxHeight }, style]}
         {...(Platform.OS === 'web' ? { onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault() } : {})}
       >
         {content}
@@ -68,5 +69,5 @@ const styles = StyleSheet.create({
     boxShadow: '0px 4px 12px rgba(0,0,0,0.12)',
     elevation: 6,
   },
-  inlineCard: { left: 0, right: 0, zIndex: 20 },
+  inlineCard: { position: 'relative' },
 });

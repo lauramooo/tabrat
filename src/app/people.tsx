@@ -10,7 +10,6 @@ import { PersonChip } from '@/components/PersonChip';
 import { Button, Dropdown, DropdownRow, FieldLabel, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { sortWithMeFirst } from '@/utils/sortPeople';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
@@ -161,7 +160,7 @@ export default function PeopleScreen() {
                 </PressBtn>
               )}
             />
-            <Dropdown mode="inline" visible={showDrop} position={{ top: InputMetrics.height + 6 }} onClose={() => setFriendDropOpen(false)}>
+            <Dropdown mode="inline" visible={showDrop} position={{ top: 6 }} onClose={() => setFriendDropOpen(false)}>
               {filteredFriends.map((f) => (
                 <DropdownRow key={f.id} icon={<UserIcon size={15} color={C.textSub} />} onPress={() => { lightHaptic(); handleAdd(f.name); }}>
                   <Text style={styles.dropName}>{f.name}</Text>

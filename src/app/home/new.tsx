@@ -9,7 +9,6 @@ import { Button, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, Keyboard
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { PersonChip } from '@/components/PersonChip';
-import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { sortWithMeFirst } from '@/utils/sortPeople';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
@@ -151,7 +150,7 @@ export default function NewHomeScreen() {
               </PressBtn>
             )}
           />
-          <Dropdown mode="inline" visible={showDrop} position={{ top: InputMetrics.height + 4 }} onClose={() => setFriendDropOpen(false)}>
+          <Dropdown mode="inline" visible={showDrop} position={{ top: 4 }} onClose={() => setFriendDropOpen(false)}>
             {filteredFriends.map((f) => (
               <DropdownRow key={f.id} icon={<UserIcon size={15} color={C.textSub} />} onPress={() => addMember(f.name)}>
                 <Text style={s.friendDropName}>{f.name}</Text>

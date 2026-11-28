@@ -960,6 +960,9 @@ export const useSplitStore = create<SplitState>()(
           currency: record.currency ?? DEFAULT_CURRENCY,
           splitSaved: viewMode,
           savedSplitId: record.id,
+          // The bill's own trip/home (not whatever was open last), so Done goes back to the trip.
+          activeTripId: record.tripId ?? null,
+          activeHomeId: record.homeId ?? null,
         });
       },
     }),

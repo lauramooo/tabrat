@@ -133,7 +133,8 @@ export default function ManualEntryScreen() {
     setStartDate(record.receiptDate ?? today);
     setEndDate(record.receiptEndDate ?? '');
     setCategory(record.expenseCategory ?? null);
-    setAmountText(record.total > 0 ? String(record.total) : '');
+    // Rounded to cents — a total summed from shares can carry float noise (87.30000000000001).
+    setAmountText(record.total > 0 ? String(Math.round(record.total * 100) / 100) : '');
     setParticipants(record.people);
     setPaidByName(record.paidByName ?? null);
     setCovered(record.coveredPeople ?? []);

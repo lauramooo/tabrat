@@ -28,6 +28,7 @@ import { applyTextShortcuts } from '@/utils/text';
 import type { SplitRecord } from '@/types';
 import { Text, TextInput } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
+import { openTripExpense } from '@/utils/openExpense';
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
@@ -538,7 +539,7 @@ export default function TripExpensesScreen() {
                   <View style={{ gap: 8 }}>
                     {group.items.map((tab) => (
                       <ExpenseRow key={tab.id} tab={tab} catColor={catColorByLabel.get(tab.expenseCategory ?? 'Other')}
-                        onEdit={() => router.push({ pathname: '/trip/manual-entry' as any, params: { tripId: tripId!, expenseId: tab.id, direct: 'true' } })}
+                        onEdit={() => openTripExpense(router, tab, tripId!)}
                         onDelete={() => { lightHaptic(); deleteHistory(tab.id); }}
                         onUnlink={() => { lightHaptic(); setUnlinkTab(tab); }}
                         onLongPress={() => showExpenseActions(tab)}
@@ -552,7 +553,7 @@ export default function TripExpensesScreen() {
             <View style={{ gap: 8 }}>
               {filteredTabs.map((tab) => (
                 <ExpenseRow key={tab.id} tab={tab} catColor={catColorByLabel.get(tab.expenseCategory ?? 'Other')}
-                  onEdit={() => router.push({ pathname: '/trip/manual-entry' as any, params: { tripId: tripId!, expenseId: tab.id, direct: 'true' } })}
+                  onEdit={() => openTripExpense(router, tab, tripId!)}
                   onDelete={() => { lightHaptic(); deleteHistory(tab.id); }}
                   onUnlink={() => { lightHaptic(); setUnlinkTab(tab); }}
                   onLongPress={() => showExpenseActions(tab)}
