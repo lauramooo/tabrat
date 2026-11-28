@@ -63,3 +63,24 @@ export function fmtDateRange(start: Date | string, end?: Date | string | null): 
   }
   return `${fmtMonthAbbr(s)} ${s.getDate()}, ${s.getFullYear()} - ${fmtMonthAbbr(e)} ${e.getDate()}, ${e.getFullYear()}`;
 }
+
+/** "Nov 3, 2026" → "2026-11-03"; '' when it isn't in that shape. */
+export function displayDateToISO(d: string): string {
+  const m = d.match(/^(\w+)\s+(\d+),\s*(\d+)$/);
+  if (!m) return '';
+  const months: Record<string, string> = {
+    Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
+    Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12',
+  };
+  return `${m[3]}-${months[m[1]] ?? '01'}-${m[2].padStart(2, '0')}`;
+}
+
+/** The day an expense counts toward (YYYY-MM-DD): its receipt date, else the day it was saved. */
+export function expenseISODate(r: { date: string; receiptDate?: string }): string {
+  if (r.receiptDate) {
+    const iso = displayDateToISO(r.receiptDate);
+    if (iso) return iso;
+  }
+  const d = new Date(r.date);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}

@@ -1,15 +1,15 @@
 import { StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { PersonChip } from '@/components/PersonChip';
-import { SendIcon } from '@/components/FigmaIcons';
+import { ReceiptIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { fmt, personReceipt, type PersonReceipt, type Settlement, type SettleMode } from '@/utils/calculator';
+import { fmt, type PersonReceipt, type Settlement, type SettleMode } from '@/utils/calculator';
 import { fmtDateShort } from '@/utils/date';
 import { lightHaptic, selectionHaptic } from '@/utils/haptics';
 import { Button } from './Button';
 import { Divider } from './Divider';
-import { ShareCardHeader, ShareImageModal, shareCardStyles } from './ShareImageModal';
+import { ShareCardHeader, shareCardStyles } from './ShareImageModal';
 import { Text } from './Text';
 
 export const SETTLE_MODE_LABELS: Record<SettleMode, string> = {
@@ -19,13 +19,14 @@ export const SETTLE_MODE_LABELS: Record<SettleMode, string> = {
 const SETTLE_MODES: SettleMode[] = ['simple', 'fewer'];
 
 /**
- * Simple / Fewer payments toggle + Share button that sits under a WHO OWES WHO label —
+ * Simple / Fewer payments toggle + Receipts button (opens the receipts page, where it can be
+ * shared) that sits under a WHO OWES WHO label —
  * shared by trip/[id].tsx and home/[id].tsx so both settle-up dashboards stay identical.
  */
-export function SettleModeBar({ mode, onModeChange, onShare }: {
+export function SettleModeBar({ mode, onModeChange, onOpenReceipts }: {
   mode: SettleMode;
   onModeChange: (mode: SettleMode) => void;
-  onShare: () => void;
+  onOpenReceipts: () => void;
 }) {
   return (
     <View style={s.bar}>
@@ -35,80 +36,13 @@ export function SettleModeBar({ mode, onModeChange, onShare }: {
             onPress={() => { lightHaptic(); onModeChange(m); }} />
         ))}
       </View>
-      <Button variant="secondary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />}
-        onPress={() => { selectionHaptic(); onShare(); }} />
+      <Button variant="secondary" size="small" label="Receipts" icon={<ReceiptIcon color={C.text} size={13} />}
+        onPress={() => { selectionHaptic(); onOpenReceipts(); }} />
     </View>
   );
 }
 
-function SettleUpCardContent({ settlements, people, currency, title, subtitle, mode }: {
-  settlements: Settlement[]; people: string[]; currency?: string; title: string; subtitle?: string; mode: SettleMode;
-}) {
-  return (
-    <>
-      <ShareCardHeader title={title} subtitle={subtitle} />
-      <Text style={s.cardCaption}>
-        {mode === 'simple' ? 'Who owes who' : 'Who owes who · fewer payments'}
-      </Text>
-      {settlements.length === 0 && <Text style={s.cardEmpty}>Everyone&apos;s settled up</Text>}
-      {settlements.map((t, i) => {
-        const idx = people.indexOf(t.from);
-        return (
-          <View key={`${t.from}→${t.to}`}>
-            <View style={shareCardStyles.row}>
-              <Avatar name={t.from} index={idx >= 0 ? idx : i} size={32} twoLetter />
-              <View style={{ flex: 1 }}>
-                <Text style={shareCardStyles.personName} numberOfLines={1}>{t.from}</Text>
-                <Text style={s.cardPays} numberOfLines={1}>pays {t.to}</Text>
-              </View>
-              <Text style={shareCardStyles.bigAmount}>{fmt(t.amount, currency)}</Text>
-            </View>
-            {i < settlements.length - 1 && <View style={shareCardStyles.sep} />}
-          </View>
-        );
-      })}
-    </>
-  );
-}
-
-function settleUpAsText(settlements: Settlement[], currency: string | undefined, title: string, subtitle?: string) {
-  const header = [title, subtitle].filter(Boolean).join(' — ');
-  const lines = settlements.length
-    ? settlements.map((t) => `${t.from} pays ${t.to} ${fmt(t.amount, currency)}`)
-    : ["Everyone's settled up"];
-  return [header, '', 'Who owes who', ...lines].join('\n');
-}
-
-/** Share-as-image sheet for a trip/home's who owes who, with both settle modes to pick from. */
-export function SettleUpShareModal({ title, subtitle, people, currency, settlements, initialMode, onClose }: {
-  title: string;
-  subtitle?: string;
-  /** Group's people in display order — keeps avatar colors matching the dashboard. */
-  people: string[];
-  currency?: string;
-  settlements: Record<SettleMode, Settlement[]>;
-  initialMode: SettleMode;
-  onClose: () => void;
-}) {
-  return (
-    <ShareImageModal
-      title="Share who owes who"
-      fileName="who-owes-who.png"
-      initialKey={initialMode}
-      onClose={onClose}
-      variants={SETTLE_MODES.map((m) => ({
-        key: m,
-        label: SETTLE_MODE_LABELS[m],
-        content: <SettleUpCardContent settlements={settlements[m]} people={people} currency={currency} title={title} subtitle={subtitle} mode={m} />,
-        text: settleUpAsText(settlements[m], currency, title, subtitle),
-      }))}
-    />
-  );
-}
-
 // -- Per-person receipt ----------------------------------------------------------
-
-type ReceiptRecord = Parameters<typeof personReceipt>[0][number];
 
 function ReceiptSection({ label }: { label: string }) {
   return <Text style={s.rSection}>{label}</Text>;
@@ -146,7 +80,7 @@ function lineSub(date: string | undefined, rest: string) {
   return [d, rest].filter(Boolean).join(' · ');
 }
 
-function PersonReceiptContent({ person, index, receipt: r, currency, title, subtitle }: {
+export function PersonReceiptContent({ person, index, receipt: r, currency, title, subtitle }: {
   person: string; index: number; receipt: PersonReceipt; currency?: string; title: string; subtitle?: string;
 }) {
   const settled = r.toSend.length === 0 && r.toReceive.length === 0;
@@ -203,7 +137,7 @@ function PersonReceiptContent({ person, index, receipt: r, currency, title, subt
   );
 }
 
-function personReceiptText(person: string, r: PersonReceipt, currency: string | undefined, title: string, subtitle?: string) {
+export function personReceiptText(person: string, r: PersonReceipt, currency: string | undefined, title: string, subtitle?: string) {
   const lines = [`${person} — ${[title, subtitle].filter(Boolean).join(' · ')}`, '', 'Your share'];
   for (const x of r.shares) lines.push(`  ${x.name} (${paidByLabel(x.paidBy)}) ${fmt(x.amount, currency)}`);
   lines.push(`Your share total: ${fmt(r.shareTotal, currency)}`);
@@ -224,45 +158,76 @@ function personReceiptText(person: string, r: PersonReceipt, currency: string | 
   return lines.join('\n');
 }
 
-/**
- * Receipt-style image for each person in a trip/home: their share of every expense (and who paid
- * it), what they paid, payments already made, and exactly who to Zelle. Pick the person with the
- * toggle; `settlements` should be the same who owes who the dashboard shows, so the two agree.
- */
-export function PersonReceiptModal({ title, subtitle, people, currency, records, payments, settlements, initialPerson, onClose }: {
+// -- Everyone summary --------------------------------------------------------------
+
+const balanceLabel = (balance: number, currency?: string) =>
+  Math.abs(balance) < 0.005 ? 'Even' : balance > 0 ? `Gets ${fmt(balance, currency)}` : `Owes ${fmt(-balance, currency)}`;
+
+/** One card with everybody: each person's share and what they paid, then every Zelle to make. */
+export function EveryoneReceiptContent({ people, receipts, settlements, currency, title, subtitle, mode }: {
+  people: string[];
+  receipts: Record<string, PersonReceipt>;
+  settlements: Settlement[];
+  currency?: string;
   title: string;
   subtitle?: string;
-  people: string[];
-  currency?: string;
-  records: ReceiptRecord[];
-  payments: Array<{ from: string; to: string; amount: number }>;
-  settlements: Settlement[];
-  initialPerson?: string;
-  onClose: () => void;
+  mode: SettleMode;
 }) {
+  const groupTotal = people.reduce((sum, p) => sum + (receipts[p]?.shareTotal ?? 0), 0);
   return (
-    <ShareImageModal
-      title="Receipts"
-      fileName={(name) => `${name}-receipt.png`}
-      initialKey={initialPerson}
-      onClose={onClose}
-      variants={people.map((person, i) => {
-        const receipt = personReceipt(records, payments, settlements, person);
-        return {
-          key: person,
-          label: person,
-          content: <PersonReceiptContent person={person} index={i} receipt={receipt} currency={currency} title={title} subtitle={subtitle} />,
-          text: personReceiptText(person, receipt, currency, title, subtitle),
-        };
+    <>
+      <ShareCardHeader title={title} subtitle={subtitle} />
+
+      <ReceiptSection label="Everyone" />
+      {people.map((p, i) => {
+        const r = receipts[p];
+        if (!r) return null;
+        return (
+          <View key={p} style={shareCardStyles.row}>
+            <Avatar name={p} index={i} size={32} twoLetter />
+            <View style={{ flex: 1 }}>
+              <Text style={s.rName} numberOfLines={1}>{p}</Text>
+              <Text style={s.rSub} numberOfLines={1}>Share {fmt(r.shareTotal, currency)} · Paid {fmt(r.paidTotal, currency)}</Text>
+            </View>
+            <Text style={[s.rAmt, r.balance > 0.005 && { color: C.success }, r.balance < -0.005 && { color: C.error }]}>
+              {balanceLabel(r.balance, currency)}
+            </Text>
+          </View>
+        );
       })}
-    />
+      <ReceiptTotal label="Group total" amount={groupTotal} currency={currency} />
+
+      <View style={s.rSettleBox}>
+        <Text style={s.rSettleTitle}>{settlements.length === 0 ? 'All square' : 'Who Zelles who'}</Text>
+        {mode === 'fewer' && settlements.length > 0 && <Text style={s.rSub}>Fewer payments — some go to someone you didn&apos;t share a bill with</Text>}
+        {settlements.map((t) => (
+          <View key={`${t.from}→${t.to}`} style={s.rLine}>
+            <Text style={[s.rName, { flex: 1 }]} numberOfLines={1}>{t.from} Zelles {t.to}</Text>
+            <Text style={s.rTotalAmt}>{fmt(t.amount, currency)}</Text>
+          </View>
+        ))}
+      </View>
+    </>
   );
 }
 
-/** "RECEIPTS" row: one chip per person, opening that person's receipt. */
-export function ReceiptPeopleRow({ people, onPick }: { people: string[]; onPick: (person: string) => void }) {
+export function everyoneReceiptText(people: string[], receipts: Record<string, PersonReceipt>, settlements: Settlement[], currency: string | undefined, title: string, subtitle?: string) {
+  const lines = [[title, subtitle].filter(Boolean).join(' — '), ''];
+  for (const p of people) {
+    const r = receipts[p];
+    if (r) lines.push(`${p}: share ${fmt(r.shareTotal, currency)}, paid ${fmt(r.paidTotal, currency)} — ${balanceLabel(r.balance, currency).toLowerCase()}`);
+  }
+  lines.push('');
+  if (settlements.length === 0) lines.push('All square');
+  for (const t of settlements) lines.push(`${t.from} Zelles ${t.to} ${fmt(t.amount, currency)}`);
+  return lines.join('\n');
+}
+
+/** "RECEIPTS" row: an Everyone chip, then one per person — each opens the receipts page there. */
+export function ReceiptPeopleRow({ people, onPick }: { people: string[]; onPick: (person: string | null) => void }) {
   return (
     <View style={s.chips}>
+      <PersonChip name="Everyone" index={people.length} selected={false} onPress={() => { selectionHaptic(); onPick(null); }} />
       {people.map((p, i) => (
         <PersonChip key={p} name={p} index={i} onPress={() => { selectionHaptic(); onPick(p); }} />
       ))}
@@ -284,7 +249,4 @@ const s = StyleSheet.create({
   rSettleTitle: { fontFamily: 'Poppins_900Black', fontSize: 18, color: '#1a1a1a' },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
   toggle: { flexDirection: 'row', gap: 8, flexShrink: 1, flexWrap: 'wrap' },
-  cardCaption: { ...Type.fieldLabel, color: C.textSub, textAlign: 'center', textTransform: 'uppercase', marginBottom: 4 },
-  cardEmpty: { ...Type.cardDesc, color: C.textSub, textAlign: 'center', paddingVertical: 8 },
-  cardPays: { ...Type.cardDesc, color: C.textSub, marginTop: -2 },
 });

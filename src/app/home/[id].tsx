@@ -13,7 +13,7 @@ import { GroupHeader, HeaderMonthPicker } from '@/components/GroupHeader';
 import { GroupActionsButton, GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { QuickAddBar } from '@/components/QuickAddBar';
-import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, DatePickerModal, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, Input, PayModal, RunningTotalsCard, SectionLabel, PersonReceiptModal, ReceiptPeopleRow, SettleModeBar, SettlementRow, SettleUpShareModal, ModalBackdrop, KeyboardAwareScrollView, MissingPayerNotice } from '@/components/design';
+import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, DatePickerModal, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, Input, PayModal, RunningTotalsCard, SectionLabel, ReceiptPeopleRow, SettleModeBar, SettlementRow, ModalBackdrop, KeyboardAwareScrollView, MissingPayerNotice } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { PersonChip } from '@/components/PersonChip';
@@ -22,10 +22,11 @@ import { useSplitStore } from '@/store/useSplitStore';
 import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
 import { calculateTripSettlement, fmt, settlementBreakdown, toSettlementTabs, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
 import { getCategoryData } from '@/utils/categoryColors';
-import { fmtDate, parseLocalDate } from '@/utils/date';
+import { fmtDate, parseLocalDate, expenseISODate, displayDateToISO } from '@/utils/date';
 import { mediumHaptic, selectionHaptic, lightHaptic } from '@/utils/haptics';
 import { layoutPieSegments, roundedSegmentPath } from '@/utils/pieLayout';
 import { Text, TextInput } from '@/components/design/Text';
+import { useHomeSettleUp } from '@/utils/useSettleUp';
 import { joinInviteMessage } from '@/utils/joinCode';
 
 const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -35,24 +36,7 @@ const DEFAULT_HOME_CATEGORIES = [
   'Repairs', 'Insurance', 'Subscriptions', 'Household', 'Other',
 ];
 
-function toISO(d: string): string {
-  const m = d.match(/^(\w+)\s+(\d+),\s*(\d+)$/);
-  if (!m) return '';
-  const months: Record<string, string> = {
-    Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
-    Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12',
-  };
-  return `${m[3]}-${months[m[1]] ?? '01'}-${m[2].padStart(2, '0')}`;
-}
 
-function getHomeExpenseDate(r: { date: string; receiptDate?: string }): string {
-  if (r.receiptDate) {
-    const iso = toISO(r.receiptDate);
-    if (iso) return iso;
-  }
-  const d = new Date(r.date);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 function fromISO(d: string): string {
   if (!d) return '';
   const [y, mo, day] = d.split('-');
@@ -60,7 +44,7 @@ function fromISO(d: string): string {
   return `${months[parseInt(mo, 10) - 1]} ${parseInt(day, 10)}, ${y}`;
 }
 function parseDateDisplay(d: string): Date {
-  const iso = toISO(d);
+  const iso = displayDateToISO(d);
   const dt = iso ? new Date(iso + 'T00:00:00') : parseLocalDate(d);
   return isNaN(dt.getTime()) ? new Date() : dt;
 }
@@ -212,7 +196,7 @@ function HomeDatePickerRow({ label, value, onChange }: { label: string; value: s
           <Text style={[s.editDateText, !value && { color: C.textDim }]}>{value || label}</Text>
           {createElement('input', {
             type: 'date',
-            value: toISO(value),
+            value: displayDateToISO(value),
             onChange: (e: any) => { const v = e.target.value; if (v) onChange(fromISO(v)); },
             style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, cursor: 'pointer', border: 'none', outline: 'none' } as any,
           })}
@@ -409,7 +393,7 @@ function EditHomeModal({
           <View style={{ flexDirection: 'row', gap: 10, paddingTop: 8, justifyContent: 'flex-end' }}>
             <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
             <Button variant="primary" size="small" label="Save"
-              onPress={() => { if (!name.trim()) return; mediumHaptic(); onSave(name.trim(), emoji, members, toISO(startDate), endDate ? toISO(endDate) : ''); onClose(); }}
+              onPress={() => { if (!name.trim()) return; mediumHaptic(); onSave(name.trim(), emoji, members, displayDateToISO(startDate), endDate ? displayDateToISO(endDate) : ''); onClose(); }}
             />
           </View>
         </Pressable>
@@ -441,15 +425,12 @@ export default function HomeDetailScreen() {
   // The actions menu renders in a full-screen Modal, ignoring the header's own layout — position
   // it using the safe-area inset plus the standard native header content height so it lands just
   // under the header button regardless of device, matching BillHeader's actions menu.
-  const { homes, history, homePayments, settleMode, setSettleMode, deleteHome, closeHome, reopenHome, updateHome, addHomePayment, removeHomePaymentsFor, saveHomeExpenseDirectly } = useSplitStore();
+  const { homePayments, settleMode, setSettleMode, deleteHome, closeHome, reopenHome, updateHome, addHomePayment, removeHomePaymentsFor, saveHomeExpenseDirectly } = useSplitStore();
 
-  const home = homes.find((h) => h.id === id);
   const [actionsModal, setActionsModal] = useState(false);
   // Edit picked from the Expenses tab's ⋮ menu lands back here with the edit form open.
   useFocusEffect(useCallback(() => { if (takeGroupEditRequest(id!)) setEditVisible(true); }, [id]));
   const [shareModal, setShareModal] = useState(false);
-  const [settleShareVisible, setSettleShareVisible] = useState(false);
-  const [receiptPerson, setReceiptPerson] = useState<string | null>(null);
   const [editVisible, setEditVisible] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [payModal, setPayModal] = useState<{ from: string; to: string; amount: number } | null>(null);
@@ -466,19 +447,10 @@ export default function HomeDetailScreen() {
   const [scopeDropPos, setScopeDropPos] = useState<{ top: number; right: number } | null>(null);
   const scopeBtnRef = useRef<View>(null);
 
-  const homeExpenses = useMemo(() =>
-    history.filter((r) => r.homeId === id).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
-    [history, id],
-  );
-
-  const monthExpenses = useMemo(() =>
-    homeExpenses.filter((r) => {
-      const iso = getHomeExpenseDate(r);
-      const [y, mo] = iso.split('-').map(Number);
-      return y === viewYear && mo - 1 === viewMonth;
-    }),
-    [homeExpenses, viewYear, viewMonth],
-  );
+  const { home, monthExpenses, payments: myHomePayments, settlement: settlements } = useHomeSettleUp(id, viewYear, viewMonth);
+  // Receipts page for the month being viewed — the Everyone summary, or one person's receipt.
+  const openReceipts = (person?: string | null) =>
+    router.push({ pathname: '/receipts' as any, params: { homeId: id!, year: String(viewYear), month: String(viewMonth), ...(person ? { person } : {}) } });
 
   const personTotals = useMemo(() => {
     const totals: Record<string, number> = {};
@@ -495,28 +467,6 @@ export default function HomeDetailScreen() {
   }, [monthExpenses]);
 
   const { catData, catTotal } = useMemo(() => getCategoryData(monthExpenses, scopePerson), [monthExpenses, scopePerson]);
-
-  const myHomePayments = useMemo(() =>
-    (homePayments ?? []).filter((p) => {
-      if (p.homeId !== id) return false;
-      const d = new Date(p.date);
-      return d.getFullYear() === viewYear && d.getMonth() === viewMonth;
-    }),
-    [homePayments, id, viewYear, viewMonth],
-  );
-
-  const settlementInput = useMemo(() => [
-    ...toSettlementTabs(monthExpenses),
-    ...myHomePayments.map((p) => ({
-      paidByName: p.from,
-      personAmounts: [{ name: p.to, amount: p.amount }],
-    })),
-  ], [monthExpenses, myHomePayments]);
-
-  const settlements = useMemo(() =>
-    calculateTripSettlement(settlementInput, settleMode),
-    [settlementInput, settleMode],
-  );
 
   const visibleSettlement = useMemo(() =>
     scopePerson ? settlements.filter((t) => t.from === scopePerson || t.to === scopePerson) : settlements,
@@ -690,7 +640,7 @@ export default function HomeDetailScreen() {
             {visibleSettlement.length > 0 && (
               <View style={s.section}>
                 <SectionLabel style={{ marginBottom: 8 }}>WHO OWES WHO</SectionLabel>
-                <SettleModeBar mode={settleMode} onModeChange={setSettleMode} onShare={() => setSettleShareVisible(true)} />
+                <SettleModeBar mode={settleMode} onModeChange={setSettleMode} onOpenReceipts={() => openReceipts()} />
                 <View style={{ gap: 8 }}>
                   {visibleSettlement.map((txn, i) => {
                     const fromIdx = homePeople.indexOf(txn.from);
@@ -765,7 +715,7 @@ export default function HomeDetailScreen() {
             {monthExpenses.length > 0 && (
               <View style={s.section}>
                 <SectionLabel style={{ marginBottom: 8 }}>RECEIPTS</SectionLabel>
-                <ReceiptPeopleRow people={homePeople} onPick={setReceiptPerson} />
+                <ReceiptPeopleRow people={homePeople} onPick={openReceipts} />
               </View>
             )}
 
@@ -795,7 +745,7 @@ export default function HomeDetailScreen() {
                 {totalsExpanded && (
                   <RunningTotalsCard
                     people={[...personTotals].sort((a, b) => sortDesc ? b.amount - a.amount : a.amount - b.amount)}
-                    onPressPerson={(name) => { selectionHaptic(); setReceiptPerson(name); }}
+                    onPressPerson={(name) => { selectionHaptic(); openReceipts(name); }}
                   />
                 )}
               </View>
@@ -825,28 +775,6 @@ export default function HomeDetailScreen() {
         footerStyle={s.footer}
       />
 
-      {receiptPerson && (
-        <PersonReceiptModal
-          title={home.name}
-          subtitle={`${MONTH_NAMES[viewMonth]} ${viewYear}`}
-          people={homePeople}
-          records={[...monthExpenses].reverse()}
-          payments={myHomePayments}
-          settlements={settlements}
-          initialPerson={receiptPerson}
-          onClose={() => setReceiptPerson(null)}
-        />
-      )}
-      {settleShareVisible && (
-        <SettleUpShareModal
-          title={home.name}
-          subtitle={`${MONTH_NAMES[viewMonth]} ${viewYear}`}
-          people={homePeople}
-          settlements={{ simple: calculateTripSettlement(settlementInput, 'simple'), fewer: calculateTripSettlement(settlementInput, 'fewer') }}
-          initialMode={settleMode}
-          onClose={() => setSettleShareVisible(false)}
-        />
-      )}
       {payModal && (
         <PayModal
           from={payModal.from} to={payModal.to} maxAmount={payModal.amount}

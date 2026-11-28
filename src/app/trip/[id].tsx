@@ -15,7 +15,7 @@ import { GroupHeader } from '@/components/GroupHeader';
 import { GroupActionsButton, GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { QuickAddBar } from '@/components/QuickAddBar';
-import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, CurrencyPickerList, DateRangeField, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, IconBadge, Input, PayModal, RunningTotalsCard, SearchInput, PersonReceiptModal, ReceiptPeopleRow, SettleModeBar, SettlementRow, SettleUpShareModal, KeyboardAwareScrollView, DROPDOWN_REVEAL, MissingPayerNotice } from '@/components/design';
+import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, CurrencyPickerList, DateRangeField, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, IconBadge, Input, PayModal, RunningTotalsCard, SearchInput, ReceiptPeopleRow, SettleModeBar, SettlementRow, KeyboardAwareScrollView, DROPDOWN_REVEAL, MissingPayerNotice } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { PersonChip } from '@/components/PersonChip';
@@ -24,7 +24,7 @@ import { useSplitStore } from '@/store/useSplitStore';
 import { calculateTripSettlement, fmt, settlementBreakdown, toSettlementTabs, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
 import { fmtDate, fmtDateRange } from '@/utils/date';
 import { getCategoryData } from '@/utils/categoryColors';
-import { convertToBase, useExchangeRates } from '@/utils/currency';
+import { useTripSettleUp } from '@/utils/useSettleUp';
 import { layoutPieSegments, roundedSegmentPath } from '@/utils/pieLayout';
 import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
@@ -32,28 +32,11 @@ import type { SplitRecord, Person } from '@/types';
 import { Text, TextInput } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
 
-function getExpenseISODate(r: SplitRecord): string {
-  if (r.receiptDate) {
-    const iso = toISO(r.receiptDate);
-    if (iso) return iso;
-  }
-  const d = new Date(r.date);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 const SCREEN_H = Dimensions.get('window').height;
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
-function toISO(d: string): string {
-  const m = d.match(/^(\w+)\s+(\d+),\s*(\d+)$/);
-  if (!m) return '';
-  const months: Record<string, string> = {
-    Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
-    Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12',
-  };
-  return `${m[3]}-${months[m[1]] ?? '01'}-${m[2].padStart(2, '0')}`;
-}
 // ── Pie donut (SVG ring, rounded segment caps) ─────────────────────────────────
 
 const PIE_SIZE = 140;
@@ -554,7 +537,7 @@ export default function TripDetailScreen() {
   // The actions menu renders in a full-screen Modal, ignoring the header's own layout — position
   // it using the safe-area inset plus the standard native header content height so it lands just
   // under the header button regardless of device, matching BillHeader's actions menu.
-  const { trips, history, tripPayments, settleMode, setSettleMode, updateTrip, deleteTrip, addTripPayment, removeTripPaymentsFor, closeTrip, saveTripExpenseDirectly } = useSplitStore();
+  const { tripPayments, settleMode, setSettleMode, updateTrip, deleteTrip, addTripPayment, removeTripPaymentsFor, closeTrip, saveTripExpenseDirectly } = useSplitStore();
   const [scopePerson, setScopePerson] = useState(''); // '' = everyone, else = person name
   const [scopeDropOpen, setScopeDropOpen] = useState(false);
   const scopeBtnRef = useRef<PressBtn>(null);
@@ -567,8 +550,6 @@ export default function TripDetailScreen() {
   // Edit picked from the Expenses tab's ⋮ menu lands back here with the edit form open.
   useFocusEffect(useCallback(() => { if (takeGroupEditRequest(id!)) setEditModalVisible(true); }, [id]));
   const [shareModal, setShareModal] = useState(false);
-  const [settleShareVisible, setSettleShareVisible] = useState(false);
-  const [receiptPerson, setReceiptPerson] = useState<string | null>(null);
   const [payModal, setPayModal] = useState<{ from: string; to: string; amount: number } | null>(null);
   const [reopenConfirm, setReopenConfirm] = useState<{ from: string; to: string } | null>(null);
   const [myName, setMyName] = useState('');
@@ -588,58 +569,22 @@ export default function TripDetailScreen() {
     load();
   }, []);
 
-  const trip = trips.find((t) => t.id === id);
-  const tripCurrency = trip?.currency ?? 'USD';
-  const tabs = history
-    .filter((r) => r.tripId === id)
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  const { trip, currency: tripCurrency, tabs, convertedTabs, needsConversion, payments: myTripPayments, settlement } = useTripSettleUp(id);
+  // Receipts page for this trip — the Everyone summary, or one person's receipt.
+  const openReceipts = (person?: string | null) =>
+    router.push({ pathname: '/receipts' as any, params: { tripId: id!, ...(person ? { person } : {}) } });
 
-  const myTripPayments = (tripPayments ?? []).filter((p) => p.tripId === id);
-
-  // Multi-currency conversion — every trip-level total below (settlement, per-person totals,
-  // category breakdown, budget tracking) needs expenses converted into one common currency
-  // before summing, not just labeled with the trip's symbol after the fact. Only fetches rates
-  // (and only converts) when this trip's expenses actually span more than one currency — the
-  // common single-currency case never touches the network and behaves exactly as before.
-  const needsConversion = useMemo(
-    () => new Set(tabs.map((t) => t.currency ?? tripCurrency)).size > 1,
-    [tabs, tripCurrency],
-  );
-  const exchangeRates = useExchangeRates(tripCurrency, needsConversion);
-  const convertedTabs = useMemo(() => {
-    if (!needsConversion) return tabs;
-    return tabs.map((t) => {
-      const from = t.currency ?? tripCurrency;
-      if (from === tripCurrency) return t;
-      return {
-        ...t,
-        total: convertToBase(t.total, from, tripCurrency, exchangeRates),
-        personAmounts: t.personAmounts?.map((pa) => ({ ...pa, amount: convertToBase(pa.amount, from, tripCurrency, exchangeRates) })),
-      };
-    });
-  }, [tabs, needsConversion, exchangeRates, tripCurrency]);
-
-  // Build settlement input that includes recorded payments
-  const settlementInput = useMemo(() => [
-    ...toSettlementTabs(convertedTabs),
-    ...myTripPayments.map((p) => ({
-      paidByName: p.from,
-      personAmounts: [{ name: p.to, amount: p.amount }],
-    })),
-  ], [convertedTabs, myTripPayments]);
-
-  const { personTotals, settlement } = useMemo(() => {
+  const personTotals = useMemo(() => {
     const totals: Record<string, number> = {};
     for (const tab of convertedTabs) {
       for (const { name, amount } of tab.personAmounts ?? []) {
         totals[name] = (totals[name] ?? 0) + amount;
       }
     }
-    const personTotals = Object.entries(totals)
+    return Object.entries(totals)
       .sort((a, b) => b[1] - a[1])
       .map(([name, amount]) => ({ name, amount }));
-    return { personTotals, settlement: calculateTripSettlement(settlementInput, settleMode) };
-  }, [convertedTabs, settlementInput, settleMode]);
+  }, [convertedTabs]);
 
   const grandTotal = tabs.reduce((s, t) => s + t.total, 0);
 
@@ -866,7 +811,7 @@ export default function TripDetailScreen() {
         {visibleSettlement.length > 0 && (
           <View style={s.section}>
             <Text style={s.sectionLabel}>WHO OWES WHO</Text>
-            <SettleModeBar mode={settleMode} onModeChange={setSettleMode} onShare={() => setSettleShareVisible(true)} />
+            <SettleModeBar mode={settleMode} onModeChange={setSettleMode} onOpenReceipts={() => openReceipts()} />
             <View style={{ gap: 8 }}>
               {visibleSettlement.map((txn, i) => {
                 const fromIdx = tripPeople.indexOf(txn.from);
@@ -935,7 +880,7 @@ export default function TripDetailScreen() {
         {tabs.length > 0 && (
           <View style={s.section}>
             <Text style={s.sectionLabel}>RECEIPTS</Text>
-            <ReceiptPeopleRow people={tripPeople} onPick={setReceiptPerson} />
+            <ReceiptPeopleRow people={tripPeople} onPick={openReceipts} />
           </View>
         )}
 
@@ -959,7 +904,7 @@ export default function TripDetailScreen() {
               <RunningTotalsCard
                 people={[...personTotals].sort((a, b) => sortDesc ? b.amount - a.amount : a.amount - b.amount)}
                 currency={tripCurrency}
-                onPressPerson={(name) => { selectionHaptic(); setReceiptPerson(name); }}
+                onPressPerson={(name) => { selectionHaptic(); openReceipts(name); }}
               />
             )}
           </View>
@@ -1003,30 +948,6 @@ export default function TripDetailScreen() {
         onClose={() => setFriendsModalVisible(false)} onSave={handleSaveFriends} />
       <EditTripModal visible={editModalVisible} trip={trip} myName={myName}
         onClose={() => setEditModalVisible(false)} onSave={handleSaveTrip} onLivePreview={setEditHeaderPreview} />
-      {receiptPerson && (
-        <PersonReceiptModal
-          title={trip.name}
-          subtitle={fmtDateRange(trip.startDate, trip.endDate) || undefined}
-          people={tripPeople}
-          currency={tripCurrency}
-          records={[...convertedTabs].reverse()}
-          payments={myTripPayments}
-          settlements={settlement}
-          initialPerson={receiptPerson}
-          onClose={() => setReceiptPerson(null)}
-        />
-      )}
-      {settleShareVisible && (
-        <SettleUpShareModal
-          title={trip.name}
-          subtitle={fmtDateRange(trip.startDate, trip.endDate) || undefined}
-          people={tripPeople}
-          currency={tripCurrency}
-          settlements={{ simple: calculateTripSettlement(settlementInput, 'simple'), fewer: calculateTripSettlement(settlementInput, 'fewer') }}
-          initialMode={settleMode}
-          onClose={() => setSettleShareVisible(false)}
-        />
-      )}
       {payModal && (
         <PayModal
           from={payModal.from} to={payModal.to} maxAmount={payModal.amount} currency={tripCurrency}

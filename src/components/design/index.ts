@@ -27,6 +27,6 @@ export { MissingPayerNotice } from './MissingPayerNotice';
 export { GroupTabs } from './GroupTabs';
 export type { GroupTab } from './GroupTabs';
 export { EmptyHint, EmptyPie } from './EmptyHint';
-export { ShareImageModal, ShareCardHeader, shareCardStyles } from './ShareImageModal';
+export { captureView, ReceiptFrame, shareImage, ShareImageModal, ShareCardHeader, shareCardStyles } from './ShareImageModal';
 export type { ShareImageVariant } from './ShareImageModal';
-export { PersonReceiptModal, ReceiptPeopleRow, SettleModeBar, SettleUpShareModal, SETTLE_MODE_LABELS } from './SettleUp';
+export { EveryoneReceiptContent, everyoneReceiptText, PersonReceiptContent, personReceiptText, ReceiptPeopleRow, SettleModeBar, SETTLE_MODE_LABELS } from './SettleUp';

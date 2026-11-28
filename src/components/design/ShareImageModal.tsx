@@ -37,6 +37,17 @@ function ReceiptZigzagEdge({ flip = false }: { flip?: boolean }) {
   );
 }
 
+/** The torn-receipt look every share image uses: zigzag edges around a white card. */
+export function ReceiptFrame({ children }: { children: ReactNode }) {
+  return (
+    <View style={{ width: SHARE_CARD_WIDTH, alignSelf: 'center' }}>
+      <ReceiptZigzagEdge />
+      <View style={s.shareCard}>{children}</View>
+      <ReceiptZigzagEdge flip />
+    </View>
+  );
+}
+
 /** Centered title / date / share-code block at the top of a share card. */
 export function ShareCardHeader({ title, subtitle, code }: { title?: string; subtitle?: string; code?: string }) {
   if (!title && !code) return null;
@@ -84,6 +95,35 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+/** Snapshots a laid-out view as a PNG (tmp file URI). Throws if it can't. */
+export async function captureView(node: View): Promise<string> {
+  // Let the freshly laid-out card actually draw before snapshotting it.
+  await new Promise((r) => requestAnimationFrame(() => r(null)));
+  // renderInContext: the default snapshot method silently fails (or comes back blank) on
+  // large off-screen views — exactly the tall card a big group makes.
+  return withTimeout(
+    captureRef(node, { format: 'png', quality: 1, result: 'tmpfile', useRenderInContext: true }),
+    CAPTURE_TIMEOUT_MS,
+  );
+}
+
+/** Hands an image to the share sheet (downloads it on web); falls back to sharing `text`. */
+export async function shareImage(uri: string | null, fileName: string, text: string) {
+  if (!uri) { await Share.share({ message: text }); return; }
+  if (Platform.OS === 'web') {
+    const a = document.createElement('a');
+    a.href = uri;
+    a.download = fileName;
+    a.click();
+    return;
+  }
+  try {
+    await Share.share({ url: uri });
+  } catch {
+    await Share.share({ message: text });
+  }
+}
+
 /**
  * "Share summary" sheet: snapshots a receipt-style card as an image and hands it to the share
  * sheet (or downloads it on web). One canonical version for every screen that exports an image —
@@ -113,14 +153,7 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
     if (capturing.current[key] || !node) return;
     capturing.current[key] = true;
     try {
-      // Let the freshly laid-out card actually draw before snapshotting it.
-      await new Promise((r) => requestAnimationFrame(() => r(null)));
-      // renderInContext: the default snapshot method silently fails (or comes back blank) on
-      // large off-screen views — exactly the tall card a big group makes.
-      const uri = await withTimeout(
-        captureRef(node, { format: 'png', quality: 1, result: 'tmpfile', useRenderInContext: true }),
-        CAPTURE_TIMEOUT_MS,
-      );
+      const uri = await captureView(node);
       setShots((s) => ({ ...s, [key]: uri }));
     } catch (e) {
       console.log('[ShareImageModal] captureRef failed:', e);
@@ -152,23 +185,9 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
   const [previewW, setPreviewW] = useState(0);
   const previewH = previewUri && previewW ? Math.min(previewW / imgRatio, windowH * 0.55) : 280;
 
-  const shareAsText = () => Share.share({ message: current.text });
-
   const doShare = async () => {
     mediumHaptic();
-    if (!previewUri) { await shareAsText(); return; }
-    if (Platform.OS === 'web') {
-      const a = document.createElement('a');
-      a.href = previewUri;
-      a.download = typeof fileName === 'function' ? fileName(mode) : fileName;
-      a.click();
-      return;
-    }
-    try {
-      await Share.share({ url: previewUri });
-    } catch {
-      await shareAsText();
-    }
+    await shareImage(previewUri ?? null, typeof fileName === 'function' ? fileName(mode) : fileName, current.text);
   };
 
   return (
@@ -177,9 +196,7 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
       <View style={{ position: 'absolute', left: -9999, top: 0, width: SHARE_CARD_WIDTH, backgroundColor: C.bg }}>
         {variants.map((v) => (
           <View key={v.key} ref={(r) => { refs.current[v.key] = r; }} collapsable={false} onLayout={onCardLayout(v.key)}>
-            <ReceiptZigzagEdge />
-            <View style={s.shareCard}>{v.content}</View>
-            <ReceiptZigzagEdge flip />
+            <ReceiptFrame>{v.content}</ReceiptFrame>
           </View>
         ))}
       </View>

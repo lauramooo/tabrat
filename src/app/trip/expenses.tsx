@@ -21,7 +21,7 @@ import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
 import { getCategoryColorMap, getCategoryData } from '@/utils/categoryColors';
-import { fmtDate, fmtMonthYear, parseLocalDate } from '@/utils/date';
+import { fmtDate, fmtMonthYear, parseLocalDate, expenseISODate, displayDateToISO } from '@/utils/date';
 import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { applyTextShortcuts } from '@/utils/text';
@@ -31,27 +31,10 @@ import { joinInviteMessage } from '@/utils/joinCode';
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
 
-function toISO(d: string): string {
-  const m = d.match(/^(\w+)\s+(\d+),\s*(\d+)$/);
-  if (!m) return '';
-  const months: Record<string, string> = {
-    Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
-    Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12',
-  };
-  return `${m[3]}-${months[m[1]] ?? '01'}-${m[2].padStart(2, '0')}`;
-}
 function parseDisplay(d: string): Date {
-  const iso = toISO(d);
+  const iso = displayDateToISO(d);
   const dt = iso ? new Date(iso + 'T00:00:00') : parseLocalDate(d);
   return isNaN(dt.getTime()) ? new Date() : dt;
-}
-function getExpenseISODate(r: SplitRecord): string {
-  if (r.receiptDate) {
-    const iso = toISO(r.receiptDate);
-    if (iso) return iso;
-  }
-  const d = new Date(r.date);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 function toInputDate(str: string): string {
   const d = new Date(str);
@@ -316,7 +299,7 @@ export default function TripExpensesScreen() {
       addDay(`${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`);
       cur.setDate(cur.getDate() + 1);
     }
-    for (const tab of tabs) addDay(getExpenseISODate(tab));
+    for (const tab of tabs) addDay(expenseISODate(tab));
     const sorted = [...dayMap.values()].sort((a, b) => a.iso.localeCompare(b.iso));
     return sorted.map((day, i) => ({
       ...day,
@@ -387,7 +370,7 @@ export default function TripExpensesScreen() {
   );
 
   const filteredTabs = useMemo(() =>
-    selectedDayISO ? scopedTabs.filter((t) => getExpenseISODate(t) === selectedDayISO) : scopedTabs,
+    selectedDayISO ? scopedTabs.filter((t) => expenseISODate(t) === selectedDayISO) : scopedTabs,
     [scopedTabs, selectedDayISO]);
 
   const groupedTabs = useMemo(() => {
@@ -398,7 +381,7 @@ export default function TripExpensesScreen() {
     const yesterdayISO = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(yest.getDate()).padStart(2, '0')}`;
     const map = new Map<string, SplitRecord[]>();
     for (const tab of scopedTabs) {
-      const iso = getExpenseISODate(tab);
+      const iso = expenseISODate(tab);
       if (!map.has(iso)) map.set(iso, []);
       map.get(iso)!.push(tab);
     }

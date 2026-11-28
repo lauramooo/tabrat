@@ -21,7 +21,7 @@ import { useSplitStore } from '@/store/useSplitStore';
 import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
 import { fmt, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
 import { getCategoryColorMap, getCategoryData } from '@/utils/categoryColors';
-import { fmtDate } from '@/utils/date';
+import { fmtDate, expenseISODate } from '@/utils/date';
 import { mediumHaptic, selectionHaptic, lightHaptic } from '@/utils/haptics';
 import { applyTextShortcuts } from '@/utils/text';
 import type { SplitRecord } from '@/types';
@@ -30,24 +30,7 @@ import { joinInviteMessage } from '@/utils/joinCode';
 
 const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
-function toISO(d: string): string {
-  const m = d.match(/^(\w+)\s+(\d+),\s*(\d+)$/);
-  if (!m) return '';
-  const months: Record<string, string> = {
-    Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
-    Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12',
-  };
-  return `${m[3]}-${months[m[1]] ?? '01'}-${m[2].padStart(2, '0')}`;
-}
 
-function getHomeExpenseDate(r: { date: string; receiptDate?: string }): string {
-  if (r.receiptDate) {
-    const iso = toISO(r.receiptDate);
-    if (iso) return iso;
-  }
-  const d = new Date(r.date);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 // ── Add expense modal (exact copy of home/[id].tsx's) ────────────────────────
 
@@ -409,7 +392,7 @@ export default function HomeExpensesScreen() {
 
   const monthExpenses = useMemo(() =>
     homeExpenses.filter((r) => {
-      const iso = getHomeExpenseDate(r);
+      const iso = expenseISODate(r);
       const [y, mo] = iso.split('-').map(Number);
       return y === viewYear && mo - 1 === viewMonth;
     }),
@@ -425,7 +408,7 @@ export default function HomeExpensesScreen() {
   const catColorByLabel = useMemo(() => getCategoryColorMap(catData), [catData]);
 
   const filteredExpenses = useMemo(() =>
-    selectedDayISO ? scopedExpenses.filter((e) => getHomeExpenseDate(e) === selectedDayISO) : scopedExpenses,
+    selectedDayISO ? scopedExpenses.filter((e) => expenseISODate(e) === selectedDayISO) : scopedExpenses,
     [scopedExpenses, selectedDayISO],
   );
 
@@ -435,7 +418,7 @@ export default function HomeExpensesScreen() {
     const yesterdayISO = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, '0')}-${String(yest.getDate()).padStart(2, '0')}`;
     const map = new Map<string, SplitRecord[]>();
     for (const exp of scopedExpenses) {
-      const iso = getHomeExpenseDate(exp);
+      const iso = expenseISODate(exp);
       if (!map.has(iso)) map.set(iso, []);
       map.get(iso)!.push(exp);
     }
