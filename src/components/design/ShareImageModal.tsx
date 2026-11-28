@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import { Image, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Image, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 import { SendIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
@@ -145,6 +145,12 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
   const previewUri = shots[mode];
   const size = cardSize[mode];
   const imgRatio = size ? size.w / size.h : 1.4;
+  // The preview gets a definite height — the image's own, capped to about half the screen — so a
+  // tall receipt scrolls inside it. Sized by flex alone it grew to the whole image and got clipped
+  // by the card, leaving nothing to scroll.
+  const { height: windowH } = useWindowDimensions();
+  const [previewW, setPreviewW] = useState(0);
+  const previewH = previewUri && previewW ? Math.min(previewW / imgRatio, windowH * 0.55) : 280;
 
   const shareAsText = () => Share.share({ message: current.text });
 
@@ -194,20 +200,24 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
             </View>
           )}
 
-          {/* Scrollable image preview — right-click on web copies the image. minHeight (not just
-              flex:1) matters here: modalCard sizes itself to its content up to maxHeight rather
-              than always filling it, so a flex:1 child with nothing stretching its parent to a
-              definite height collapses toward zero and neither the image nor the placeholder text
-              below was ever visible. */}
-          <ScrollView style={{ flex: 1, minHeight: 280 }} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
+          {/* Scrollable image preview — right-click on web copies the image. The inner View claims
+              touches so a drag scrolls the preview instead of going to the card's Pressable. */}
+          <ScrollView
+            style={{ height: previewH, flexGrow: 0, flexShrink: 1 }}
+            onLayout={(e) => setPreviewW(e.nativeEvent.layout.width)}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+          >
             {previewUri ? (
-              <Image
-                source={{ uri: previewUri }}
-                style={{ width: '100%', aspectRatio: imgRatio, borderRadius: 12 }}
-                resizeMode="contain"
-              />
+              <View onStartShouldSetResponder={() => true}>
+                <Image
+                  source={{ uri: previewUri }}
+                  style={{ width: '100%', aspectRatio: imgRatio, borderRadius: 12 }}
+                  resizeMode="contain"
+                />
+              </View>
             ) : (
-              <View style={{ padding: 40, alignItems: 'center', justifyContent: 'center', flex: 1 }}>
+              <View style={{ padding: 40, alignItems: 'center', justifyContent: 'center', height: 280 }}>
                 <Text style={{ color: C.textSub, fontFamily: 'Poppins_400Regular', textAlign: 'center' }}>
                   {failed[mode] ? "Couldn't make the image — Share will send it as text instead." : 'Generating preview…'}
                 </Text>
