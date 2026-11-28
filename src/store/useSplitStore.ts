@@ -2,14 +2,15 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ExtraCharge, Group, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentStatus, Person, ReceiptItem, SplitRecord, Trip } from '@/types';
-import { splitWithGifts } from '@/utils/calculator';
+import { splitWithGifts, type SettleMode } from '@/utils/calculator';
 import { fmtDate } from '@/utils/date';
 import { extrasTotal } from '@/utils/items';
 import { generateJoinCode } from '@/utils/joinCode';
+import { sameName } from '@/utils/sortPeople';
 import {
   syncDeleteFriend, syncDeleteGroup, syncDeleteHome, syncDeleteHomePaymentsFor, syncDeleteSplitRecord,
   syncDeleteTrip, syncDeleteTripPaymentsFor, syncProfileCategories, syncUpsertFriend, syncUpsertGroup,
-  syncUpsertHome, syncUpsertHomePayment, syncUpsertSplitRecord, syncUpsertTrip, syncUpsertTripPayment,
+  syncUpsertHome, syncUpsertHomePayment, syncUpsertSplitRecord, syncUpsertTrip, syncUpsertTripPayment, syncDeleteTripPaymentsById,
 } from '@/lib/sync';
 
 const DEFAULT_EXPENSE_CATEGORIES = ['Hotel', 'Food & Drinks', 'Transport', 'Activities', 'Shopping', 'Other'];
@@ -49,6 +50,8 @@ interface SplitState {
   homeExpenseCategories: string[];
   itemCategories: string[];
   defaultCurrency: string;
+  // How trips/homes show who owes who — a per-device viewing preference, not synced.
+  settleMode: SettleMode;
 
   setImage: (uri: string | null, base64: string | null) => void;
   setReceiptData: (data: ParsedReceipt) => void;
@@ -85,6 +88,7 @@ interface SplitState {
   setPayerAmount: (personId: string, amount: number) => void;
   setCurrency: (currency: string) => void;
   setDefaultCurrency: (currency: string) => void;
+  setSettleMode: (mode: SettleMode) => void;
   reset: () => void;
   saveSplit: () => void;
   clearHistory: () => void;
@@ -128,7 +132,11 @@ interface SplitState {
   removeHomePaymentsFor: (homeId: string, from: string, to: string) => void;
   closeTrip: (id: string) => void;
   reopenTrip: (id: string) => void;
-  linkTabToTrip: (tabId: string, tripId: string) => void;
+  // `toTripCurrency` converts an amount in the bill's currency into the trip's — only needed when
+  // they differ (the caller fetches rates; the store can't import the currency utils).
+  linkTabToTrip: (tabId: string, tripId: string, toTripCurrency?: (amount: number) => number) => void;
+  // Turns a trip's bill back into a standalone bill, taking the payments linking brought over with it.
+  unlinkTabFromTrip: (tabId: string) => void;
   linkTabToHome: (tabId: string, homeId: string) => void;
   startHomeEntry: (homeId: string) => void;
   setActiveHomeId: (id: string | null) => void;
@@ -205,6 +213,9 @@ function billContent(s: BillSource) {
   };
 }
 
+// Id prefix for the trip payments linkTabToTrip creates from a bill's "already paid" marks.
+const linkedPaymentPrefix = (billId: string) => `bill:${billId}:`;
+
 let idSeq = 0;
 const uid = () => `${Date.now().toString(36)}-${(++idSeq).toString(36)}`;
 
@@ -245,6 +256,7 @@ export const useSplitStore = create<SplitState>()(
       homeExpenseCategories: DEFAULT_HOME_EXPENSE_CATEGORIES,
       itemCategories: DEFAULT_ITEM_CATEGORIES,
       defaultCurrency: DEFAULT_CURRENCY,
+      settleMode: 'simple',
 
       setImage: (uri, base64) => {
         set({ imageUri: uri, imageBase64: base64 });
@@ -493,6 +505,7 @@ export const useSplitStore = create<SplitState>()(
         set({ defaultCurrency: currency });
         syncProfileCategories({ defaultCurrency: currency });
       },
+      setSettleMode: (settleMode) => set({ settleMode }),
 
       reset: () => set({ ...initial, receiptDate: fmtDate(new Date()) }),
 
@@ -746,12 +759,64 @@ export const useSplitStore = create<SplitState>()(
         if (updated) syncUpsertTrip(updated);
       },
 
-      linkTabToTrip: (tabId, tripId) => {
+      linkTabToTrip: (tabId, tripId, toTripCurrency = (amount) => amount) => {
+        const trip = get().trips.find((t) => t.id === tripId);
+        const bill = get().history.find((r) => r.id === tabId);
+        if (!trip || !bill) return;
+        // Use the trip's spelling of each name, so who owes who adds this bill to the same people
+        // rather than to a "cj" next to the trip's "CJ".
+        const tripName = (n: string) => (trip.people ?? []).find((p) => sameName(p, n)) ?? n;
+        const fullPeople = bill.fullPeople?.map((p) => ({ ...p, name: tripName(p.name) }));
+        const linked: SplitRecord = {
+          ...bill,
+          tripId,
+          people: bill.people.map(tripName),
+          fullPeople,
+          personAmounts: bill.personAmounts?.map((a) => ({ ...a, name: tripName(a.name) })),
+          paidByName: bill.paidByName ? tripName(bill.paidByName) : undefined,
+        };
+        set((s) => ({ history: s.history.map((r) => r.id === tabId ? linked : r) }));
+        syncUpsertSplitRecord(linked);
+
+        // Anyone already marked paid on the bill gets a matching trip payment, so who owes who
+        // doesn't ask them for it again. Split across payers the same way their share is.
+        const nameOf = (id: string) => fullPeople?.find((p) => p.id === id)?.name;
+        const payers = (bill.payers?.length ? bill.payers : bill.paidById ? [{ personId: bill.paidById, amount: bill.total }] : [])
+          .map((p) => ({ name: nameOf(p.personId), amount: p.amount }))
+          .filter((p): p is { name: string; amount: number } => !!p.name && p.amount > 0);
+        const paidSum = payers.reduce((sum, p) => sum + p.amount, 0);
+        if (paidSum <= 0) return;
+        const paidBack = (bill.paymentStatuses ?? []).flatMap((ps) => {
+          const from = nameOf(ps.personId);
+          if (!ps.paid || !from || payers.some((p) => p.name === from)) return [];
+          const amount = ps.amountPaid > 0 ? ps.amountPaid : (linked.personAmounts?.find((a) => a.name === from)?.amount ?? 0);
+          return amount > 0 ? [{ from, amount }] : [];
+        });
+        // Trip payments are in the trip's currency, like the converted totals they're netted against.
+        // Their ids name the bill, so unlinking it can take back exactly these and nothing else.
+        const date = new Date().toISOString();
+        const payments = paidBack.flatMap(({ from, amount }) => payers.map((p) => ({
+          id: `${linkedPaymentPrefix(tabId)}${uid()}`, tripId, from, to: p.name,
+          amount: toTripCurrency((amount * p.amount) / paidSum), date,
+        })));
+        set((s) => ({ tripPayments: [...s.tripPayments, ...payments] }));
+        payments.forEach(syncUpsertTripPayment);
+      },
+
+      unlinkTabFromTrip: (tabId) => {
+        const bill = get().history.find((r) => r.id === tabId);
+        if (!bill?.tripId) return;
+        // Standalone bills always carry their own share code (trip expenses use the trip's).
+        const unlinked: SplitRecord = { ...bill, tripId: undefined, joinCode: bill.joinCode ?? generateJoinCode() };
+        const carried = get().tripPayments
+          .filter((p) => p.tripId === bill.tripId && p.id.startsWith(linkedPaymentPrefix(tabId)))
+          .map((p) => p.id);
         set((s) => ({
-          history: s.history.map((r) => r.id === tabId ? { ...r, tripId } : r),
+          history: s.history.map((r) => (r.id === tabId ? unlinked : r)),
+          tripPayments: s.tripPayments.filter((p) => !carried.includes(p.id)),
         }));
-        const updated = get().history.find((r) => r.id === tabId);
-        if (updated) syncUpsertSplitRecord(updated);
+        syncUpsertSplitRecord(unlinked);
+        syncDeleteTripPaymentsById(carried);
       },
 
       linkTabToHome: (tabId, homeId) => {
@@ -901,7 +966,7 @@ export const useSplitStore = create<SplitState>()(
     {
       name: 'split-history',
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: (state) => ({ history: state.history, groups: state.groups, trips: state.trips, tripPayments: state.tripPayments, homePayments: state.homePayments, homes: state.homes, friends: state.friends, expenseCategories: state.expenseCategories, homeExpenseCategories: state.homeExpenseCategories, itemCategories: state.itemCategories, defaultCurrency: state.defaultCurrency, imageUri: state.imageUri, imageBase64: state.imageBase64 }),
+      partialize: (state) => ({ history: state.history, groups: state.groups, trips: state.trips, tripPayments: state.tripPayments, homePayments: state.homePayments, homes: state.homes, friends: state.friends, expenseCategories: state.expenseCategories, homeExpenseCategories: state.homeExpenseCategories, itemCategories: state.itemCategories, defaultCurrency: state.defaultCurrency, settleMode: state.settleMode, imageUri: state.imageUri, imageBase64: state.imageBase64 }),
     },
   ),
 );

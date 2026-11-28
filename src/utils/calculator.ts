@@ -87,20 +87,58 @@ export interface Settlement {
   amount: number;
 }
 
-export function calculateTripSettlement(
-  tabs: Array<{ personAmounts?: Array<{ name: string; amount: number }>; paidByName?: string }>,
-): Settlement[] {
-  // net[name] > 0 → owes money; < 0 → is owed money
-  const net: Record<string, number> = {};
+type SettlementTab = { personAmounts?: Array<{ name: string; amount: number }>; paidByName?: string };
+
+/**
+ * How "who owes who" is worked out:
+ * - `simple` — netted per pair only. Each person's debt stays with whoever paid for them, and two
+ *   people who paid for each other cancel out. When someone else picks up a bill, their line with
+ *   you shrinks and new lines appear for what everyone else owes them.
+ * - `fewer` — everyone's overall balance is settled in as few payments as possible, which can
+ *   route money through someone they didn't directly share a bill with.
+ * Both leave every person's overall balance exactly the same; only who pays whom differs.
+ */
+export type SettleMode = 'simple' | 'fewer';
+
+export function calculateTripSettlement(tabs: SettlementTab[], mode: SettleMode = 'simple'): Settlement[] {
+  // owed[a][b] = how much a owes b, before netting against what b owes a
+  const owed: Record<string, Record<string, number>> = {};
+  const order: string[] = [];
+  const note = (name: string) => { if (!order.includes(name)) order.push(name); };
 
   for (const tab of tabs) {
     if (!tab.paidByName || !tab.personAmounts) continue;
     const payer = tab.paidByName;
+    note(payer);
     for (const { name, amount } of tab.personAmounts) {
       if (name === payer) continue;
-      net[name] = (net[name] ?? 0) + amount;
-      net[payer] = (net[payer] ?? 0) - amount;
+      note(name);
+      owed[name] ??= {};
+      owed[name][payer] = (owed[name][payer] ?? 0) + amount;
     }
+  }
+
+  const pairs: Settlement[] = [];
+  for (let i = 0; i < order.length; i++) {
+    for (let j = i + 1; j < order.length; j++) {
+      const a = order[i], b = order[j];
+      const net = (owed[a]?.[b] ?? 0) - (owed[b]?.[a] ?? 0);
+      if (net > 0.005) pairs.push({ from: a, to: b, amount: net });
+      else if (net < -0.005) pairs.push({ from: b, to: a, amount: -net });
+    }
+  }
+  if (mode === 'simple') return pairs.sort((x, y) => y.amount - x.amount);
+  return minimizePayments(pairs);
+}
+
+// Collapses debts into each person's overall balance, then pays the biggest debtor to the biggest
+// creditor until everyone's even — at most (people − 1) payments.
+function minimizePayments(debts: Settlement[]): Settlement[] {
+  // net[name] > 0 → owes money; < 0 → is owed money
+  const net: Record<string, number> = {};
+  for (const { from, to, amount } of debts) {
+    net[from] = (net[from] ?? 0) + amount;
+    net[to] = (net[to] ?? 0) - amount;
   }
 
   const debtors = Object.entries(net)
@@ -125,4 +163,49 @@ export function calculateTripSettlement(
     if (c.amt < 0.005) ci++;
   }
   return results;
+}
+
+// Saved expenses → settlement input. A bill split between several payers becomes one entry per
+// payer, each carrying that payer's fraction of everyone's share — so each person owes each payer
+// in proportion to what that payer put in, instead of the whole bill landing on the first payer.
+export function toSettlementTabs<T extends SettlementTab & {
+  payers?: Array<{ personId: string; amount: number }>;
+  fullPeople?: Array<{ id: string; name: string }>;
+  restaurantName?: string;
+}>(records: T[]): Array<SettlementTab & { restaurantName?: string }> {
+  return records.flatMap((r) => {
+    const base = { restaurantName: r.restaurantName, personAmounts: r.personAmounts, paidByName: r.paidByName };
+    const payers = (r.payers ?? [])
+      .map((p) => ({ name: r.fullPeople?.find((fp) => fp.id === p.personId)?.name, amount: p.amount }))
+      .filter((p): p is { name: string; amount: number } => !!p.name && p.amount > 0);
+    const paidSum = payers.reduce((sum, p) => sum + p.amount, 0);
+    if (payers.length < 2 || paidSum <= 0) return [base];
+    return payers.map((p) => ({
+      restaurantName: r.restaurantName,
+      paidByName: p.name,
+      personAmounts: r.personAmounts?.map((a) => ({ name: a.name, amount: (a.amount * p.amount) / paidSum })),
+    }));
+  });
+}
+
+// The expense lines behind one "from owes to" settlement: what `from` owes for bills `to` paid,
+// minus (shown negative) what `to` owes for bills `from` paid — so the lines add up to the pair's
+// net debt and a bill the debtor picked up shows as knocking their balance down.
+export function settlementBreakdown(
+  tabs: Array<SettlementTab & { restaurantName?: string }>,
+  from: string,
+  to: string,
+): Array<{ name: string; amount: number }> {
+  const lines: Array<{ name: string; amount: number }> = [];
+  for (const t of tabs) {
+    const label = t.restaurantName || 'Expense';
+    if (t.paidByName === to) {
+      const amt = t.personAmounts?.find((p) => p.name === from)?.amount ?? 0;
+      if (amt > 0) lines.push({ name: label, amount: amt });
+    } else if (t.paidByName === from) {
+      const amt = t.personAmounts?.find((p) => p.name === to)?.amount ?? 0;
+      if (amt > 0) lines.push({ name: `${label} (paid by ${from})`, amount: -amt });
+    }
+  }
+  return lines;
 }

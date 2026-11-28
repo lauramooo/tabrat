@@ -47,7 +47,7 @@ export function PayModal({ from, to, maxAmount, currency, breakdown, paymentHist
           {breakdown.map((b, j) => (
             <View key={j} style={s.lineRow}>
               <Text style={s.lineName} numberOfLines={1}>{b.name}</Text>
-              <Text style={s.lineAmt}>{fmt(b.amount, currency)}</Text>
+              <Text style={s.lineAmt}>{b.amount < 0 ? `−${fmt(-b.amount, currency)}` : fmt(b.amount, currency)}</Text>
             </View>
           ))}
         </ScrollView>

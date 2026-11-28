@@ -48,3 +48,14 @@ export function sortWithMeFirst(items: any[], myName?: string | null): any[] {
     return an.localeCompare(bn);
   });
 }
+
+/** Same person, ignoring case and stray spaces — "cj " on a bill is "CJ" on the trip. */
+export function sameName(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/** True when everyone on a standalone bill is also in this group, so it can be linked in. */
+export function billFitsGroup(bill: { people: string[]; tripId?: string; homeId?: string }, members: string[]): boolean {
+  if (bill.tripId || bill.homeId || bill.people.length === 0) return false;
+  return bill.people.every((p) => members.some((m) => sameName(m, p)));
+}

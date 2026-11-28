@@ -78,7 +78,8 @@ export function syncUpsertSplitRecord(r: SplitRecord) {
     full_people: r.fullPeople ?? null, extra_charges: r.extraCharges ?? null, tax: r.tax, tip: r.tip,
     // A web data: URI is the whole photo (hundreds of KB) — kept locally only, not in this row.
     image_uri: r.imageUri?.startsWith('data:') ? null : r.imageUri, paid_by_id: r.paidById, paid_by_name: r.paidByName,
-    trip_id: r.tripId, home_id: r.homeId, person_amounts: r.personAmounts ?? null,
+    // null, not undefined, so unlinking a bill from its trip/home clears the column remotely too.
+    trip_id: r.tripId ?? null, home_id: r.homeId ?? null, person_amounts: r.personAmounts ?? null,
     expense_category: r.expenseCategory, status: r.status, currency: r.currency,
     payers: r.payers ?? null, payment_statuses: r.paymentStatuses ?? null, source: r.source,
     join_code: r.joinCode,
@@ -106,6 +107,11 @@ export function syncDeleteTripPaymentsFor(tripId: string, from?: string, to?: st
     if (to !== undefined) q = q.eq('to_name', to);
     return q;
   });
+}
+
+export function syncDeleteTripPaymentsById(ids: string[]) {
+  if (ids.length === 0) return;
+  guarded((user_id) => supabase.from('trip_payments').delete().eq('user_id', user_id).in('id', ids));
 }
 
 export function syncUpsertHomePayment(p: { id: string; homeId: string; from: string; to: string; amount: number; date: string }) {

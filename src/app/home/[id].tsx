@@ -13,14 +13,14 @@ import { GroupHeader, HeaderMonthPicker } from '@/components/GroupHeader';
 import { GroupActionsButton, GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { QuickAddBar } from '@/components/QuickAddBar';
-import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, DatePickerModal, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, Input, PayModal, RunningTotalsCard, SectionLabel, SettlementRow, ModalBackdrop, KeyboardAwareScrollView, MissingPayerNotice } from '@/components/design';
+import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, DatePickerModal, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, Input, PayModal, RunningTotalsCard, SectionLabel, SettleModeBar, SettlementRow, SettleUpShareModal, ModalBackdrop, KeyboardAwareScrollView, MissingPayerNotice } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { PersonChip } from '@/components/PersonChip';
 import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
-import { calculateTripSettlement, fmt, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
+import { calculateTripSettlement, fmt, settlementBreakdown, toSettlementTabs, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
 import { getCategoryData } from '@/utils/categoryColors';
 import { fmtDate, parseLocalDate } from '@/utils/date';
 import { mediumHaptic, selectionHaptic, lightHaptic } from '@/utils/haptics';
@@ -441,13 +441,14 @@ export default function HomeDetailScreen() {
   // The actions menu renders in a full-screen Modal, ignoring the header's own layout — position
   // it using the safe-area inset plus the standard native header content height so it lands just
   // under the header button regardless of device, matching BillHeader's actions menu.
-  const { homes, history, homePayments, deleteHome, closeHome, reopenHome, updateHome, addHomePayment, removeHomePaymentsFor, saveHomeExpenseDirectly } = useSplitStore();
+  const { homes, history, homePayments, settleMode, setSettleMode, deleteHome, closeHome, reopenHome, updateHome, addHomePayment, removeHomePaymentsFor, saveHomeExpenseDirectly } = useSplitStore();
 
   const home = homes.find((h) => h.id === id);
   const [actionsModal, setActionsModal] = useState(false);
   // Edit picked from the Expenses tab's ⋮ menu lands back here with the edit form open.
   useFocusEffect(useCallback(() => { if (takeGroupEditRequest(id!)) setEditVisible(true); }, [id]));
   const [shareModal, setShareModal] = useState(false);
+  const [settleShareVisible, setSettleShareVisible] = useState(false);
   const [editVisible, setEditVisible] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [payModal, setPayModal] = useState<{ from: string; to: string; amount: number } | null>(null);
@@ -504,7 +505,7 @@ export default function HomeDetailScreen() {
   );
 
   const settlementInput = useMemo(() => [
-    ...monthExpenses.map((e) => ({ personAmounts: e.personAmounts, paidByName: e.paidByName })),
+    ...toSettlementTabs(monthExpenses),
     ...myHomePayments.map((p) => ({
       paidByName: p.from,
       personAmounts: [{ name: p.to, amount: p.amount }],
@@ -512,8 +513,8 @@ export default function HomeDetailScreen() {
   ], [monthExpenses, myHomePayments]);
 
   const settlements = useMemo(() =>
-    calculateTripSettlement(settlementInput),
-    [settlementInput],
+    calculateTripSettlement(settlementInput, settleMode),
+    [settlementInput, settleMode],
   );
 
   const visibleSettlement = useMemo(() =>
@@ -521,13 +522,13 @@ export default function HomeDetailScreen() {
     [settlements, scopePerson],
   );
 
-  // Debts fully covered by recorded payments but no longer active in the (payment-netted)
-  // `settlements` above — i.e. actually closed, not just reshuffled by the greedy settle-up
-  // algorithm. Computed against the payment-less base settlement so a pair's "original amount
-  // owed" is stable even as other pairs' netting shifts around it. Same pattern as trip/[id].tsx.
+  // Debts fully covered by recorded payments and no longer active in the (payment-netted)
+  // `settlements` above — i.e. actually closed. Computed against the payment-less base
+  // settlement so a pair's "original amount owed" stays stable. Same pattern as trip/[id].tsx.
   const baseSettlement = useMemo(() => calculateTripSettlement(
-    monthExpenses.map((e) => ({ personAmounts: e.personAmounts, paidByName: e.paidByName })),
-  ), [monthExpenses]);
+    toSettlementTabs(monthExpenses),
+    settleMode,
+  ), [monthExpenses, settleMode]);
   const closedSettlement = useMemo(() => {
     const activeKeys = new Set(settlements.map((t) => `${t.from}→${t.to}`));
     return baseSettlement
@@ -688,6 +689,7 @@ export default function HomeDetailScreen() {
             {visibleSettlement.length > 0 && (
               <View style={s.section}>
                 <SectionLabel style={{ marginBottom: 8 }}>WHO OWES WHO</SectionLabel>
+                <SettleModeBar mode={settleMode} onModeChange={setSettleMode} onShare={() => setSettleShareVisible(true)} />
                 <View style={{ gap: 8 }}>
                   {visibleSettlement.map((txn, i) => {
                     const fromIdx = homePeople.indexOf(txn.from);
@@ -813,12 +815,20 @@ export default function HomeDetailScreen() {
         footerStyle={s.footer}
       />
 
+      {settleShareVisible && (
+        <SettleUpShareModal
+          title={home.name}
+          subtitle={`${MONTH_NAMES[viewMonth]} ${viewYear}`}
+          people={homePeople}
+          settlements={{ simple: calculateTripSettlement(settlementInput, 'simple'), fewer: calculateTripSettlement(settlementInput, 'fewer') }}
+          initialMode={settleMode}
+          onClose={() => setSettleShareVisible(false)}
+        />
+      )}
       {payModal && (
         <PayModal
           from={payModal.from} to={payModal.to} maxAmount={payModal.amount}
-          breakdown={monthExpenses
-            .filter((e) => e.personAmounts?.some((p) => p.name === payModal.from && p.amount > 0))
-            .map((e) => ({ name: e.restaurantName || 'Expense', amount: e.personAmounts?.find((p) => p.name === payModal.from)?.amount ?? 0 }))}
+          breakdown={settleMode === 'simple' ? settlementBreakdown(toSettlementTabs(monthExpenses), payModal.from, payModal.to) : undefined}
           paymentHistory={homePayments
             .filter((p) => p.homeId === home.id && p.from === payModal.from && p.to === payModal.to)
             .sort((a, b) => b.date.localeCompare(a.date))

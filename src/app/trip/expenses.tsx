@@ -65,17 +65,24 @@ function fromInputDate(val: string): string {
 
 // ── Swipeable expense row ─────────────────────────────────────────────────────
 
-function ExpenseRow({ tab, catColor, onEdit, onDelete, onLongPress, onOpen }: {
+function ExpenseRow({ tab, catColor, onEdit, onDelete, onUnlink, onLongPress, onOpen }: {
   tab: SplitRecord; catColor?: { bg: string; text: string };
-  onEdit: () => void; onDelete: () => void; onLongPress?: () => void; onOpen: (ref: Swipeable) => void;
+  onEdit: () => void; onDelete: () => void; onUnlink: () => void; onLongPress?: () => void; onOpen: (ref: Swipeable) => void;
 }) {
   const swipeRef = useRef<Swipeable>(null);
   const isManual = tab.source === 'manual';
   const badgeBg = isManual ? AVATAR_PALETTE[4].bg : C.billBg;
   const badgeFg = isManual ? AVATAR_PALETTE[4].text : C.billFg;
+  // Bills (not quick expenses) can also be unlinked back out to a standalone bill.
   const renderRightActions = (progress: any) => (
-    <ActionPill progress={progress} iconNode={(c) => <TrashIcon color={c} size={15} />} label="Delete" color={C.error}
-      onPress={() => { swipeRef.current?.close(); onDelete(); }} />
+    <View style={{ flexDirection: 'row' }}>
+      {!isManual && (
+        <ActionPill progress={progress} iconNode={(c) => <LinkIcon color={c} size={15} />} label="Unlink" color={C.pillInfo}
+          onPress={() => { swipeRef.current?.close(); onUnlink(); }} />
+      )}
+      <ActionPill progress={progress} iconNode={(c) => <TrashIcon color={c} size={15} />} label="Delete" color={C.error}
+        onPress={() => { swipeRef.current?.close(); onDelete(); }} />
+    </View>
   );
   return (
     <Swipeable ref={swipeRef} renderRightActions={renderRightActions} overshootRight={false} friction={2} rightThreshold={40}
@@ -233,7 +240,7 @@ function ExpenseQuickModal({ item, onClose }: { item: SplitRecord; onClose: () =
 export default function TripExpensesScreen() {
   const { tripId } = useLocalSearchParams<{ tripId: string }>();
   const router = useRouter();
-  const { trips, history, startTripEntry, deleteHistory, saveTripExpenseDirectly, closeTrip, deleteTrip } = useSplitStore();
+  const { trips, history, startTripEntry, deleteHistory, unlinkTabFromTrip, saveTripExpenseDirectly, closeTrip, deleteTrip } = useSplitStore();
 
   const [scopePerson, setScopePerson] = useState(''); // '' = everyone, else = person name
   const [scopeDropOpen, setScopeDropOpen] = useState(false);
@@ -242,6 +249,7 @@ export default function TripExpensesScreen() {
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [myName, setMyName] = useState('');
   const [quickEditTab, setQuickEditTab] = useState<SplitRecord | null>(null);
+  const [unlinkTab, setUnlinkTab] = useState<SplitRecord | null>(null);
   // Always opens on "All" (null) rather than jumping to today's date.
   const [selectedDayISO, setSelectedDayISO] = useState<string | null>(null);
   const [actionsMenu, setActionsMenu] = useState(false);
@@ -549,6 +557,7 @@ export default function TripExpensesScreen() {
                       <ExpenseRow key={tab.id} tab={tab} catColor={catColorByLabel.get(tab.expenseCategory ?? 'Other')}
                         onEdit={() => router.push({ pathname: '/trip/manual-entry' as any, params: { tripId: tripId!, expenseId: tab.id, direct: 'true' } })}
                         onDelete={() => { lightHaptic(); deleteHistory(tab.id); }}
+                        onUnlink={() => { lightHaptic(); setUnlinkTab(tab); }}
                         onLongPress={() => showExpenseActions(tab)}
                         onOpen={(ref) => { if (activeSwipeable.current && activeSwipeable.current !== ref) activeSwipeable.current.close(); activeSwipeable.current = ref; }} />
                     ))}
@@ -562,6 +571,7 @@ export default function TripExpensesScreen() {
                 <ExpenseRow key={tab.id} tab={tab} catColor={catColorByLabel.get(tab.expenseCategory ?? 'Other')}
                   onEdit={() => router.push({ pathname: '/trip/manual-entry' as any, params: { tripId: tripId!, expenseId: tab.id, direct: 'true' } })}
                   onDelete={() => { lightHaptic(); deleteHistory(tab.id); }}
+                  onUnlink={() => { lightHaptic(); setUnlinkTab(tab); }}
                   onLongPress={() => showExpenseActions(tab)}
                   onOpen={(ref) => { if (activeSwipeable.current && activeSwipeable.current !== ref) activeSwipeable.current.close(); activeSwipeable.current = ref; }} />
               ))}
@@ -602,6 +612,21 @@ export default function TripExpensesScreen() {
         body={`This will permanently remove "${trip.name}" and all its expenses.`}
         confirmLabel="Delete"
         confirmVariant="destructive"
+      />
+
+      <ConfirmModal
+        visible={!!unlinkTab}
+        onClose={() => setUnlinkTab(null)}
+        onConfirm={() => {
+          if (!unlinkTab) return;
+          mediumHaptic();
+          unlinkTabFromTrip(unlinkTab.id);
+          setUnlinkTab(null);
+        }}
+        title="Unlink from trip?"
+        body={`"${unlinkTab?.restaurantName || 'This bill'}" goes back to being its own bill and comes off this trip's who owes who.`}
+        confirmLabel="Unlink"
+        confirmIcon={<LinkIcon size={16} color={C.text} />}
       />
 
       <QuickAddBar people={tripPeople} myName={myName} currency={quickExpenseCurrency} onSave={handleQuickSave}

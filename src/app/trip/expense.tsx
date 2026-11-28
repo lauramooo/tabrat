@@ -10,18 +10,26 @@ import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt } from '@/utils/calculator';
 import { fmtDate } from '@/utils/date';
+import { convertToBase, getExchangeRates } from '@/utils/currency';
+import { billFitsGroup } from '@/utils/sortPeople';
+import type { SplitRecord } from '@/types';
 import { mediumHaptic, selectionHaptic, lightHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 
 export default function ExpenseScreen() {
   const { tripId, showImport: showImportParam } = useLocalSearchParams<{ tripId: string; showImport?: string }>();
   const router = useRouter();
-  const { startTripEntry, history, linkTabToTrip } = useSplitStore();
+  const { startTripEntry, history, trips, linkTabToTrip } = useSplitStore();
   const [showImport, setShowImport] = useState(showImportParam === 'true');
+  const trip = trips.find((t) => t.id === tripId);
 
+  // Only standalone bills where everyone on the bill is on this trip — anyone else would show up
+  // in who owes who as a stranger to the trip.
   const importableTabs = useMemo(
-    () => history.filter((r) => !r.tripId),
-    [history],
+    () => history
+      .filter((r) => billFitsGroup(r, trip?.people ?? []))
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
+    [history, trip?.people],
   );
 
   const handleUploadReceipt = () => {
@@ -35,9 +43,12 @@ export default function ExpenseScreen() {
     router.push({ pathname: '/trip/manual-entry' as any, params: { tripId: tripId! } });
   };
 
-  const handleImport = (tabId: string) => {
+  const handleImport = async (tab: SplitRecord) => {
     lightHaptic();
-    linkTabToTrip(tabId, tripId!);
+    const from = tab.currency ?? 'USD';
+    const base = trip?.currency ?? 'USD';
+    const rates = from !== base ? await getExchangeRates(base) : null;
+    linkTabToTrip(tab.id, tripId!, (amount) => convertToBase(amount, from, base, rates));
     router.back();
   };
 
@@ -46,19 +57,20 @@ export default function ExpenseScreen() {
       <SafeAreaView style={s.safe} edges={['bottom']}>
         <CircleIconButton variant="back" size={20} color={C.primary} label="Back" labelStyle={s.backText}
           onPress={() => setShowImport(false)} style={s.backRow} />
-        <Text style={s.importTitle}>Pick a tab to import</Text>
+        <Text style={s.importTitle}>Link a bill</Text>
+        <Text style={s.importHint}>Bills where everyone is on this trip. Anyone already marked paid stays paid.</Text>
         <ScrollView contentContainerStyle={s.importList}>
           {importableTabs.length === 0 ? (
             <View style={s.emptyWrap}>
               <ReceiptIcon size={40} color={C.textDim} />
-              <Text style={s.emptyText}>No standalone tabs found</Text>
+              <Text style={s.emptyText}>No bills with only this trip&apos;s people</Text>
             </View>
           ) : (
             importableTabs.map((tab) => (
               <PressBtn
                 key={tab.id}
                 style={s.importCard}
-                onPress={() => handleImport(tab.id)}
+                onPress={() => handleImport(tab)}
                 activeOpacity={0.75}
               >
                 <IconBadge size={38} bg={C.primaryDim}>
@@ -66,11 +78,11 @@ export default function ExpenseScreen() {
                 </IconBadge>
                 <View style={{ flex: 1 }}>
                   <Text style={s.importName} numberOfLines={1}>{tab.restaurantName || 'Receipt'}</Text>
-                  {!!tab.receiptDate && (
-                    <Text style={s.importMeta}>{fmtDate(tab.receiptDate) || tab.receiptDate}</Text>
-                  )}
+                  <Text style={s.importMeta} numberOfLines={1}>
+                    {[tab.receiptDate ? fmtDate(tab.receiptDate) || tab.receiptDate : '', tab.people.join(', ')].filter(Boolean).join(' · ')}
+                  </Text>
                 </View>
-                <Text style={s.importTotal}>{fmt(tab.total)}</Text>
+                <Text style={s.importTotal}>{fmt(tab.total, tab.currency)}</Text>
               </PressBtn>
             ))
           )}
@@ -131,7 +143,8 @@ const s = StyleSheet.create({
 
   backRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4 },
   backText: { ...Type.labelMedium, color: C.primary },
-  importTitle: { ...Type.h2, color: C.text, paddingHorizontal: 16, paddingBottom: 12 },
+  importTitle: { ...Type.h2, color: C.text, paddingHorizontal: 16, paddingBottom: 4 },
+  importHint: { ...Type.cardDesc, color: C.textSub, paddingHorizontal: 16, paddingBottom: 8 },
   importList: { padding: 16, gap: 10 },
 
   importCard: {

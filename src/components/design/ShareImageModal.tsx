@@ -1,0 +1,241 @@
+import { ReactNode, useEffect, useRef, useState } from 'react';
+import { Image, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { captureRef } from 'react-native-view-shot';
+import { SendIcon } from '@/components/FigmaIcons';
+import { C } from '@/constants/colors';
+import { Type } from '@/constants/typography';
+import { lightHaptic, mediumHaptic } from '@/utils/haptics';
+import { Button } from './Button';
+import { CircleIconButton } from './CircleIconButton';
+import { ModalBackdrop } from './ModalBackdrop';
+import { Text } from './Text';
+
+// -- Receipt torn-edge decoration -----------------------------------------------
+
+const TOOTH_HEIGHT = 9;
+const SHARE_CARD_WIDTH = 360;
+
+// A row of white triangular "teeth" tapering to points away from the card, so the cream page
+// shows through the gaps between them — reads as the card's own edge being torn rather than a
+// separate shape sitting on it. Pre-baked as a fully OPAQUE 360x9 PNG (cream baked directly into
+// the "notch" pixels, not left transparent) rather than drawn at runtime with SVG/border tricks:
+// react-native-view-shot's web capture silently drops border-triangle Views, react-native-svg
+// content, AND transparent-PNG <Image>s alike when rasterizing — plain opaque pixels are the one
+// thing that survives that capture reliably (confirmed by testing a flat opaque-color View, which
+// captures fine), so this trades a hardcoded background color for something that actually renders.
+// The same goes for anything drawn inside a share card: no SVG icons, they won't show up.
+const ZIGZAG_TOP_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAAJCAYAAAAfOraeAAAAgElEQVR42u3UMQqAMAwF0Nz/pK5ubjo5ljY2BaHvw9/Ka7IkrvO4VVX1f43M4zerhuHz+Xx+8kC3Uj04n8/n8xMHupdVw/P5fP7ufszgs0vw+Xw+P3mgv6Z6cD6fz9/Zjyp8dAk+n8/nj/lRifeW4PP5fP64H5Vw6yM+n8/n5/0HmQE64J5lKxgAAAAASUVORK5CYII=';
+const ZIGZAG_BOTTOM_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAAJCAYAAAAfOraeAAAAg0lEQVR42u3UMQqAQAwEwPz/pbZ2doqFIMLpeYlgMQtpZ7dKrCIi8svEMk+f4bvN5/P5/DE/jpLKorPJ5/P5/DE/qkta4/l8Pp//zo/KkqfxfD6fz+/3o6Kodzifz+fz+/3IloyO5/P5fP6Ue9B3JdnxfD6fz08+6GtR1XA+n8/nt28DQqJ4wLG9tb0AAAAASUVORK5CYII=';
+
+function ReceiptZigzagEdge({ flip = false }: { flip?: boolean }) {
+  return (
+    <Image
+      source={{ uri: flip ? ZIGZAG_BOTTOM_URI : ZIGZAG_TOP_URI }}
+      style={{ width: SHARE_CARD_WIDTH, height: TOOTH_HEIGHT }}
+      resizeMode="stretch"
+    />
+  );
+}
+
+/** Centered title / date / share-code block at the top of a share card. */
+export function ShareCardHeader({ title, subtitle, code }: { title?: string; subtitle?: string; code?: string }) {
+  if (!title && !code) return null;
+  return (
+    <View style={{ alignItems: 'center', marginBottom: 4 }}>
+      {!!title && <Text style={shareCardStyles.title}>{title}</Text>}
+      {!!subtitle && <Text style={shareCardStyles.date}>{subtitle}</Text>}
+      {!!code && <Text style={shareCardStyles.code}>Tab Rat share code: {code}</Text>}
+    </View>
+  );
+}
+
+// Text styles for share-card content — the card is always white, so text colors are fixed dark
+// rather than theme tokens that could go light in dark mode.
+export const shareCardStyles = StyleSheet.create({
+  title: { fontFamily: 'Poppins_900Black', fontSize: 20, color: '#1a1a1a', textAlign: 'center' },
+  date: { ...Type.cardDesc, color: C.textSub, marginTop: 2 },
+  code: { ...Type.fieldLabel, color: C.textSub, marginTop: 4, letterSpacing: 0.3 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  personName: { flex: 1, ...Type.pillLabel, color: '#1a1a1a' },
+  bigAmount: { fontFamily: 'Poppins_900Black', fontSize: 18, color: '#1a1a1a' },
+  sep: { height: 1, backgroundColor: '#eee', marginVertical: 8 },
+});
+
+// -- Share image modal ---------------------------------------------------------
+
+export type ShareImageVariant = {
+  key: string;
+  /** Toggle label — the toggle only shows when there's more than one variant. */
+  label: string;
+  /** Card body, rendered off-screen inside the torn-receipt frame and captured as a PNG. */
+  content: ReactNode;
+  /** Plain-text fallback for when the image can't be made. */
+  text: string;
+};
+
+// Gives up on an image after this long and falls back to sharing text, rather than leaving the
+// sheet on "Generating preview…" forever.
+const CAPTURE_TIMEOUT_MS = 12000;
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timed out')), ms);
+    p.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
+  });
+}
+
+/**
+ * "Share summary" sheet: snapshots a receipt-style card as an image and hands it to the share
+ * sheet (or downloads it on web). One canonical version for every screen that exports an image —
+ * bills (Short/Full) and trip/home settle-ups (Simple/Fewer payments).
+ */
+export function ShareImageModal({ variants, initialKey, fileName, title = 'Share summary', extra, onClose }: {
+  variants: ShareImageVariant[];
+  initialKey?: string;
+  /** Web download name, e.g. 'bill-summary.png'. */
+  fileName: string;
+  title?: string;
+  /** Rendered between the preview and the Share button (e.g. a share-code row). */
+  extra?: ReactNode;
+  onClose: () => void;
+}) {
+  const [mode, setMode] = useState(initialKey ?? variants[0].key);
+  // Every variant is rendered off-screen and captured once each (the current one first), so
+  // switching between them is instant instead of regenerating every time.
+  const refs = useRef<Record<string, View | null>>({});
+  const [cardSize, setCardSize] = useState<Record<string, { w: number; h: number }>>({});
+  const [shots, setShots] = useState<Record<string, string>>({});
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
+  const capturing = useRef<Record<string, boolean>>({});
+
+  const capture = async (key: string) => {
+    const node = refs.current[key];
+    if (capturing.current[key] || !node) return;
+    capturing.current[key] = true;
+    try {
+      // Let the freshly laid-out card actually draw before snapshotting it.
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      // renderInContext: the default snapshot method silently fails (or comes back blank) on
+      // large off-screen views — exactly the tall card a big group makes.
+      const uri = await withTimeout(
+        captureRef(node, { format: 'png', quality: 1, result: 'tmpfile', useRenderInContext: true }),
+        CAPTURE_TIMEOUT_MS,
+      );
+      setShots((s) => ({ ...s, [key]: uri }));
+    } catch (e) {
+      console.log('[ShareImageModal] captureRef failed:', e);
+      setFailed((f) => ({ ...f, [key]: true }));
+    }
+  };
+
+  // Capture once each card has laid out: the current variant first, then the rest in the background.
+  useEffect(() => {
+    const pending = (k: string) => cardSize[k] && !shots[k] && !failed[k];
+    if (pending(mode)) { capture(mode); return; }
+    const next = variants.find((v) => pending(v.key));
+    if (next) capture(next.key);
+  }, [cardSize, shots, failed, mode]);
+
+  const onCardLayout = (key: string) => (e: { nativeEvent: { layout: { width: number; height: number } } }) => {
+    const { width: w, height: h } = e.nativeEvent.layout;
+    if (w > 0 && h > 0 && !cardSize[key]) setCardSize((s) => ({ ...s, [key]: { w, h } }));
+  };
+
+  const current = variants.find((v) => v.key === mode) ?? variants[0];
+  const previewUri = shots[mode];
+  const size = cardSize[mode];
+  const imgRatio = size ? size.w / size.h : 1.4;
+
+  const shareAsText = () => Share.share({ message: current.text });
+
+  const doShare = async () => {
+    mediumHaptic();
+    if (!previewUri) { await shareAsText(); return; }
+    if (Platform.OS === 'web') {
+      const a = document.createElement('a');
+      a.href = previewUri;
+      a.download = fileName;
+      a.click();
+      return;
+    }
+    try {
+      await Share.share({ url: previewUri });
+    } catch {
+      await shareAsText();
+    }
+  };
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      {/* Off-screen capture targets, one per variant */}
+      <View style={{ position: 'absolute', left: -9999, top: 0, width: SHARE_CARD_WIDTH, backgroundColor: C.bg }}>
+        {variants.map((v) => (
+          <View key={v.key} ref={(r) => { refs.current[v.key] = r; }} collapsable={false} onLayout={onCardLayout(v.key)}>
+            <ReceiptZigzagEdge />
+            <View style={s.shareCard}>{v.content}</View>
+            <ReceiptZigzagEdge flip />
+          </View>
+        ))}
+      </View>
+
+      <ModalBackdrop style={s.modalBackdrop} onPress={onClose}>
+        <Pressable style={s.modalCard} onPress={() => {}}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={s.modalTitle}>{title}</Text>
+            <CircleIconButton variant="close" size={20} color={C.text} onPress={onClose} />
+          </View>
+
+          {variants.length > 1 && (
+            <View style={s.modeToggle}>
+              {variants.map((v) => (
+                <Button key={v.key} variant="filter" size="small" active={mode === v.key} label={v.label}
+                  onPress={() => { lightHaptic(); setMode(v.key); }} />
+              ))}
+            </View>
+          )}
+
+          {/* Scrollable image preview — right-click on web copies the image. minHeight (not just
+              flex:1) matters here: modalCard sizes itself to its content up to maxHeight rather
+              than always filling it, so a flex:1 child with nothing stretching its parent to a
+              definite height collapses toward zero and neither the image nor the placeholder text
+              below was ever visible. */}
+          <ScrollView style={{ flex: 1, minHeight: 280 }} contentContainerStyle={{ flexGrow: 1 }} showsVerticalScrollIndicator={false}>
+            {previewUri ? (
+              <Image
+                source={{ uri: previewUri }}
+                style={{ width: '100%', aspectRatio: imgRatio, borderRadius: 12 }}
+                resizeMode="contain"
+              />
+            ) : (
+              <View style={{ padding: 40, alignItems: 'center', justifyContent: 'center', flex: 1 }}>
+                <Text style={{ color: C.textSub, fontFamily: 'Poppins_400Regular', textAlign: 'center' }}>
+                  {failed[mode] ? "Couldn't make the image — Share will send it as text instead." : 'Generating preview…'}
+                </Text>
+              </View>
+            )}
+          </ScrollView>
+
+          {extra}
+
+          <Button
+            variant="primary"
+            size="small"
+            label={failed[mode] && !previewUri ? 'Share as text' : 'Share image'}
+            icon={<SendIcon color={C.text} size={17} />}
+            onPress={doShare}
+            disabled={!previewUri && !failed[mode]}
+            style={{ alignSelf: 'flex-end' }}
+          />
+        </Pressable>
+      </ModalBackdrop>
+    </Modal>
+  );
+}
+
+const s = StyleSheet.create({
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', padding: 32 },
+  modalCard: { flexShrink: 1, backgroundColor: C.bg, borderRadius: 20, width: '100%', padding: 20, gap: 14, maxHeight: '85%' },
+  modalTitle: { ...Type.h2, color: C.text, lineHeight: 26 },
+  modeToggle: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  shareCard: { backgroundColor: '#fff', padding: 20, gap: 10 },
+});
