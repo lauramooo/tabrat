@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import { useSplitStore } from '@/store/useSplitStore';
-import { calculateTripSettlement, toSettlementTabs } from '@/utils/calculator';
+import { calculateTripSettlement, toSettlementTabs, type Settlement } from '@/utils/calculator';
 import { convertToBase, useExchangeRates } from '@/utils/currency';
 import { expenseISODate } from '@/utils/date';
+import { sameName } from '@/utils/sortPeople';
+import type { SettlePayment } from '@/types';
 
 // Everything "who owes who" is built from, for one trip or one home month — shared by the
 // dashboards and the receipts page so they always show the same numbers.
@@ -77,3 +79,36 @@ export function useHomeSettleUp(homeId: string | undefined, year: number, month:
 
   return { home, homeExpenses, monthExpenses, payments, settlementInput, settlement };
 }
+
+/**
+ * Whether this device's user may undo a payment: the person who was paid can, and so can whoever
+ * marked it. Payments from before confirmations (no recordedBy) stay open to anyone, so old
+ * mix-ups can still be fixed.
+ */
+export function canUndoPayment(p: SettlePayment, myName: string) {
+  const isMe = (name: string) => !!myName && sameName(name, myName);
+  return !p.recordedBy || isMe(p.to) || isMe(p.recordedBy);
+}
+
+/**
+ * Debts that confirmed payments fully cover and that are no longer active in the (payment-netted)
+ * `settlement` — the PAID list. Measured against the payment-less `base` settlement so a pair's
+ * "original amount owed" stays stable. A debt waiting on a confirmation is in neither list.
+ * `locked` = only the person who was paid (or whoever marked it for them) can reopen it.
+ */
+export function closedDebts(base: Settlement[], settlement: Settlement[], payments: SettlePayment[], myName: string) {
+  const activeKeys = new Set(settlement.map((t) => `${t.from}→${t.to}`));
+  return base
+    .map((t) => {
+      const pair = payments.filter((p) => p.from === t.from && p.to === t.to && p.confirmed !== false);
+      return {
+        ...t,
+        paid: pair.reduce((sum, p) => sum + p.amount, 0),
+        locked: pair.some((p) => !canUndoPayment(p, myName)),
+      };
+    })
+    .filter((t) => t.paid >= t.amount - 0.005 && !activeKeys.has(`${t.from}→${t.to}`));
+}
+
+/** Payments the payer marked that the person being paid hasn't confirmed yet. */
+export const pendingPayments = <P extends SettlePayment>(payments: P[]) => payments.filter((p) => p.confirmed === false);

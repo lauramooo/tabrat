@@ -63,9 +63,11 @@ export async function pullRemoteStateAndReplace(userId: string) {
   }));
   const mappedTripPayments = (tripPayments.data ?? []).map((p) => ({
     id: p.id, tripId: p.trip_id, from: p.from_name, to: p.to_name, amount: p.amount, date: p.date,
+    recordedBy: p.recorded_by ?? undefined, confirmed: p.confirmed ?? undefined,
   }));
   const mappedHomePayments = (homePayments.data ?? []).map((p) => ({
     id: p.id, homeId: p.home_id, from: p.from_name, to: p.to_name, amount: p.amount, date: p.date,
+    recordedBy: p.recorded_by ?? undefined, confirmed: p.confirmed ?? undefined,
   }));
 
   useSplitStore.setState({

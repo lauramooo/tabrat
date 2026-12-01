@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { CheckCircleIcon, SortIcon } from '@/components/FigmaIcons';
+import { CheckCircleIcon, SortIcon, TrashIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
@@ -26,7 +26,7 @@ const TABS: { key: Tab; label: string }[] = [
  * what they owe or get back, and a row to record each payment still to be made, fully or partly) — one canonical version
  * (trip/[id].tsx is the reference) so every screen that settles up looks and behaves the same.
  */
-export function PayModal({ person, payments, currency, ledger, onOpenExpense, onClose, onConfirm }: {
+export function PayModal({ person, payments, currency, ledger, onOpenExpense, canEditPayment, onEditPayment, onRemovePayment, onClose, onConfirm }: {
   person: string;
   /** Each payment still to be made that they send or get. */
   payments: Settlement[];
@@ -35,11 +35,18 @@ export function PayModal({ person, payments, currency, ledger, onOpenExpense, on
   ledger: LedgerLine[];
   /** Tapping an expense line opens that expense (by record id). */
   onOpenExpense?: (id: string) => void;
+  /** Whether a recorded payment (by id) may be changed here — tapping it then opens an editor. */
+  canEditPayment?: (id: string) => boolean;
+  onEditPayment?: (id: string, amount: number) => void;
+  onRemovePayment?: (id: string) => void;
   onClose: () => void;
   onConfirm: (payment: Settlement, amount: number) => void;
 }) {
   const [tab, setTab] = useState<Tab>('expenses');
   const [partial, setPartial] = useState<Record<string, string>>({});
+  // The payment line being edited (amount field + delete / save under it), and its typed amount.
+  const [editing, setEditing] = useState<{ id: string; amount: string } | null>(null);
+  const editedAmount = parseFloat(editing?.amount ?? '');
   const sym = getCurrencySymbol(currency ?? 'USD');
   const balance = payments.reduce((sum, p) => sum + (p.from === person ? p.amount : -p.amount), 0);
   const key = (p: Settlement) => `${p.from}→${p.to}`;
@@ -100,15 +107,20 @@ export function PayModal({ person, payments, currency, ledger, onOpenExpense, on
                 <View>
                   {ledger.map((l, j) => {
                     const sub = l.payment
-                      ? `${l.paidBy[0]} paid ${l.paidTo}`
+                      ? `${l.paidBy[0]} paid ${l.paidTo}${l.pending ? ' · waiting to confirm' : ''}`
                       : `${l.paidBy.join(' & ')} paid${total(l)}`;
+                    const editable = !!l.paymentId && !!canEditPayment?.(l.paymentId);
                     return (
                       <View key={j}>
                         {j > 0 && <Divider style={s.divider} />}
                         <PressBtn
                           style={s.ledgerLine}
-                          disabled={!l.id || !onOpenExpense}
-                          onPress={() => { if (l.id && onOpenExpense) { selectionHaptic(); onOpenExpense(l.id); } }}
+                          disabled={!(l.id && onOpenExpense) && !editable}
+                          onPress={() => {
+                            selectionHaptic();
+                            if (l.id && onOpenExpense) onOpenExpense(l.id);
+                            else if (editable) setEditing((e) => (e?.id === l.paymentId ? null : { id: l.paymentId!, amount: Math.abs(l.amount).toFixed(2) }));
+                          }}
                           activeOpacity={0.6}
                           noShadow
                         >
@@ -126,6 +138,25 @@ export function PayModal({ person, payments, currency, ledger, onOpenExpense, on
                             <Text style={s.ledgerSub}>My share: {fmt(l.share, currency)}</Text>
                           )}
                         </PressBtn>
+                        {editing && editing.id === l.paymentId && (
+                          <View style={s.editRow}>
+                            <View style={[s.partialRow, { flex: 1 }]}>
+                              <Text style={s.partialSign}>{sym}</Text>
+                              <TextInput
+                                style={[s.partialInput, { outlineWidth: 0 } as any]}
+                                value={editing.amount}
+                                onChangeText={(v) => setEditing({ ...editing, amount: sanitizeNumberInput(v) })}
+                                keyboardType="decimal-pad"
+                                autoFocus
+                              />
+                            </View>
+                            <Button variant="destructive" size="small" label="Delete"
+                              icon={<TrashIcon color={C.text} size={13} />}
+                              onPress={() => { onRemovePayment?.(editing.id); setEditing(null); }} />
+                            <Button variant="primary" size="small" label="Save" disabled={!(editedAmount > 0)}
+                              onPress={() => { onEditPayment?.(editing.id, editedAmount); setEditing(null); }} />
+                          </View>
+                        )}
                       </View>
                     );
                   })}
@@ -219,6 +250,7 @@ const s = StyleSheet.create({
   red: { color: C.error },
   payHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   payName: { ...Type.pillLabel, color: C.text },
+  editRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 8 },
   payActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   partialRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.card, borderRadius: InputMetrics.radius, height: InputMetrics.height, paddingHorizontal: 12 },
   partialSign: { ...Type.buttonLg, color: C.textSub },

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { ExtraCharge, Group, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentStatus, Person, ReceiptItem, SplitRecord, Trip } from '@/types';
+import type { ExtraCharge, Group, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentStatus, Person, ReceiptItem, SettlePayment, SplitRecord, Trip } from '@/types';
 import { applyGifts, splitWithGifts } from '@/utils/calculator';
 import { fmtDate } from '@/utils/date';
 import { extrasTotal } from '@/utils/items';
@@ -11,6 +11,7 @@ import {
   syncDeleteFriend, syncDeleteGroup, syncDeleteHome, syncDeleteHomePaymentsFor, syncDeleteSplitRecord,
   syncDeleteTrip, syncDeleteTripPaymentsFor, syncProfileCategories, syncUpsertFriend, syncUpsertGroup,
   syncUpsertHome, syncUpsertHomePayment, syncUpsertSplitRecord, syncUpsertTrip, syncUpsertTripPayment, syncDeleteTripPaymentsById,
+  syncConfirmTripPayment, syncConfirmHomePayment, syncUpdateTripPaymentAmount, syncUpdateHomePaymentAmount, syncDeleteHomePaymentsById,
 } from '@/lib/sync';
 
 const DEFAULT_EXPENSE_CATEGORIES = ['Hotel', 'Food & Drinks', 'Transport', 'Activities', 'Shopping', 'Other'];
@@ -41,8 +42,8 @@ interface SplitState {
   history: SplitRecord[];
   groups: Group[];
   trips: Trip[];
-  tripPayments: { id: string; tripId: string; from: string; to: string; amount: number; date: string }[];
-  homePayments: { id: string; homeId: string; from: string; to: string; amount: number; date: string }[];
+  tripPayments: (SettlePayment & { tripId: string })[];
+  homePayments: (SettlePayment & { homeId: string })[];
   activeTripId: string | null;
   activeHomeId: string | null;
   splitSaved: boolean;
@@ -126,10 +127,17 @@ interface SplitState {
   addTrip: (name: string, emoji: string, startDate: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number) => string;
   updateTrip: (id: string, name: string, emoji: string, startDate: string, endDate?: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number) => void;
   deleteTrip: (id: string) => void;
-  addTripPayment: (tripId: string, from: string, to: string, amount: number) => void;
+  // `recordedBy` is the name of whoever is marking it — see newPayment below.
+  addTripPayment: (tripId: string, from: string, to: string, amount: number, recordedBy: string) => void;
   removeTripPaymentsFor: (tripId: string, from: string, to: string) => void;
-  addHomePayment: (homeId: string, from: string, to: string, amount: number) => void;
+  confirmTripPayment: (id: string) => void;
+  updateTripPayment: (id: string, amount: number) => void;
+  removeTripPayment: (id: string) => void;
+  addHomePayment: (homeId: string, from: string, to: string, amount: number, recordedBy: string) => void;
   removeHomePaymentsFor: (homeId: string, from: string, to: string) => void;
+  confirmHomePayment: (id: string) => void;
+  updateHomePayment: (id: string, amount: number) => void;
+  removeHomePayment: (id: string) => void;
   closeTrip: (id: string) => void;
   reopenTrip: (id: string) => void;
   // `toTripCurrency` converts an amount in the bill's currency into the trip's — only needed when
@@ -221,6 +229,13 @@ function billContent(s: BillSource) {
 }
 
 // Id prefix for the trip payments linkTabToTrip creates from a bill's "already paid" marks.
+// A payment the payer marks waits for the person being paid to confirm it; one marked by the
+// person being paid (or by someone else keeping track for the group) is final straight away.
+function newPayment(from: string, to: string, amount: number, recordedBy: string): SettlePayment {
+  const confirmed = !recordedBy || !sameName(recordedBy, from);
+  return { id: uid(), from, to, amount, date: new Date().toISOString(), ...(recordedBy && { recordedBy }), confirmed };
+}
+
 const linkedPaymentPrefix = (billId: string) => `bill:${billId}:`;
 
 let idSeq = 0;
@@ -255,8 +270,8 @@ export const useSplitStore = create<SplitState>()(
       history: [],
       groups: [],
       trips: [],
-      tripPayments: [] as { id: string; tripId: string; from: string; to: string; amount: number; date: string }[],
-      homePayments: [] as { id: string; homeId: string; from: string; to: string; amount: number; date: string }[],
+      tripPayments: [] as (SettlePayment & { tripId: string })[],
+      homePayments: [] as (SettlePayment & { homeId: string })[],
       homes: [],
       friends: [],
       activeTripId: null as string | null,
@@ -730,10 +745,25 @@ export const useSplitStore = create<SplitState>()(
         syncDeleteTripPaymentsFor(id);
       },
 
-      addTripPayment: (tripId, from, to, amount) => {
-        const payment = { id: uid(), tripId, from, to, amount, date: new Date().toISOString() };
+      addTripPayment: (tripId, from, to, amount, recordedBy) => {
+        const payment = { ...newPayment(from, to, amount, recordedBy), tripId };
         set((s) => ({ tripPayments: [...s.tripPayments, payment] }));
         syncUpsertTripPayment(payment);
+      },
+
+      confirmTripPayment: (id) => {
+        set((s) => ({ tripPayments: s.tripPayments.map((p) => (p.id === id ? { ...p, confirmed: true } : p)) }));
+        syncConfirmTripPayment(id);
+      },
+
+      updateTripPayment: (id, amount) => {
+        set((s) => ({ tripPayments: s.tripPayments.map((p) => (p.id === id ? { ...p, amount } : p)) }));
+        syncUpdateTripPaymentAmount(id, amount);
+      },
+
+      removeTripPayment: (id) => {
+        set((s) => ({ tripPayments: s.tripPayments.filter((p) => p.id !== id) }));
+        syncDeleteTripPaymentsById([id]);
       },
 
       removeTripPaymentsFor: (tripId, from, to) => {
@@ -743,10 +773,25 @@ export const useSplitStore = create<SplitState>()(
         syncDeleteTripPaymentsFor(tripId, from, to);
       },
 
-      addHomePayment: (homeId, from, to, amount) => {
-        const payment = { id: uid(), homeId, from, to, amount, date: new Date().toISOString() };
+      addHomePayment: (homeId, from, to, amount, recordedBy) => {
+        const payment = { ...newPayment(from, to, amount, recordedBy), homeId };
         set((s) => ({ homePayments: [...(s.homePayments ?? []), payment] }));
         syncUpsertHomePayment(payment);
+      },
+
+      confirmHomePayment: (id) => {
+        set((s) => ({ homePayments: (s.homePayments ?? []).map((p) => (p.id === id ? { ...p, confirmed: true } : p)) }));
+        syncConfirmHomePayment(id);
+      },
+
+      updateHomePayment: (id, amount) => {
+        set((s) => ({ homePayments: (s.homePayments ?? []).map((p) => (p.id === id ? { ...p, amount } : p)) }));
+        syncUpdateHomePaymentAmount(id, amount);
+      },
+
+      removeHomePayment: (id) => {
+        set((s) => ({ homePayments: (s.homePayments ?? []).filter((p) => p.id !== id) }));
+        syncDeleteHomePaymentsById([id]);
       },
 
       removeHomePaymentsFor: (homeId, from, to) => {

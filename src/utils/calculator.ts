@@ -213,6 +213,10 @@ export interface LedgerLine {
   payment?: boolean;
   /** Who a settle-up payment went to. */
   paidTo?: string;
+  /** The settle-up payment's id, to remove it; undefined for an expense. */
+  paymentId?: string;
+  /** A payment still waiting for the person paid to confirm it. */
+  pending?: boolean;
 }
 
 // One person's statement, oldest first: each expense moves their balance by their share minus what
@@ -220,7 +224,7 @@ export interface LedgerLine {
 // lines add up to exactly what they still owe overall.
 export function personLedger(
   records: Array<SettlementTab & { id?: string; restaurantName?: string; total?: number; date: string; receiptDate?: string; payers?: Array<{ personId: string; amount: number }>; fullPeople?: Array<{ id: string; name: string }> }>,
-  payments: Array<{ from: string; to: string; amount: number; date: string }>,
+  payments: Array<{ id?: string; from: string; to: string; amount: number; date: string; confirmed?: boolean }>,
   person: string,
 ): LedgerLine[] {
   const lines: LedgerLine[] = [];
@@ -261,6 +265,8 @@ export function personLedger(
       paid: 0,
       amount: sent ? -p.amount : p.amount,
       payment: true,
+      paymentId: p.id,
+      pending: p.confirmed === false,
     });
   }
   return lines.sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);

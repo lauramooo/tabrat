@@ -24,6 +24,18 @@ export interface PaymentStatus {
   amountPaid: number;
 }
 
+// A settle-up payment recorded in a trip or home ("mark as paid"). One the payer records waits
+// for the person being paid to confirm it; one the person being paid records is final.
+export interface SettlePayment {
+  id: string;
+  from: string;
+  to: string;
+  amount: number;
+  date: string;
+  recordedBy?: string;   // name of who marked it; unset on payments from before confirmations
+  confirmed?: boolean;   // false = waiting for `to` to confirm; unset counts as confirmed
+}
+
 // Shared open/closed status for tabs and trips.
 export type OpenClosedStatus = 'open' | 'closed';
 

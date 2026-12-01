@@ -22,6 +22,7 @@ export { EditableTitle } from './EditableTitle';
 export { RunningTotalsCard } from './RunningTotalsCard';
 export { SettlementRow } from './SettlementRow';
 export { ClosedSettlementRow } from './ClosedSettlementRow';
+export { PendingPaymentRows } from './PendingPaymentRows';
 export { PayModal } from './PayModal';
 export { MissingPayerNotice } from './MissingPayerNotice';
 export { GroupTabs } from './GroupTabs';

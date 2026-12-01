@@ -13,7 +13,7 @@ import { GroupHeader, HeaderMonthPicker } from '@/components/GroupHeader';
 import { GroupActionsButton, GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { QuickAddBar } from '@/components/QuickAddBar';
-import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, DatePickerModal, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, Input, PayModal, RunningTotalsCard, SectionLabel, SettlementRow, ModalBackdrop, KeyboardAwareScrollView, MissingPayerNotice } from '@/components/design';
+import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, PendingPaymentRows, ConfirmModal, DatePickerModal, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, Input, PayModal, RunningTotalsCard, SectionLabel, SettlementRow, ModalBackdrop, KeyboardAwareScrollView, MissingPayerNotice } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { PersonChip } from '@/components/PersonChip';
@@ -26,7 +26,7 @@ import { fmtDate, parseLocalDate, expenseISODate, displayDateToISO } from '@/uti
 import { mediumHaptic, selectionHaptic, lightHaptic } from '@/utils/haptics';
 import { layoutPieSegments, roundedSegmentPath } from '@/utils/pieLayout';
 import { Text, TextInput } from '@/components/design/Text';
-import { useHomeSettleUp } from '@/utils/useSettleUp';
+import { canUndoPayment, closedDebts, pendingPayments, useHomeSettleUp } from '@/utils/useSettleUp';
 import { joinInviteMessage } from '@/utils/joinCode';
 
 const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -425,7 +425,7 @@ export default function HomeDetailScreen() {
   // The actions menu renders in a full-screen Modal, ignoring the header's own layout — position
   // it using the safe-area inset plus the standard native header content height so it lands just
   // under the header button regardless of device, matching BillHeader's actions menu.
-  const { deleteHome, closeHome, reopenHome, updateHome, addHomePayment, removeHomePaymentsFor, saveHomeExpenseDirectly } = useSplitStore();
+  const { deleteHome, closeHome, reopenHome, updateHome, addHomePayment, removeHomePaymentsFor, confirmHomePayment, removeHomePayment, updateHomePayment, saveHomeExpenseDirectly } = useSplitStore();
 
   const [actionsModal, setActionsModal] = useState(false);
   // Edit picked from the Expenses tab's ⋮ menu lands back here with the edit form open.
@@ -484,15 +484,10 @@ export default function HomeDetailScreen() {
   // `settlements` above — i.e. actually closed. Computed against the payment-less base
   // settlement so a pair's "original amount owed" stays stable. Same pattern as trip/[id].tsx.
   const baseSettlement = useMemo(() => calculateTripSettlement(toSettlementTabs(monthExpenses)), [monthExpenses]);
-  const closedSettlement = useMemo(() => {
-    const activeKeys = new Set(settlements.map((t) => `${t.from}→${t.to}`));
-    return baseSettlement
-      .map((t) => ({
-        ...t,
-        paid: myHomePayments.filter((p) => p.from === t.from && p.to === t.to).reduce((sum, p) => sum + p.amount, 0),
-      }))
-      .filter((t) => t.paid >= t.amount - 0.005 && !activeKeys.has(`${t.from}→${t.to}`));
-  }, [baseSettlement, settlements, myHomePayments]);
+  const closedSettlement = useMemo(() => closedDebts(baseSettlement, settlements, myHomePayments, myName), [baseSettlement, settlements, myHomePayments, myName]);
+  // Marked paid by the payer, waiting for the person being paid to confirm.
+  const visiblePending = useMemo(() => pendingPayments(myHomePayments)
+    .filter((p) => !scopePerson || p.from === scopePerson || p.to === scopePerson), [myHomePayments, scopePerson]);
   const visibleClosedSettlement = useMemo(() =>
     scopePerson ? closedSettlement.filter((t) => t.from === scopePerson || t.to === scopePerson) : closedSettlement,
     [closedSettlement, scopePerson],
@@ -645,6 +640,13 @@ export default function HomeDetailScreen() {
               <View style={s.section}>
                 <SectionLabel style={{ marginBottom: 8 }}>WHO OWES WHO</SectionLabel>
                 <View style={{ gap: 8 }}>
+                  <PendingPaymentRows
+                    payments={visiblePending}
+                    people={homePeople}
+                    myName={myName}
+                    onConfirm={(pid) => { mediumHaptic(); confirmHomePayment(pid); }}
+                    onReject={(pid) => { selectionHaptic(); removeHomePayment(pid); }}
+                  />
                   {homePeople.filter((p) => !scopePerson || p === scopePerson).map((person) => {
                     const outgoing = settlements.filter((t) => t.from === person);
                     return (
@@ -656,7 +658,7 @@ export default function HomeDetailScreen() {
                         avatarIdx={homePeople.indexOf(person)}
                         myName={myName}
                         onPress={() => { selectionHaptic(); setPayModal(person); }}
-                        onMarkPaid={() => { selectionHaptic(); for (const t of outgoing) addHomePayment(home.id, t.from, t.to, t.amount); }}
+                        onMarkPaid={() => { selectionHaptic(); for (const t of outgoing) addHomePayment(home.id, t.from, t.to, t.amount, myName); }}
                         onSwipeOpen={(ref) => {
                           if (activeSwipeable.current && activeSwipeable.current !== ref) activeSwipeable.current.close();
                           activeSwipeable.current = ref;
@@ -683,6 +685,7 @@ export default function HomeDetailScreen() {
                         avatarIdx={avatarIdx}
                         scopePerson={scopePerson}
                         myName={myName}
+                        locked={txn.locked}
                         onReopen={() => { selectionHaptic(); setReopenConfirm({ from: txn.from, to: txn.to }); }}
                         onSwipeOpen={(ref) => {
                           if (activeSwipeable.current && activeSwipeable.current !== ref) activeSwipeable.current.close();
@@ -779,8 +782,11 @@ export default function HomeDetailScreen() {
             useSplitStore.getState().loadSplit(record, true);
             router.push('/summary');
           }}
+          canEditPayment={(pid) => { const p = myHomePayments.find((x) => x.id === pid); return !!p && canUndoPayment(p, myName); }}
+          onEditPayment={(pid, amount) => { mediumHaptic(); updateHomePayment(pid, amount); }}
+          onRemovePayment={(pid) => { mediumHaptic(); removeHomePayment(pid); }}
           onClose={() => setPayModal(null)}
-          onConfirm={(t, amount) => { mediumHaptic(); addHomePayment(home.id, t.from, t.to, amount); }}
+          onConfirm={(t, amount) => { mediumHaptic(); addHomePayment(home.id, t.from, t.to, amount, myName); }}
         />
       )}
 

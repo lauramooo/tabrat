@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import type { Group, Home, SplitRecord, Trip } from '@/types';
+import type { Group, Home, SettlePayment, SplitRecord, Trip } from '@/types';
 import { errorMessage } from '@/utils/errors';
 
 // Best-effort background sync to Supabase. Local Zustand/AsyncStorage state (written by the
@@ -96,14 +96,26 @@ export function syncDeleteSplitRecord(id: string) {
 
 // -- Trip / home payments ("mark as paid" settle-up entries) ----------------------
 
-export function syncUpsertTripPayment(p: { id: string; tripId: string; from: string; to: string; amount: number; date: string }) {
+// Removing one pair's payments (reopen) or one payment by id (confirm / not received) reaches
+// rows any trip/home member recorded — RLS limits deletes to members — otherwise someone else's
+// "paid" comes back on the next pull. Clearing a whole trip/home only takes this account's own rows.
+
+export function syncUpsertTripPayment(p: SettlePayment & { tripId: string }) {
   guarded((user_id) => supabase.from('trip_payments').upsert({
     id: p.id, user_id, trip_id: p.tripId, from_name: p.from, to_name: p.to, amount: p.amount, date: p.date,
+    recorded_by: p.recordedBy ?? null, confirmed: p.confirmed ?? true,
   }));
+}
+export function syncConfirmTripPayment(id: string) {
+  guarded(() => supabase.from('trip_payments').update({ confirmed: true }).eq('id', id));
+}
+export function syncUpdateTripPaymentAmount(id: string, amount: number) {
+  guarded(() => supabase.from('trip_payments').update({ amount }).eq('id', id));
 }
 export function syncDeleteTripPaymentsFor(tripId: string, from?: string, to?: string) {
   guarded((user_id) => {
-    let q = supabase.from('trip_payments').delete().eq('user_id', user_id).eq('trip_id', tripId);
+    let q = supabase.from('trip_payments').delete().eq('trip_id', tripId);
+    if (from === undefined) q = q.eq('user_id', user_id);
     if (from !== undefined) q = q.eq('from_name', from);
     if (to !== undefined) q = q.eq('to_name', to);
     return q;
@@ -112,21 +124,34 @@ export function syncDeleteTripPaymentsFor(tripId: string, from?: string, to?: st
 
 export function syncDeleteTripPaymentsById(ids: string[]) {
   if (ids.length === 0) return;
-  guarded((user_id) => supabase.from('trip_payments').delete().eq('user_id', user_id).in('id', ids));
+  guarded(() => supabase.from('trip_payments').delete().in('id', ids));
 }
 
-export function syncUpsertHomePayment(p: { id: string; homeId: string; from: string; to: string; amount: number; date: string }) {
+export function syncUpsertHomePayment(p: SettlePayment & { homeId: string }) {
   guarded((user_id) => supabase.from('home_payments').upsert({
     id: p.id, user_id, home_id: p.homeId, from_name: p.from, to_name: p.to, amount: p.amount, date: p.date,
+    recorded_by: p.recordedBy ?? null, confirmed: p.confirmed ?? true,
   }));
+}
+export function syncConfirmHomePayment(id: string) {
+  guarded(() => supabase.from('home_payments').update({ confirmed: true }).eq('id', id));
+}
+export function syncUpdateHomePaymentAmount(id: string, amount: number) {
+  guarded(() => supabase.from('home_payments').update({ amount }).eq('id', id));
 }
 export function syncDeleteHomePaymentsFor(homeId: string, from?: string, to?: string) {
   guarded((user_id) => {
-    let q = supabase.from('home_payments').delete().eq('user_id', user_id).eq('home_id', homeId);
+    let q = supabase.from('home_payments').delete().eq('home_id', homeId);
+    if (from === undefined) q = q.eq('user_id', user_id);
     if (from !== undefined) q = q.eq('from_name', from);
     if (to !== undefined) q = q.eq('to_name', to);
     return q;
   });
+}
+
+export function syncDeleteHomePaymentsById(ids: string[]) {
+  if (ids.length === 0) return;
+  guarded(() => supabase.from('home_payments').delete().in('id', ids));
 }
 
 // -- Profile: category lists + default currency (one row per user, not per item) --
