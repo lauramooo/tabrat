@@ -13,14 +13,14 @@ import { GroupHeader, HeaderMonthPicker } from '@/components/GroupHeader';
 import { GroupActionsButton, GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { QuickAddBar } from '@/components/QuickAddBar';
-import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, DatePickerModal, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, Input, PayModal, RunningTotalsCard, SectionLabel, ReceiptPeopleRow, SettleModeBar, SettlementRow, ModalBackdrop, KeyboardAwareScrollView, MissingPayerNotice } from '@/components/design';
+import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, DatePickerModal, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, Input, PayModal, RunningTotalsCard, SectionLabel, SettlementRow, ModalBackdrop, KeyboardAwareScrollView, MissingPayerNotice } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { PersonChip } from '@/components/PersonChip';
 import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
-import { calculateTripSettlement, fmt, settlementBreakdown, toSettlementTabs, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
+import { calculateTripSettlement, fmt, personLedger, toSettlementTabs, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
 import { getCategoryData } from '@/utils/categoryColors';
 import { fmtDate, parseLocalDate, expenseISODate, displayDateToISO } from '@/utils/date';
 import { mediumHaptic, selectionHaptic, lightHaptic } from '@/utils/haptics';
@@ -425,7 +425,7 @@ export default function HomeDetailScreen() {
   // The actions menu renders in a full-screen Modal, ignoring the header's own layout — position
   // it using the safe-area inset plus the standard native header content height so it lands just
   // under the header button regardless of device, matching BillHeader's actions menu.
-  const { homePayments, settleMode, setSettleMode, deleteHome, closeHome, reopenHome, updateHome, addHomePayment, removeHomePaymentsFor, saveHomeExpenseDirectly } = useSplitStore();
+  const { deleteHome, closeHome, reopenHome, updateHome, addHomePayment, removeHomePaymentsFor, saveHomeExpenseDirectly } = useSplitStore();
 
   const [actionsModal, setActionsModal] = useState(false);
   // Edit picked from the Expenses tab's ⋮ menu lands back here with the edit form open.
@@ -433,7 +433,10 @@ export default function HomeDetailScreen() {
   const [shareModal, setShareModal] = useState(false);
   const [editVisible, setEditVisible] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
-  const [payModal, setPayModal] = useState<{ from: string; to: string; amount: number } | null>(null);
+  // The person whose payments the pay modal is showing.
+  const [payModal, setPayModal] = useState<string | null>(null);
+  // Set when an expense is opened from the pay modal, so coming back reopens it.
+  const reopenPayModal = useRef<string | null>(null);
   const [reopenConfirm, setReopenConfirm] = useState<{ from: string; to: string } | null>(null);
   const [totalsExpanded, setTotalsExpanded] = useState(false);
   const [sortDesc, setSortDesc] = useState(true);
@@ -448,10 +451,6 @@ export default function HomeDetailScreen() {
   const scopeBtnRef = useRef<View>(null);
 
   const { home, monthExpenses, payments: myHomePayments, settlement: settlements } = useHomeSettleUp(id, viewYear, viewMonth);
-  // Receipts page for the month being viewed — the Everyone summary, or one person's receipt.
-  const openReceipts = (person?: string | null) =>
-    router.push({ pathname: '/receipts' as any, params: { homeId: id!, year: String(viewYear), month: String(viewMonth), ...(person ? { person } : {}) } });
-
   const personTotals = useMemo(() => {
     const totals: Record<string, number> = {};
     for (const exp of monthExpenses) {
@@ -473,13 +472,18 @@ export default function HomeDetailScreen() {
     [settlements, scopePerson],
   );
 
+  // Back from an expense opened in the pay modal — reopen it.
+  useFocusEffect(useCallback(() => {
+    if (!reopenPayModal.current) return;
+    setPayModal(reopenPayModal.current);
+    reopenPayModal.current = null;
+  }, []));
+  const payModalPayments = useMemo(() => settlements.filter((t) => t.from === payModal || t.to === payModal), [settlements, payModal]);
+
   // Debts fully covered by recorded payments and no longer active in the (payment-netted)
   // `settlements` above — i.e. actually closed. Computed against the payment-less base
   // settlement so a pair's "original amount owed" stays stable. Same pattern as trip/[id].tsx.
-  const baseSettlement = useMemo(() => calculateTripSettlement(
-    toSettlementTabs(monthExpenses),
-    settleMode,
-  ), [monthExpenses, settleMode]);
+  const baseSettlement = useMemo(() => calculateTripSettlement(toSettlementTabs(monthExpenses)), [monthExpenses]);
   const closedSettlement = useMemo(() => {
     const activeKeys = new Set(settlements.map((t) => `${t.from}→${t.to}`));
     return baseSettlement
@@ -636,28 +640,23 @@ export default function HomeDetailScreen() {
               onOpen={(e) => { useSplitStore.getState().loadSplit(e, true); router.push('/summary'); }}
             />
 
-            {/* WHO OWES WHO */}
-            {visibleSettlement.length > 0 && (
+            {/* WHO OWES WHO — a card per person (just theirs when filtered to one) */}
+            {monthExpenses.length > 0 && (
               <View style={s.section}>
                 <SectionLabel style={{ marginBottom: 8 }}>WHO OWES WHO</SectionLabel>
-                <SettleModeBar mode={settleMode} onModeChange={setSettleMode} onOpenReceipts={() => openReceipts()} />
                 <View style={{ gap: 8 }}>
-                  {visibleSettlement.map((txn, i) => {
-                    const fromIdx = homePeople.indexOf(txn.from);
-                    const avatarIdx = fromIdx >= 0 ? fromIdx : i;
-                    const paidSoFar = myHomePayments
-                      .filter((p) => p.from === txn.from && p.to === txn.to)
-                      .reduce((sum, p) => sum + p.amount, 0);
+                  {homePeople.filter((p) => !scopePerson || p === scopePerson).map((person) => {
+                    const outgoing = settlements.filter((t) => t.from === person);
                     return (
                       <SettlementRow
-                        key={i}
-                        txn={txn}
-                        avatarIdx={avatarIdx}
-                        scopePerson={scopePerson}
+                        key={person}
+                        person={person}
+                        outgoing={outgoing.map((t) => ({ name: t.to, amount: t.amount }))}
+                        incoming={settlements.filter((t) => t.to === person).map((t) => ({ name: t.from, amount: t.amount }))}
+                        avatarIdx={homePeople.indexOf(person)}
                         myName={myName}
-                        paidSoFar={paidSoFar}
-                        onPress={() => { selectionHaptic(); setPayModal({ from: txn.from, to: txn.to, amount: txn.amount }); }}
-                        onMarkPaid={() => { selectionHaptic(); addHomePayment(home.id, txn.from, txn.to, txn.amount); }}
+                        onPress={() => { selectionHaptic(); setPayModal(person); }}
+                        onMarkPaid={() => { selectionHaptic(); for (const t of outgoing) addHomePayment(home.id, t.from, t.to, t.amount); }}
                         onSwipeOpen={(ref) => {
                           if (activeSwipeable.current && activeSwipeable.current !== ref) activeSwipeable.current.close();
                           activeSwipeable.current = ref;
@@ -711,14 +710,6 @@ export default function HomeDetailScreen() {
               <Text style={s.noSettlementNote}>Set a payer on each expense to see who owes who.</Text>
             )}
 
-            {/* Receipts — each person's share, what they paid, and who to Zelle */}
-            {monthExpenses.length > 0 && (
-              <View style={s.section}>
-                <SectionLabel style={{ marginBottom: 8 }}>RECEIPTS</SectionLabel>
-                <ReceiptPeopleRow people={homePeople} onPick={openReceipts} />
-              </View>
-            )}
-
             {personTotals.length === 0 && (
               <View style={s.section}>
                 <SectionLabel style={{ marginBottom: 8 }}>RUNNING TOTALS</SectionLabel>
@@ -745,7 +736,7 @@ export default function HomeDetailScreen() {
                 {totalsExpanded && (
                   <RunningTotalsCard
                     people={[...personTotals].sort((a, b) => sortDesc ? b.amount - a.amount : a.amount - b.amount)}
-                    onPressPerson={(name) => { selectionHaptic(); openReceipts(name); }}
+                    onPressPerson={(name) => { selectionHaptic(); setPayModal(name); }}
                   />
                 )}
               </View>
@@ -777,14 +768,19 @@ export default function HomeDetailScreen() {
 
       {payModal && (
         <PayModal
-          from={payModal.from} to={payModal.to} maxAmount={payModal.amount}
-          breakdown={settleMode === 'simple' ? settlementBreakdown(toSettlementTabs(monthExpenses), payModal.from, payModal.to) : undefined}
-          paymentHistory={homePayments
-            .filter((p) => p.homeId === home.id && p.from === payModal.from && p.to === payModal.to)
-            .sort((a, b) => b.date.localeCompare(a.date))
-            .map((p) => ({ amount: p.amount, date: p.date }))}
+          person={payModal}
+          payments={payModalPayments}
+          ledger={personLedger(monthExpenses, myHomePayments, payModal)}
+          onOpenExpense={(expenseId) => {
+            const record = monthExpenses.find((e) => e.id === expenseId);
+            if (!record) return;
+            reopenPayModal.current = payModal;
+            setPayModal(null);
+            useSplitStore.getState().loadSplit(record, true);
+            router.push('/summary');
+          }}
           onClose={() => setPayModal(null)}
-          onConfirm={(amount) => { mediumHaptic(); addHomePayment(home.id, payModal.from, payModal.to, amount); setPayModal(null); }}
+          onConfirm={(t, amount) => { mediumHaptic(); addHomePayment(home.id, t.from, t.to, amount); }}
         />
       )}
 

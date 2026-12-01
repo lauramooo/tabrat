@@ -7,19 +7,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Portal, Snackbar } from 'react-native-paper';
 import { ActionPill } from '@/components/ActionPill';
 import { Avatar } from '@/components/Avatar';
-import { Button, Card, CenteredModal, Divider, Dropdown, DropdownRow, ShareCardHeader, ShareImageModal, shareCardStyles } from '@/components/design';
+import { Button, Card, CenteredModal, Divider, Dropdown, DropdownRow, GiftPicker, ShareCardHeader, ShareImageModal, shareCardStyles } from '@/components/design';
 import { CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, ReopenIcon, SendIcon } from '@/components/FigmaIcons';
 import { BillHeader, FlowSteps } from '@/components/FlowSteps';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { itemDetailLabels } from '@/utils/items';
-import { calculateSplits, fmt } from '@/utils/calculator';
+import { applyGifts, calculateSplits, fmt } from '@/utils/calculator';
 import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
 import { fmtDate } from '@/utils/date';
 import { lightHaptic, mediumHaptic, successHaptic } from '@/utils/haptics';
 import { shareText } from '@/utils/share';
 import type { Person, PersonSplit } from '@/types';
+
+// A person's split with any gift applied: `total` is what they actually pay, `giftDelta` how far
+// that is from their own items (negative when treated, positive when covering someone).
+type BillSplit = PersonSplit & { giftNote?: string; giftDelta?: number };
 import { Text } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
 
@@ -28,7 +32,7 @@ const PERSON_COLORS = AVATAR_PALETTE;
 // -- Share image modal ---------------------------------------------------------
 
 function ShareCardContent({ splits, total, restaurantName, date, mode, colorOffset = 0, joinCode }: {
-  splits: PersonSplit[]; total: number; restaurantName?: string; date?: string; mode: 'short' | 'full'; colorOffset?: number; joinCode?: string;
+  splits: BillSplit[]; total: number; restaurantName?: string; date?: string; mode: 'short' | 'full'; colorOffset?: number; joinCode?: string;
 }) {
   return (
     <>
@@ -96,7 +100,7 @@ function ShareCardContent({ splits, total, restaurantName, date, mode, colorOffs
 type ShareMode = 'short' | 'full';
 
 // Plain-text version of the share card — the fallback when the image can't be made.
-function splitsAsText(splits: PersonSplit[], total: number, mode: ShareMode, restaurantName?: string, date?: string) {
+function splitsAsText(splits: BillSplit[], total: number, mode: ShareMode, restaurantName?: string, date?: string) {
   const header = [restaurantName || 'Bill summary', date ? fmtDate(date) || date : ''].filter(Boolean).join(' — ');
   const people = splits.map((s) => {
     const line = `${s.person.name}: ${fmt(s.total)}`;
@@ -109,7 +113,7 @@ function splitsAsText(splits: PersonSplit[], total: number, mode: ShareMode, res
 }
 
 function BillShareModal({ splits, total, restaurantName, date, colorOffset, joinCode, onClose }: {
-  splits: PersonSplit[];
+  splits: BillSplit[];
   total: number;
   restaurantName?: string;
   date?: string;
@@ -155,7 +159,7 @@ function BillShareModal({ splits, total, restaurantName, date, colorOffset, join
 // -- Person card ---------------------------------------------------------------
 
 function PersonCard({ split, index, color, payer, paid, isPayer, onOpenDetail, onMarkPaid, onShare }: {
-  split: PersonSplit;
+  split: BillSplit;
   index: number;
   color: { bg: string; text: string };
   payer: Person | null;
@@ -166,14 +170,15 @@ function PersonCard({ split, index, color, payer, paid, isPayer, onOpenDetail, o
   onShare: () => void;
 }) {
   const swipeRef = useRef<Swipeable>(null);
-  const owes = payer && payer.id !== split.person.id;
-  const subtitle = owes
+  const owes = payer && payer.id !== split.person.id && split.total > 0.005;
+  const base = owes
     ? `Pay ${payer!.name}`
     : isPayer
       ? 'Paid the bill'
-      : split.itemShares.length > 0
+      : split.itemShares.length > 0 && !split.giftNote
         ? `${split.itemShares.length} item${split.itemShares.length === 1 ? '' : 's'}`
         : null;
+  const subtitle = [base, split.giftNote].filter(Boolean).join(' · ') || null;
 
   return (
     <Swipeable
@@ -225,7 +230,7 @@ function PersonCard({ split, index, color, payer, paid, isPayer, onOpenDetail, o
 // -- Person detail modal (item breakdown + total + share/pay) ------------------
 
 function PersonDetailModal({ split, index, payer, paid, isPayer, onClose, onMarkPaid, onShare }: {
-  split: PersonSplit | null;
+  split: BillSplit | null;
   index: number;
   payer: Person | null;
   paid: boolean;
@@ -286,6 +291,12 @@ function PersonDetailModal({ split, index, payer, paid, isPayer, onClose, onMark
             <Text style={[st.lineAmt, { color: C.textSub }]}>{fmt(split.tipShare)}</Text>
           </View>
         )}
+        {!!split.giftDelta && (
+          <View style={st.lineRow}>
+            <Text style={[st.lineName, { color: C.textSub }]}>{split.giftNote}</Text>
+            <Text style={[st.lineAmt, { color: C.textSub }]}>{split.giftDelta < 0 ? `−${fmt(-split.giftDelta)}` : fmt(split.giftDelta)}</Text>
+          </View>
+        )}
         <View style={st.modalTotalRow}>
           <Text style={st.modalTotalLabel}>Total</Text>
           <Text style={st.modalTotalAmt}>{fmt(split.total)}</Text>
@@ -310,7 +321,7 @@ function PersonDetailModal({ split, index, payer, paid, isPayer, onClose, onMark
 
 export default function SummaryScreen() {
   const router = useRouter();
-  const { items, people, tax, tip, extraCharges, paidBy, reset, saveSplit, activeTripId, setActiveTripId, restaurantName, receiptDate, savedSplitId, deleteHistory, setPaidBy, history, setPersonPaid } = useSplitStore();
+  const { items, people, tax, tip, extraCharges, paidBy, coveredPeople, coveredBy, setGift, reset, saveSplit, activeTripId, activeHomeId, expenseCategories, homeExpenseCategories, updateRecord, setActiveTripId, restaurantName, receiptDate, savedSplitId, deleteHistory, setPaidBy, history, setPersonPaid } = useSplitStore();
   const payer = paidBy ? people.find((p) => p.id === paidBy) ?? null : null;
   const paymentStatuses = (savedSplitId ? history.find((r) => r.id === savedSplitId)?.paymentStatuses : undefined) ?? [];
   const isPersonPaid = (personId: string) => paymentStatuses.find((ps) => ps.personId === personId)?.paid === true;
@@ -318,11 +329,24 @@ export default function SummaryScreen() {
   const [snackVisible, setSnackVisible] = useState(false);
   const [shareImageVisible, setShareImageVisible] = useState(false);
   const joinCode = savedSplitId ? history.find((r) => r.id === savedSplitId)?.joinCode : undefined;
-  const [sharePerson, setSharePerson] = useState<{ split: PersonSplit; colorIdx: number } | null>(null);
-  const [detailPerson, setDetailPerson] = useState<{ split: PersonSplit; colorIdx: number } | null>(null);
+  const [sharePerson, setSharePerson] = useState<{ split: BillSplit; colorIdx: number } | null>(null);
+  const [detailPerson, setDetailPerson] = useState<{ split: BillSplit; colorIdx: number } | null>(null);
   const payerBtnRef = useRef<PressBtn>(null);
   const [payerDropOpen, setPayerDropOpen] = useState(false);
   const [payerDropPos, setPayerDropPos] = useState<{ top: number; right: number } | null>(null);
+  // A bill in a trip/home gets a category like any other expense there (it opens here, not in the
+  // quick-expense form that has the category picker).
+  const catBtnRef = useRef<View>(null);
+  const [catDropPos, setCatDropPos] = useState<{ top: number; left: number } | null>(null);
+  const savedRecord = savedSplitId ? history.find((r) => r.id === savedSplitId) : undefined;
+  const category = savedRecord?.expenseCategory;
+  const categories = activeHomeId ? homeExpenseCategories : expenseCategories;
+  const showCategory = !!savedSplitId && !!(activeTripId || activeHomeId);
+  const pickCategory = (cat: string | undefined) => {
+    lightHaptic();
+    if (savedSplitId) updateRecord(savedSplitId, { expenseCategory: cat });
+    setCatDropPos(null);
+  };
 
   const extraTotal = extraCharges.reduce((s, c) => s + c.amount, 0);
   const subtotal = items.reduce((s, i) => s + i.price, 0);
@@ -330,7 +354,7 @@ export default function SummaryScreen() {
 
   const myName = useMyName();
   const sortedPeople = sortWithMeFirst(people, myName);
-  const splits = useMemo(
+  const rawSplits = useMemo(
     () => {
       const lo = myName?.toLowerCase();
       const raw = calculateSplits(items, people, tax, tip, extraTotal);
@@ -342,6 +366,22 @@ export default function SummaryScreen() {
     },
     [items, people, tax, tip, extraTotal, myName],
   );
+  // What everyone actually pays once any gift is applied — the same math the saved bill uses.
+  const splits = useMemo(() => {
+    const gifted = applyGifts(rawSplits.map((sp) => ({ name: sp.person.name, amount: sp.total })), coveredPeople, coveredBy);
+    const treated = coveredPeople.filter((n) => gifted.some((g) => g.name === n));
+    return rawSplits.map((sp, i): BillSplit => {
+      const total = gifted[i].amount;
+      const giftDelta = total - sp.total;
+      if (Math.abs(giftDelta) < 0.005) return sp;
+      return {
+        ...sp,
+        total,
+        giftDelta,
+        giftNote: treated.includes(sp.person.name) ? `Treated by ${coveredBy.join(' & ')}` : `Covering ${treated.join(' & ')}`,
+      };
+    });
+  }, [rawSplits, coveredPeople, coveredBy]);
 
   useEffect(() => {
     if (!savedRef.current && items.length > 0) {
@@ -398,6 +438,44 @@ export default function SummaryScreen() {
         </PressBtn>
       </View>
 
+      {showCategory && (
+        <View style={st.categoryRow}>
+          <PressBtn
+            ref={catBtnRef}
+            style={st.payerDrop}
+            onPress={() => {
+              lightHaptic();
+              catBtnRef.current?.measureInWindow((x: number, y: number, _w: number, h: number) => setCatDropPos({ top: y + h + 4, left: x }));
+            }}
+            activeOpacity={0.8}
+          >
+            <Text style={[st.payerDropText, !category && { color: C.textSub }]}>{category ?? 'Add category'}</Text>
+            {catDropPos
+              ? <ChevronUpCircleIcon color={C.text} size={15} />
+              : <ChevronDownCircleIcon color={C.text} size={15} />}
+          </PressBtn>
+        </View>
+      )}
+
+      <Dropdown visible={!!catDropPos} position={catDropPos} onClose={() => setCatDropPos(null)} style={{ minWidth: 180 }}>
+        <DropdownRow
+          onPress={() => pickCategory(undefined)}
+          divider={false}
+          trailing={!category ? <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} /> : undefined}
+        >
+          <Text style={[st.payerDropItemText, !category && { color: C.primary }]}>No category</Text>
+        </DropdownRow>
+        {categories.map((cat) => (
+          <DropdownRow
+            key={cat}
+            onPress={() => pickCategory(cat)}
+            trailing={category === cat ? <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} /> : undefined}
+          >
+            <Text style={[st.payerDropItemText, category === cat && { color: C.primary }]}>{cat}</Text>
+          </DropdownRow>
+        ))}
+      </Dropdown>
+
       <Dropdown visible={payerDropOpen} position={payerDropPos} onClose={() => setPayerDropOpen(false)} style={{ minWidth: 180 }}>
         <DropdownRow
           onPress={() => { lightHaptic(); setPaidBy(null); setPayerDropOpen(false); }}
@@ -436,6 +514,16 @@ export default function SummaryScreen() {
             />
           );
         })}
+
+        <GiftPicker
+          style={{ marginTop: 8, paddingHorizontal: 4 }}
+          people={rawSplits.map((sp) => sp.person.name)}
+          colorIndex={(name) => rawSplits.findIndex((sp) => sp.person.name === name)}
+          covered={coveredPeople}
+          coveredBy={coveredBy}
+          onChange={setGift}
+          defaultCoverer={payer?.name}
+        />
       </ScrollView>
 
       <View style={[st.footer, { flexDirection: 'row', gap: 10 }]}>
@@ -501,6 +589,7 @@ const st = StyleSheet.create({
   totalBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 },
   totalLabel: { ...Type.fieldLabel, color: C.textSub },
   totalAmt: { ...Type.h2, color: C.text, lineHeight: 30 },
+  categoryRow: { flexDirection: 'row', paddingHorizontal: 16, paddingBottom: 10 },
   payerDrop: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, backgroundColor: C.card },
   payerDropText: { ...Type.pillLabel, color: C.text },
   payerDropItemText: { ...Type.labelMedium, color: C.text },

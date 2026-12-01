@@ -42,6 +42,13 @@ export function fmtDateShort(d: Date | string): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
 }
 
+/** "Nov 3" — for lists already scoped to one trip/month, where the year is noise. */
+export function fmtMonthDay(d: Date | string): string {
+  const date = parseLocalDate(d);
+  if (isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
 function fmtMonthAbbr(d: Date): string {
   return `${d.toLocaleDateString('en-US', { month: 'short' })}.`;
 }

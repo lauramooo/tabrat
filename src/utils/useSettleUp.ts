@@ -13,7 +13,7 @@ function paymentTabs(payments: { from: string; to: string; amount: number }[]) {
 }
 
 export function useTripSettleUp(tripId: string | undefined) {
-  const { trips, history, tripPayments, settleMode } = useSplitStore();
+  const { trips, history, tripPayments } = useSplitStore();
   const trip = trips.find((t) => t.id === tripId);
   const currency = trip?.currency ?? 'USD';
 
@@ -46,14 +46,14 @@ export function useTripSettleUp(tripId: string | undefined) {
   }, [tabs, needsConversion, exchangeRates, currency]);
 
   const settlementInput = useMemo(() => [...toSettlementTabs(convertedTabs), ...paymentTabs(payments)], [convertedTabs, payments]);
-  const settlement = useMemo(() => calculateTripSettlement(settlementInput, settleMode), [settlementInput, settleMode]);
+  const settlement = useMemo(() => calculateTripSettlement(settlementInput), [settlementInput]);
 
-  return { trip, currency, tabs, convertedTabs, needsConversion, payments, settlementInput, settlement, settleMode };
+  return { trip, currency, tabs, convertedTabs, needsConversion, payments, settlementInput, settlement };
 }
 
 /** One month (0-based `month`) of a home — its expenses and the payments recorded that month. */
 export function useHomeSettleUp(homeId: string | undefined, year: number, month: number) {
-  const { homes, history, homePayments, settleMode } = useSplitStore();
+  const { homes, history, homePayments } = useSplitStore();
   const home = homes.find((h) => h.id === homeId);
 
   const homeExpenses = useMemo(() => history
@@ -73,7 +73,7 @@ export function useHomeSettleUp(homeId: string | undefined, year: number, month:
   }), [homePayments, homeId, year, month]);
 
   const settlementInput = useMemo(() => [...toSettlementTabs(monthExpenses), ...paymentTabs(payments)], [monthExpenses, payments]);
-  const settlement = useMemo(() => calculateTripSettlement(settlementInput, settleMode), [settlementInput, settleMode]);
+  const settlement = useMemo(() => calculateTripSettlement(settlementInput), [settlementInput]);
 
-  return { home, homeExpenses, monthExpenses, payments, settlementInput, settlement, settleMode };
+  return { home, homeExpenses, monthExpenses, payments, settlementInput, settlement };
 }

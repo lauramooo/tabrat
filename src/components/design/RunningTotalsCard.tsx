@@ -16,7 +16,7 @@ import { Text } from './Text';
 export function RunningTotalsCard({ people, currency, onPressPerson }: {
   people: { name: string; amount: number }[];
   currency?: string;
-  /** Tap a row — opens that person's receipt on trips/homes. */
+  /** Tap a row — opens that person's statement (the pay modal) on trips/homes. */
   onPressPerson?: (name: string) => void;
 }) {
   return (

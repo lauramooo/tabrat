@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ExtraCharge, Group, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentStatus, Person, ReceiptItem, SplitRecord, Trip } from '@/types';
-import { splitWithGifts, type SettleMode } from '@/utils/calculator';
+import { applyGifts, splitWithGifts } from '@/utils/calculator';
 import { fmtDate } from '@/utils/date';
 import { extrasTotal } from '@/utils/items';
 import { generateJoinCode } from '@/utils/joinCode';
@@ -35,6 +35,8 @@ interface SplitState {
   people: Person[];
   paidBy: string | null;
   payers: Payer[];          // multi-payer support; `paidBy` above stays as a single-payer convenience mirror
+  coveredPeople: string[];  // gift: names being treated on this bill — they owe $0 …
+  coveredBy: string[];      // … and these people split their shares
   currency: string;
   history: SplitRecord[];
   groups: Group[];
@@ -50,8 +52,6 @@ interface SplitState {
   homeExpenseCategories: string[];
   itemCategories: string[];
   defaultCurrency: string;
-  // How trips/homes show who owes who — a per-device viewing preference, not synced.
-  settleMode: SettleMode;
 
   setImage: (uri: string | null, base64: string | null) => void;
   setReceiptData: (data: ParsedReceipt) => void;
@@ -82,13 +82,13 @@ interface SplitState {
   toggleAssignment: (itemId: string, personId: string) => void;
   setItemAssignees: (itemId: string, personIds: string[]) => void;
   setPaidBy: (personId: string | null) => void;
+  setGift: (coveredPeople: string[], coveredBy: string[]) => void;
   // Multi-payer support — operate on `payers`. `setPaidBy` above keeps working as a single-payer shortcut.
   addPayer: (personId: string, amount?: number) => void;
   removePayer: (personId: string) => void;
   setPayerAmount: (personId: string, amount: number) => void;
   setCurrency: (currency: string) => void;
   setDefaultCurrency: (currency: string) => void;
-  setSettleMode: (mode: SettleMode) => void;
   reset: () => void;
   saveSplit: () => void;
   clearHistory: () => void;
@@ -167,7 +167,7 @@ interface SplitState {
 
 // The parts of a saved bill derived from what's being edited — shared by saveSplit (a new
 // record) and the subscription at the bottom of this file (keeping an already-saved bill in step).
-type BillSource = Pick<SplitState, 'items' | 'people' | 'tax' | 'tip' | 'extraCharges' | 'restaurantName' | 'receiptDate' | 'imageUri' | 'paidBy' | 'payers' | 'currency'>;
+type BillSource = Pick<SplitState, 'items' | 'people' | 'tax' | 'tip' | 'extraCharges' | 'restaurantName' | 'receiptDate' | 'imageUri' | 'paidBy' | 'payers' | 'currency' | 'coveredPeople' | 'coveredBy'>;
 function billContent(s: BillSource) {
   const { items, people, tax, tip, extraCharges, paidBy, payers } = s;
   const subtotal = items.reduce((sum, i) => sum + i.price, 0);
@@ -185,11 +185,15 @@ function billContent(s: BillSource) {
     }
   }
   const grandSub = Object.values(personSubtotals).reduce((a, b) => a + b, 0);
-  const personAmounts = people.map((p) => {
+  const names = people.map((p) => p.name);
+  // Gift picks for people no longer on the bill are dropped.
+  const coveredPeople = s.coveredPeople.filter((n) => names.includes(n));
+  const coveredBy = s.coveredBy.filter((n) => names.includes(n) && !coveredPeople.includes(n));
+  const personAmounts = applyGifts(people.map((p) => {
     const sub = personSubtotals[p.id];
     const ratio = grandSub > 0 ? sub / grandSub : 1 / (people.length || 1);
     return { name: p.name, amount: sub + tax * ratio + tip * ratio + extraTotal * ratio };
-  });
+  }), coveredPeople, coveredBy);
 
   return {
     restaurantName: s.restaurantName || undefined,
@@ -206,6 +210,9 @@ function billContent(s: BillSource) {
     paidById: paidBy ?? undefined,
     paidByName: paidBy ? (people.find((p) => p.id === paidBy)?.name) : undefined,
     personAmounts,
+    // Always set (empty when there's no gift) so taking a gift off a bill clears it remotely too.
+    coveredPeople: coveredPeople.length && coveredBy.length ? coveredPeople : [],
+    coveredBy: coveredPeople.length && coveredBy.length ? coveredBy : [],
     currency: s.currency,
     // A single payer always covers the whole bill — recomputed so an edited total can't leave a
     // stale amount behind. Only a real multi-payer split keeps the amounts the user entered.
@@ -233,6 +240,8 @@ const initial = {
   people: [] as Person[],
   paidBy: null as string | null,
   payers: [] as Payer[],
+  coveredPeople: [] as string[],
+  coveredBy: [] as string[],
   currency: DEFAULT_CURRENCY,
   splitSaved: false,
   savedSplitId: null as string | null,
@@ -256,7 +265,6 @@ export const useSplitStore = create<SplitState>()(
       homeExpenseCategories: DEFAULT_HOME_EXPENSE_CATEGORIES,
       itemCategories: DEFAULT_ITEM_CATEGORIES,
       defaultCurrency: DEFAULT_CURRENCY,
-      settleMode: 'simple',
 
       setImage: (uri, base64) => {
         set({ imageUri: uri, imageBase64: base64 });
@@ -469,6 +477,8 @@ export const useSplitStore = create<SplitState>()(
           ),
         })),
 
+      setGift: (coveredPeople, coveredBy) => set({ coveredPeople, coveredBy }),
+
       setPaidBy: (personId) => {
         const { savedSplitId, people } = get();
         const paidByName = personId ? people.find((p) => p.id === personId)?.name : undefined;
@@ -505,7 +515,6 @@ export const useSplitStore = create<SplitState>()(
         set({ defaultCurrency: currency });
         syncProfileCategories({ defaultCurrency: currency });
       },
-      setSettleMode: (settleMode) => set({ settleMode }),
 
       reset: () => set({ ...initial, receiptDate: fmtDate(new Date()) }),
 
@@ -957,6 +966,8 @@ export const useSplitStore = create<SplitState>()(
           tip: record.tip ?? 0,
           paidBy: record.paidById ?? null,
           payers: record.payers ? record.payers.map((p) => ({ ...p })) : [],
+          coveredPeople: record.coveredPeople ?? [],
+          coveredBy: record.coveredBy ?? [],
           currency: record.currency ?? DEFAULT_CURRENCY,
           splitSaved: viewMode,
           savedSplitId: record.id,
@@ -969,7 +980,7 @@ export const useSplitStore = create<SplitState>()(
     {
       name: 'split-history',
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: (state) => ({ history: state.history, groups: state.groups, trips: state.trips, tripPayments: state.tripPayments, homePayments: state.homePayments, homes: state.homes, friends: state.friends, expenseCategories: state.expenseCategories, homeExpenseCategories: state.homeExpenseCategories, itemCategories: state.itemCategories, defaultCurrency: state.defaultCurrency, settleMode: state.settleMode, imageUri: state.imageUri, imageBase64: state.imageBase64 }),
+      partialize: (state) => ({ history: state.history, groups: state.groups, trips: state.trips, tripPayments: state.tripPayments, homePayments: state.homePayments, homes: state.homes, friends: state.friends, expenseCategories: state.expenseCategories, homeExpenseCategories: state.homeExpenseCategories, itemCategories: state.itemCategories, defaultCurrency: state.defaultCurrency, imageUri: state.imageUri, imageBase64: state.imageBase64 }),
     },
   ),
 );
@@ -991,7 +1002,8 @@ useSplitStore.subscribe((s, prev) => {
   if (s.items === prev.items && s.people === prev.people && s.tax === prev.tax && s.tip === prev.tip
     && s.extraCharges === prev.extraCharges && s.paidBy === prev.paidBy && s.payers === prev.payers
     && s.currency === prev.currency && s.restaurantName === prev.restaurantName
-    && s.receiptDate === prev.receiptDate && s.imageUri === prev.imageUri) return;
+    && s.receiptDate === prev.receiptDate && s.imageUri === prev.imageUri
+    && s.coveredPeople === prev.coveredPeople && s.coveredBy === prev.coveredBy) return;
 
   const content = billContent(s);
   useSplitStore.setState((st) => ({

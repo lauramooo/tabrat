@@ -6,11 +6,10 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ActionSheetIOS, Alert, Platform, Pressable } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Card, CenteredModal, CircleIconButton, DateRangeField, Dropdown, DropdownRow, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
-import { CameraIcon, CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, CloseCircleIcon, GiftIcon, PencilIcon, PlusCircleIcon, SearchIcon, TrashIcon, XMarkIcon } from '@/components/FigmaIcons';
+import { Button, Card, CenteredModal, CircleIconButton, DateRangeField, Dropdown, DropdownRow, FieldLabel, GiftPicker, Input, KeyboardAwareScrollView } from '@/components/design';
+import { CameraIcon, CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, CloseCircleIcon, PencilIcon, PlusCircleIcon, SearchIcon, TrashIcon, XMarkIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { Avatar } from '@/components/Avatar';
 import { PersonChip } from '@/components/PersonChip';
 import { InputMetrics, Radius } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -103,7 +102,6 @@ export default function ManualEntryScreen() {
   // Gift split: `covered` participants owe nothing; `coveredBy` split their shares.
   const [covered, setCovered] = useState<string[]>([]);
   const [coveredBy, setCoveredBy] = useState<string[]>([]);
-  const [giftOpen, setGiftOpen] = useState(false);
   const [receiptUri, setReceiptUri] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
 
@@ -119,7 +117,6 @@ export default function ManualEntryScreen() {
       setPaidByName(tripPeople[0] ?? null);
       setCovered([]);
       setCoveredBy([]);
-      setGiftOpen(false);
       setExpenseCurrency(initialCurrency);
       setReceiptUri(undefined);
     }
@@ -139,7 +136,6 @@ export default function ManualEntryScreen() {
     setPaidByName(record.paidByName ?? null);
     setCovered(record.coveredPeople ?? []);
     setCoveredBy(record.coveredBy ?? []);
-    setGiftOpen(!!record.coveredPeople?.length);
     if (record.currency) setExpenseCurrency(record.currency);
     setReceiptUri(record.imageUri);
   }, []);
@@ -212,26 +208,6 @@ export default function ManualEntryScreen() {
     // Someone no longer on the expense can't be treated or be treating anyone on it.
     setCovered((prev) => prev.filter((p) => p !== name));
     setCoveredBy((prev) => prev.filter((p) => p !== name));
-  };
-
-  const toggleCovered = (name: string) => {
-    selectionHaptic();
-    const next = covered.includes(name) ? covered.filter((p) => p !== name) : [...covered, name];
-    setCovered(next);
-    const stillCovering = coveredBy.filter((p) => !next.includes(p));
-    // First person treated: start with whoever paid as the one covering, if they can be.
-    if (next.length > 0 && stillCovering.length === 0 && paidByName && participants.includes(paidByName) && !next.includes(paidByName)) {
-      setCoveredBy([paidByName]);
-    } else {
-      setCoveredBy(stillCovering);
-    }
-    setError(null);
-  };
-
-  const toggleCoveredBy = (name: string) => {
-    selectionHaptic();
-    setCoveredBy((prev) => (prev.includes(name) ? prev.filter((p) => p !== name) : [...prev, name]));
-    setError(null);
   };
 
   // Deliberately always lands on the trip's home page rather than popping back to whatever
@@ -447,59 +423,18 @@ export default function ManualEntryScreen() {
             </>
           )}
 
-          {/* -- Gifts -- hidden behind "Was any of this a gift?": some participants are being
-              treated, and others split their shares (e.g. Mom and Laura cover Ruben's and Leidy's
-              tickets). Collapsing it clears the picks, so a hidden section never changes the split. */}
-          {participants.length > 1 && (
-            <>
-              <PressBtn style={s.giftToggle} onPress={() => { selectionHaptic(); if (giftOpen) { setCovered([]); setCoveredBy([]); } setGiftOpen(!giftOpen); }} activeOpacity={0.7} noShadow>
-                <GiftIcon size={14} color={C.textSub} />
-                <Text style={s.giftToggleText}>WAS ANY OF THIS A GIFT?</Text>
-                {giftOpen ? <ChevronUpCircleIcon size={15} color={C.textSub} /> : <ChevronDownCircleIcon size={15} color={C.textSub} />}
-              </PressBtn>
-              {giftOpen && (
-                <>
-                  <FieldLabel style={{ marginTop: 12 }}>{"WHO'S BEING TREATED?"}</FieldLabel>
-                  <View style={s.chipsWrap}>
-                    {participants.map((name) => (
-                      <PersonChip key={name} name={name} index={tripPeople.indexOf(name)} selected={covered.includes(name)} onPress={() => toggleCovered(name)} />
-                    ))}
-                  </View>
-                  {covered.length > 0 && (
-                    <>
-                      <FieldLabel style={{ marginTop: 16 }}>{"WHO'S COVERING THEM?"}</FieldLabel>
-                      <View style={s.chipsWrap}>
-                        {participants.filter((name) => !covered.includes(name)).map((name) => (
-                          <PersonChip key={name} name={name} index={tripPeople.indexOf(name)} selected={coveredBy.includes(name)} onPress={() => toggleCoveredBy(name)} />
-                        ))}
-                      </View>
-                      {amount > 0 && coveredBy.length > 0 && (
-                        <>
-                          <FieldLabel style={{ marginTop: 16 }}>WHAT EVERYONE PAYS</FieldLabel>
-                          <View style={s.giftList}>
-                            {splitWithGifts(amount, participants, covered, coveredBy).map(({ name, amount: owed }) => (
-                              <View key={name} style={s.giftRow}>
-                                <Avatar name={name} index={tripPeople.indexOf(name)} size={26} />
-                                <View style={{ flex: 1 }}>
-                                  <Text style={s.giftName}>{name}</Text>
-                                  {coveredBy.includes(name) && (
-                                    <Text style={s.giftNote} numberOfLines={1}>{`covering ${covered.join(' & ')}`}</Text>
-                                  )}
-                                </View>
-                                {covered.includes(name)
-                                  ? <GiftIcon size={16} color={C.text} />
-                                  : <Text style={s.giftAmount}>{fmt(owed, expenseCurrency)}</Text>}
-                              </View>
-                            ))}
-                          </View>
-                        </>
-                      )}
-                    </>
-                  )}
-                </>
-              )}
-            </>
-          )}
+          {/* -- Gifts -- */}
+          <GiftPicker
+            style={{ marginTop: 16 }}
+            people={participants}
+            colorIndex={(name) => tripPeople.indexOf(name)}
+            covered={covered}
+            coveredBy={coveredBy}
+            onChange={(c, by) => { setCovered(c); setCoveredBy(by); setError(null); }}
+            defaultCoverer={paidByName}
+            preview={amount > 0 ? splitWithGifts(amount, participants, covered, coveredBy) : undefined}
+            currency={expenseCurrency}
+          />
 
           {tripPeople.length === 0 && (
             <View style={s.noParticipantsNote}>
@@ -694,13 +629,6 @@ const s = StyleSheet.create({
   chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 
   noParticipantsNote: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 16, paddingHorizontal: 4 },
-  giftToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 16, paddingVertical: 4 },
-  giftToggleText: { ...Type.fieldLabel, color: C.textSub },
-  giftList: { backgroundColor: C.card, borderRadius: 10, paddingVertical: 4, paddingHorizontal: 12 },
-  giftRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
-  giftName: { ...Type.bodySmall, color: C.text },
-  giftNote: { ...Type.caption, color: C.textSub },
-  giftAmount: { ...Type.bodySmall, fontFamily: 'Poppins_700Bold', color: C.text },
   noParticipantsText: { flex: 1, ...Type.cardDesc, color: C.textDim, lineHeight: 18 },
 
   // Footer

@@ -30,7 +30,12 @@ export function Dropdown({
 }) {
   if (!visible || !position) return null;
 
-  const content = scroll ? <ScrollView showsVerticalScrollIndicator={false}>{children}</ScrollView> : children;
+  // keyboardShouldPersistTaps has to be set on every nested ScrollView, not just the screen's: without
+  // it, the first tap on a row in a type-ahead dropdown only dismissed the keyboard — blurring the
+  // search input, which closed the dropdown — so the row's press never landed.
+  const content = scroll
+    ? <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" nestedScrollEnabled>{children}</ScrollView>
+    : children;
 
   if (mode === 'inline') {
     return (

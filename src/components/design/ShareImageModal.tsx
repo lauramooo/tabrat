@@ -17,30 +17,33 @@ const SHARE_CARD_WIDTH = 360;
 
 // A row of white triangular "teeth" tapering to points away from the card, so the cream page
 // shows through the gaps between them — reads as the card's own edge being torn rather than a
-// separate shape sitting on it. Pre-baked as a fully OPAQUE 360x9 PNG (cream baked directly into
+// separate shape sitting on it. Pre-baked as a fully OPAQUE 360x9 PNG (C.bg #FFFBEF baked directly into
 // the "notch" pixels, not left transparent) rather than drawn at runtime with SVG/border tricks:
 // react-native-view-shot's web capture silently drops border-triangle Views, react-native-svg
 // content, AND transparent-PNG <Image>s alike when rasterizing — plain opaque pixels are the one
 // thing that survives that capture reliably (confirmed by testing a flat opaque-color View, which
 // captures fine), so this trades a hardcoded background color for something that actually renders.
 // The same goes for anything drawn inside a share card: no SVG icons, they won't show up.
-const ZIGZAG_TOP_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAAJCAYAAAAfOraeAAAAgElEQVR42u3UMQqAMAwF0Nz/pK5ubjo5ljY2BaHvw9/Ka7IkrvO4VVX1f43M4zerhuHz+Xx+8kC3Uj04n8/n8xMHupdVw/P5fP7ufszgs0vw+Xw+P3mgv6Z6cD6fz9/Zjyp8dAk+n8/nj/lRifeW4PP5fP64H5Vw6yM+n8/n5/0HmQE64J5lKxgAAAAASUVORK5CYII=';
-const ZIGZAG_BOTTOM_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAAJCAYAAAAfOraeAAAAg0lEQVR42u3UMQqAQAwEwPz/pbZ2doqFIMLpeYlgMQtpZ7dKrCIi8svEMk+f4bvN5/P5/DE/jpLKorPJ5/P5/DE/qkta4/l8Pp//zo/KkqfxfD6fz+/3o6Kodzifz+fz+/3IloyO5/P5fP6Ue9B3JdnxfD6fz08+6GtR1XA+n8/nt28DQqJ4wLG9tb0AAAAASUVORK5CYII=';
+const ZIGZAG_TOP_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAAJCAYAAAAfOraeAAAAf0lEQVR42u3UsQ3AIAwEQO+/bAZIQaqUCByMFIl76UsOu3G0+2qqqvq/RurBm10D8fl8Pj95oHupHpzP5/P5iQM9yq7h+Xw+/3A/lvDVJfh8Pp+fPNBfUz04n8/nH+xHGT67BJ/P5/On/CjFR0vw+Xw+f9qPUrj3EZ/P5/PT/gP8O+OgLprLFQAAAABJRU5ErkJggg==';
+const ZIGZAG_BOTTOM_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAAJCAYAAAAfOraeAAAAgUlEQVR42u3UMQqAQAwEwPz/sz7A4sRGRDg9LxEsZiHt7FaJJiIiv0y0dflO320+n8/nT/lxlFQWnU0+n8/nT/lRXtIbz+fz+fxXfpSWPI3n8/l8/rAfJUWjw/l8Pp8/7Ee6ZHY8n8/n85MP+q4kO57P5/P5yQd9Laoazufz+fzubT0Y/8A34RJ9AAAAAElFTkSuQmCC';
 
 function ReceiptZigzagEdge({ flip = false }: { flip?: boolean }) {
   return (
     <Image
       source={{ uri: flip ? ZIGZAG_BOTTOM_URI : ZIGZAG_TOP_URI }}
-      style={{ width: SHARE_CARD_WIDTH, height: TOOTH_HEIGHT }}
+      style={{ width: '100%', height: TOOTH_HEIGHT }}
       resizeMode="stretch"
     />
   );
 }
 
-/** The torn-receipt look every share image uses: zigzag edges around a white card. */
-export function ReceiptFrame({ children }: { children: ReactNode }) {
+/**
+ * The torn-receipt look every share image uses: zigzag edges around a white card. `fluid` fills
+ * its container instead of the fixed share-image width — for receipts shown inside a modal.
+ */
+export function ReceiptFrame({ children, fluid = false }: { children: ReactNode; fluid?: boolean }) {
   return (
-    <View style={{ width: SHARE_CARD_WIDTH, alignSelf: 'center' }}>
+    <View style={{ width: fluid ? '100%' : SHARE_CARD_WIDTH, alignSelf: 'center' }}>
       <ReceiptZigzagEdge />
       <View style={s.shareCard}>{children}</View>
       <ReceiptZigzagEdge flip />

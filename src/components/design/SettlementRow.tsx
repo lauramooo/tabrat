@@ -3,34 +3,62 @@ import { Swipeable } from 'react-native-gesture-handler';
 import { useRef } from 'react';
 import { ActionPill } from '@/components/ActionPill';
 import { Avatar } from '@/components/Avatar';
-import { CheckCircleIcon, SortIcon } from '@/components/FigmaIcons';
+import { CheckCircleIcon } from '@/components/FigmaIcons';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { fmt } from '@/utils/calculator';
 import { Card } from './Card';
 import { Text } from './Text';
 
+type Line = { name: string; amount: number };
+
 /**
- * An open "who owes who" row — tap to open the pay modal, swipe to mark fully paid.
+ * One person's "who owes who" card, in the Feed-card shape: their name, one plain line saying who
+ * it's with, and the amount labeled "owes" or "gets back". Everything else lives in the pay modal — tap to
+ * open it; when they owe, swipe to mark all of it fully paid.
  * One canonical version (trip/[id].tsx is the reference) so every screen with a settlement
  * list looks and behaves the same.
  */
-export function SettlementRow({ txn, avatarIdx, scopePerson, myName, currency, paidSoFar, onPress, onMarkPaid, onSwipeOpen }: {
-  txn: { from: string; to: string; amount: number };
+export function SettlementRow({ person, outgoing, incoming, avatarIdx, myName, currency, onPress, onMarkPaid, onSwipeOpen }: {
+  person: string;
+  /** Who they still pay. */
+  outgoing: Line[];
+  /** Who still pays them. */
+  incoming: Line[];
   avatarIdx: number;
-  /** '' = everyone (no scope) */
-  scopePerson: string;
   myName: string;
   currency?: string;
-  paidSoFar: number;
   onPress: () => void;
   onMarkPaid: () => void;
   onSwipeOpen: (ref: Swipeable) => void;
 }) {
   const swipeRef = useRef<Swipeable>(null);
-  const isSend = !scopePerson || txn.from === scopePerson;
-  const dirColor = scopePerson ? (isSend ? C.error : C.success) : C.textDim;
+  const names = (lines: Line[]) => lines.map((l) => (l.name === myName ? 'me' : l.name)).join(', ');
+  const owes = outgoing.reduce((sum, p) => sum + p.amount, 0);
+  const getsBack = incoming.reduce((sum, p) => sum + p.amount, 0);
+  const [verb, status, amount] = owes > 0.005
+    ? ['owes', `to ${names(outgoing)}`, owes]
+    : getsBack > 0.005
+      ? ['gets back', `from ${names(incoming)}`, getsBack]
+      : ['', 'All square', 0];
 
+  const card = (
+    <Card onPress={onPress} pressBorderColor={AVATAR_PALETTE[avatarIdx % AVATAR_PALETTE.length].bg}>
+      <Avatar name={person} index={avatarIdx} size={36} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={s.title} numberOfLines={1}>{person}{person === myName ? ' (me)' : ''}</Text>
+        <Text style={s.desc} numberOfLines={1}>{status}</Text>
+      </View>
+      {amount > 0 && (
+        <View style={{ alignItems: 'flex-end' }}>
+          <Text style={s.verb}>{verb}</Text>
+          <Text style={s.title}>{fmt(amount, currency)}</Text>
+        </View>
+      )}
+    </Card>
+  );
+
+  if (outgoing.length === 0) return card;
   return (
     <Swipeable
       ref={swipeRef}
@@ -41,51 +69,13 @@ export function SettlementRow({ txn, avatarIdx, scopePerson, myName, currency, p
       overshootRight={false} friction={2} rightThreshold={40}
       onSwipeableOpen={() => { if (swipeRef.current) onSwipeOpen(swipeRef.current); }}
     >
-      <Card onPress={onPress} pressBorderColor={scopePerson ? dirColor : AVATAR_PALETTE[avatarIdx % AVATAR_PALETTE.length].bg}>
-        {!scopePerson ? (
-          <Avatar name={txn.from} index={avatarIdx} size={36} />
-        ) : (
-          <View style={[s.payCircle, { backgroundColor: dirColor + '18' }]}>
-            <View style={{ transform: [{ rotate: isSend ? '90deg' : '-90deg' }] }}>
-              <SortIcon size={14} color={dirColor} />
-            </View>
-          </View>
-        )}
-        <View style={{ flex: 1, gap: 2 }}>
-          <View style={s.titleRow}>
-            {scopePerson ? (
-              <Text style={[s.title, { flex: 1 }]} numberOfLines={1}>{isSend ? txn.to : txn.from}</Text>
-            ) : (
-              <Text style={[s.title, { flex: 1 }]} numberOfLines={1}>{txn.from}{txn.from === myName ? ' (me)' : ''}</Text>
-            )}
-            <Text style={[s.total, scopePerson && { color: dirColor }]}>{fmt(txn.amount, currency)}</Text>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <View style={{ transform: [{ rotate: (!scopePerson || isSend) ? '90deg' : '-90deg' }] }}>
-              <SortIcon size={10} color={C.textSub} />
-            </View>
-            <Text style={s.desc} numberOfLines={1}>
-              {scopePerson ? (isSend ? 'you owe' : 'owes you') : `pay ${txn.to}`}
-            </Text>
-          </View>
-          {paidSoFar > 0 && (
-            <View style={s.paidRow}>
-              <CheckCircleIcon color={C.success} size={13} />
-              <Text style={s.paidText}>{fmt(paidSoFar, currency)} paid</Text>
-            </View>
-          )}
-        </View>
-      </Card>
+      {card}
     </Swipeable>
   );
 }
 
 const s = StyleSheet.create({
-  payCircle: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { ...Type.cardTitle, color: C.text },
-  total: { ...Type.cardTitle, color: C.text },
-  desc: { ...Type.cardDesc, color: C.textSub, marginTop: -2 },
-  paidRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  paidText: { ...Type.cardTitle, color: C.textSub, textDecorationLine: 'line-through' },
+  desc: { ...Type.cardDesc, color: C.textSub },
+  verb: { ...Type.caption, color: C.textSub },
 });

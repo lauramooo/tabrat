@@ -1,5 +1,6 @@
 import type { Person, PersonSplit, ReceiptItem } from '@/types';
 import { CURRENCIES } from '@/constants/currencies';
+import { expenseISODate } from '@/utils/date';
 
 export function calculateSplits(
   items: ReceiptItem[],
@@ -44,9 +45,26 @@ export function calculateSplits(
   });
 }
 
-// Each participant's share of a single-amount expense, split equally — except people being treated
-// (`covered`), who owe nothing; their shares are split equally among `coveredBy` on top of what
-// those people already owe. Covered people still appear (at 0) so the expense shows who was there.
+// People being treated (`covered`) owe nothing; their shares are split equally among `coveredBy`
+// on top of what those people already owe. Covered people still appear (at 0) so the expense shows
+// who was there. Shared by single-amount expenses and itemized bills.
+export function applyGifts(
+  amounts: Array<{ name: string; amount: number }>,
+  covered: string[] = [],
+  coveredBy: string[] = [],
+): Array<{ name: string; amount: number }> {
+  const names = amounts.map((a) => a.name);
+  const treated = covered.filter((p) => names.includes(p));
+  const payers = coveredBy.filter((p) => names.includes(p) && !treated.includes(p));
+  if (treated.length === 0 || payers.length === 0) return amounts;
+  const pot = amounts.filter((a) => treated.includes(a.name)).reduce((sum, a) => sum + a.amount, 0);
+  return amounts.map(({ name, amount }) => ({
+    name,
+    amount: treated.includes(name) ? 0 : amount + (payers.includes(name) ? pot / payers.length : 0),
+  }));
+}
+
+// Each participant's share of a single-amount expense, split equally — with any gifts applied.
 export function splitWithGifts(
   total: number,
   participants: string[],
@@ -54,13 +72,7 @@ export function splitWithGifts(
   coveredBy: string[] = [],
 ): Array<{ name: string; amount: number }> {
   const share = total / (participants.length || 1);
-  const treated = participants.filter((p) => covered.includes(p));
-  const payers = coveredBy.filter((p) => participants.includes(p) && !covered.includes(p));
-  const extra = payers.length > 0 ? (share * treated.length) / payers.length : 0;
-  return participants.map((name) => ({
-    name,
-    amount: payers.length > 0 && treated.includes(name) ? 0 : share + (payers.includes(name) ? extra : 0),
-  }));
+  return applyGifts(participants.map((name) => ({ name, amount: share })), covered, coveredBy);
 }
 
 // Derived from the shared currency list (src/constants/currencies.ts) rather than a separate
@@ -90,17 +102,11 @@ export interface Settlement {
 type SettlementTab = { personAmounts?: Array<{ name: string; amount: number }>; paidByName?: string };
 
 /**
- * How "who owes who" is worked out:
- * - `simple` — netted per pair only. Each person's debt stays with whoever paid for them, and two
- *   people who paid for each other cancel out. When someone else picks up a bill, their line with
- *   you shrinks and new lines appear for what everyone else owes them.
- * - `fewer` — everyone's overall balance is settled in as few payments as possible, which can
- *   route money through someone they didn't directly share a bill with.
- * Both leave every person's overall balance exactly the same; only who pays whom differs.
+ * How "who owes who" is worked out: everyone's overall balance is settled in as few payments as
+ * possible, so nobody both pays and gets paid — which can route money through someone they
+ * didn't directly share a bill with.
  */
-export type SettleMode = 'simple' | 'fewer';
-
-export function calculateTripSettlement(tabs: SettlementTab[], mode: SettleMode = 'simple'): Settlement[] {
+export function calculateTripSettlement(tabs: SettlementTab[]): Settlement[] {
   // owed[a][b] = how much a owes b, before netting against what b owes a
   const owed: Record<string, Record<string, number>> = {};
   const order: string[] = [];
@@ -127,7 +133,6 @@ export function calculateTripSettlement(tabs: SettlementTab[], mode: SettleMode 
       else if (net < -0.005) pairs.push({ from: b, to: a, amount: -net });
     }
   }
-  if (mode === 'simple') return pairs.sort((x, y) => y.amount - x.amount);
   return minimizePayments(pairs);
 }
 
@@ -188,96 +193,75 @@ export function toSettlementTabs<T extends SettlementTab & {
   });
 }
 
-// The expense lines behind one "from owes to" settlement: what `from` owes for bills `to` paid,
-// minus (shown negative) what `to` owes for bills `from` paid — so the lines add up to the pair's
-// net debt and a bill the debtor picked up shows as knocking their balance down.
-export function settlementBreakdown(
-  tabs: Array<SettlementTab & { restaurantName?: string }>,
-  from: string,
-  to: string,
-): Array<{ name: string; amount: number }> {
-  const lines: Array<{ name: string; amount: number }> = [];
-  for (const t of tabs) {
-    const label = t.restaurantName || 'Expense';
-    if (t.paidByName === to) {
-      const amt = t.personAmounts?.find((p) => p.name === from)?.amount ?? 0;
-      if (amt > 0) lines.push({ name: label, amount: amt });
-    } else if (t.paidByName === from) {
-      const amt = t.personAmounts?.find((p) => p.name === to)?.amount ?? 0;
-      if (amt > 0) lines.push({ name: `${label} (paid by ${from})`, amount: -amt });
-    }
-  }
-  return lines;
+export interface LedgerLine {
+  /** The expense's record id, to open it; undefined for a settle-up payment. */
+  id?: string;
+  name: string;
+  /** YYYY-MM-DD — the day the expense or payment counts toward. */
+  date: string;
+  /** When it was saved (ms) — orders lines within a day, the same as the expense list. */
+  at: number;
+  paidBy: string[];
+  /** The whole bill; undefined for a settle-up payment. */
+  total?: number;
+  /** Their own portion of the expense (0 for a payment). */
+  share: number;
+  /** What they put toward the expense themselves (0 when someone else paid). */
+  paid: number;
+  /** Effect on their balance, signed: + adds to what they owe; − is them paying. */
+  amount: number;
+  payment?: boolean;
+  /** Who a settle-up payment went to. */
+  paidTo?: string;
 }
 
-type ReceiptRecord = SettlementTab & {
-  restaurantName?: string;
-  receiptDate?: string;
-  date?: string;
-  payers?: Array<{ personId: string; amount: number }>;
-  fullPeople?: Array<{ id: string; name: string }>;
-};
-
-/** One person's view of a trip/home: what their share was, what they fronted, and how to settle. */
-export interface PersonReceipt {
-  /** Their portion of each expense they were part of, with who paid it. */
-  shares: Array<{ name: string; date?: string; paidBy: string[]; amount: number }>;
-  /** Sum of `shares` that have a payer — an expense with no payer isn't owed to anyone yet. */
-  shareTotal: number;
-  /** Expenses they paid, and how much of each they put in. */
-  paid: Array<{ name: string; date?: string; amount: number }>;
-  paidTotal: number;
-  /** Settle-up payments already recorded, totalled per person. */
-  sent: Array<{ name: string; amount: number }>;
-  received: Array<{ name: string; amount: number }>;
-  /** What's still left, straight from who owes who: lines they send, and lines sent to them. */
-  toSend: Settlement[];
-  toReceive: Settlement[];
-  /** > 0 they're still owed this much overall; < 0 they still owe it. */
-  balance: number;
-}
-
-export function personReceipt(
-  records: ReceiptRecord[],
-  payments: Array<{ from: string; to: string; amount: number }>,
-  settlements: Settlement[],
+// One person's statement, oldest first: each expense moves their balance by their share minus what
+// they put toward it; payments they send knock it down and payments they receive add back — so the
+// lines add up to exactly what they still owe overall.
+export function personLedger(
+  records: Array<SettlementTab & { id?: string; restaurantName?: string; total?: number; date: string; receiptDate?: string; payers?: Array<{ personId: string; amount: number }>; fullPeople?: Array<{ id: string; name: string }> }>,
+  payments: Array<{ from: string; to: string; amount: number; date: string }>,
   person: string,
-): PersonReceipt {
-  const shares: PersonReceipt['shares'] = [];
-  const paid: PersonReceipt['paid'] = [];
+): LedgerLine[] {
+  const lines: LedgerLine[] = [];
   for (const r of records) {
-    const label = r.restaurantName || 'Expense';
-    const date = r.receiptDate || r.date;
-    // Same per-payer split who owes who uses, so a multi-payer bill credits each payer their part.
+    // Same per-payer split who owes who uses, so a multi-payer bill only counts each payer's part.
     const entries = toSettlementTabs([r]).filter((e) => e.paidByName);
-    const share = r.personAmounts?.find((a) => a.name === person)?.amount ?? 0;
-    if (share > 0.005) shares.push({ name: label, date, paidBy: entries.map((e) => e.paidByName!), amount: share });
-    const fronted = entries
-      .filter((e) => e.paidByName === person)
-      .reduce((sum, e) => sum + (e.personAmounts ?? []).reduce((s, a) => s + a.amount, 0), 0);
-    if (fronted > 0.005) paid.push({ name: label, date, amount: fronted });
+    let share = 0;
+    let paid = 0;
+    for (const e of entries) {
+      for (const pa of e.personAmounts ?? []) {
+        if (pa.name === person) share += pa.amount;
+        if (e.paidByName === person) paid += pa.amount;
+      }
+    }
+    if (share < 0.005 && paid < 0.005) continue;
+    lines.push({
+      id: r.id,
+      name: r.restaurantName || 'Expense',
+      date: expenseISODate(r),
+      at: new Date(r.date).getTime(),
+      paidBy: [...new Set(entries.map((e) => e.paidByName!))],
+      total: r.total,
+      share,
+      paid,
+      amount: share - paid,
+    });
   }
-  const shareTotal = shares.filter((x) => x.paidBy.length > 0).reduce((sum, x) => sum + x.amount, 0);
-  const paidTotal = paid.reduce((sum, x) => sum + x.amount, 0);
-
-  const totalBy = (list: Array<{ name: string; amount: number }>) => {
-    const by: Record<string, number> = {};
-    for (const { name, amount } of list) by[name] = (by[name] ?? 0) + amount;
-    return Object.entries(by).map(([name, amount]) => ({ name, amount }));
-  };
-  const sent = totalBy(payments.filter((p) => p.from === person).map((p) => ({ name: p.to, amount: p.amount })));
-  const received = totalBy(payments.filter((p) => p.to === person).map((p) => ({ name: p.from, amount: p.amount })));
-  const sum = (list: Array<{ amount: number }>) => list.reduce((s, x) => s + x.amount, 0);
-
-  return {
-    shares,
-    shareTotal,
-    paid,
-    paidTotal,
-    sent,
-    received,
-    toSend: settlements.filter((t) => t.from === person),
-    toReceive: settlements.filter((t) => t.to === person),
-    balance: paidTotal - shareTotal + sum(sent) - sum(received),
-  };
+  for (const p of payments) {
+    if (p.from !== person && p.to !== person) continue;
+    const sent = p.from === person;
+    lines.push({
+      name: sent ? 'Payment made' : 'Payment received',
+      date: expenseISODate({ date: p.date }),
+      at: new Date(p.date).getTime(),
+      paidBy: [p.from],
+      paidTo: p.to,
+      share: 0,
+      paid: 0,
+      amount: sent ? -p.amount : p.amount,
+      payment: true,
+    });
+  }
+  return lines.sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
 }

@@ -15,13 +15,13 @@ import { GroupHeader } from '@/components/GroupHeader';
 import { GroupActionsButton, GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { QuickAddBar } from '@/components/QuickAddBar';
-import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, CurrencyPickerList, DateRangeField, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, IconBadge, Input, PayModal, RunningTotalsCard, SearchInput, ReceiptPeopleRow, SettleModeBar, SettlementRow, KeyboardAwareScrollView, DROPDOWN_REVEAL, MissingPayerNotice } from '@/components/design';
+import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, ConfirmModal, CurrencyPickerList, DateRangeField, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, IconBadge, Input, PayModal, RunningTotalsCard, SearchInput, SettlementRow, KeyboardAwareScrollView, DROPDOWN_REVEAL, MissingPayerNotice } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { PersonChip } from '@/components/PersonChip';
 import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
-import { calculateTripSettlement, fmt, settlementBreakdown, toSettlementTabs, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
+import { calculateTripSettlement, fmt, personLedger, toSettlementTabs, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
 import { fmtDate, fmtDateRange } from '@/utils/date';
 import { getCategoryData } from '@/utils/categoryColors';
 import { useTripSettleUp } from '@/utils/useSettleUp';
@@ -538,7 +538,7 @@ export default function TripDetailScreen() {
   // The actions menu renders in a full-screen Modal, ignoring the header's own layout — position
   // it using the safe-area inset plus the standard native header content height so it lands just
   // under the header button regardless of device, matching BillHeader's actions menu.
-  const { tripPayments, settleMode, setSettleMode, updateTrip, deleteTrip, addTripPayment, removeTripPaymentsFor, closeTrip, saveTripExpenseDirectly } = useSplitStore();
+  const { updateTrip, deleteTrip, addTripPayment, removeTripPaymentsFor, closeTrip, saveTripExpenseDirectly } = useSplitStore();
   const [scopePerson, setScopePerson] = useState(''); // '' = everyone, else = person name
   const [scopeDropOpen, setScopeDropOpen] = useState(false);
   const scopeBtnRef = useRef<PressBtn>(null);
@@ -551,7 +551,10 @@ export default function TripDetailScreen() {
   // Edit picked from the Expenses tab's ⋮ menu lands back here with the edit form open.
   useFocusEffect(useCallback(() => { if (takeGroupEditRequest(id!)) setEditModalVisible(true); }, [id]));
   const [shareModal, setShareModal] = useState(false);
-  const [payModal, setPayModal] = useState<{ from: string; to: string; amount: number } | null>(null);
+  // The person whose payments the pay modal is showing.
+  const [payModal, setPayModal] = useState<string | null>(null);
+  // Set when an expense is opened from the pay modal, so coming back reopens it.
+  const reopenPayModal = useRef<string | null>(null);
   const [reopenConfirm, setReopenConfirm] = useState<{ from: string; to: string } | null>(null);
   const [myName, setMyName] = useState('');
   const [totalsExpanded, setTotalsExpanded] = useState(false);
@@ -571,9 +574,6 @@ export default function TripDetailScreen() {
   }, []);
 
   const { trip, currency: tripCurrency, tabs, convertedTabs, needsConversion, payments: myTripPayments, settlement } = useTripSettleUp(id);
-  // Receipts page for this trip — the Everyone summary, or one person's receipt.
-  const openReceipts = (person?: string | null) =>
-    router.push({ pathname: '/receipts' as any, params: { tripId: id!, ...(person ? { person } : {}) } });
 
   const personTotals = useMemo(() => {
     const totals: Record<string, number> = {};
@@ -594,13 +594,18 @@ export default function TripDetailScreen() {
     [settlement, scopePerson],
   );
 
+  // Back from an expense opened in the pay modal — reopen it.
+  useFocusEffect(useCallback(() => {
+    if (!reopenPayModal.current) return;
+    setPayModal(reopenPayModal.current);
+    reopenPayModal.current = null;
+  }, []));
+  const payModalPayments = useMemo(() => settlement.filter((t) => t.from === payModal || t.to === payModal), [settlement, payModal]);
+
   // Debts that are fully covered by recorded payments and no longer active in the
   // (payment-netted) `settlement` above — i.e. actually closed. Computed against the
   // payment-less base settlement so a pair's "original amount owed" stays stable.
-  const baseSettlement = useMemo(() => calculateTripSettlement(
-    toSettlementTabs(convertedTabs),
-    settleMode,
-  ), [convertedTabs, settleMode]);
+  const baseSettlement = useMemo(() => calculateTripSettlement(toSettlementTabs(convertedTabs)), [convertedTabs]);
   const closedSettlement = useMemo(() => {
     const activeKeys = new Set(settlement.map((t) => `${t.from}→${t.to}`));
     return baseSettlement
@@ -801,29 +806,24 @@ export default function TripDetailScreen() {
           onOpen={(e) => openTripExpense(router, e, id!)}
         />
 
-        {/* ── Dashboard: Who owes who (always, not filtered by person) ── */}
-        {visibleSettlement.length > 0 && (
+        {/* ── Dashboard: Who owes who — a card per person (just theirs when filtered to one) ── */}
+        {tabs.length > 0 && (
           <View style={s.section}>
             <Text style={s.sectionLabel}>WHO OWES WHO</Text>
-            <SettleModeBar mode={settleMode} onModeChange={setSettleMode} onOpenReceipts={() => openReceipts()} />
             <View style={{ gap: 8 }}>
-              {visibleSettlement.map((txn, i) => {
-                const fromIdx = tripPeople.indexOf(txn.from);
-                const avatarIdx = fromIdx >= 0 ? fromIdx : i;
-                const paidSoFar = myTripPayments
-                  .filter((p) => p.from === txn.from && p.to === txn.to)
-                  .reduce((sum, p) => sum + p.amount, 0);
+              {tripPeople.filter((p) => !scopePerson || p === scopePerson).map((person) => {
+                const outgoing = settlement.filter((t) => t.from === person);
                 return (
                   <SettlementRow
-                    key={i}
-                    txn={txn}
-                    avatarIdx={avatarIdx}
-                    scopePerson={scopePerson}
+                    key={person}
+                    person={person}
+                    outgoing={outgoing.map((t) => ({ name: t.to, amount: t.amount }))}
+                    incoming={settlement.filter((t) => t.to === person).map((t) => ({ name: t.from, amount: t.amount }))}
+                    avatarIdx={tripPeople.indexOf(person)}
                     myName={myName}
                     currency={tripCurrency}
-                    paidSoFar={paidSoFar}
-                    onPress={() => { selectionHaptic(); setPayModal({ from: txn.from, to: txn.to, amount: txn.amount }); }}
-                    onMarkPaid={() => { selectionHaptic(); addTripPayment(id!, txn.from, txn.to, txn.amount); }}
+                    onPress={() => { selectionHaptic(); setPayModal(person); }}
+                    onMarkPaid={() => { selectionHaptic(); for (const t of outgoing) addTripPayment(id!, t.from, t.to, t.amount); }}
                     onSwipeOpen={(ref) => {
                       if (activeSwipeable.current && activeSwipeable.current !== ref) activeSwipeable.current.close();
                       activeSwipeable.current = ref;
@@ -870,14 +870,6 @@ export default function TripDetailScreen() {
           </View>
         )}
 
-        {/* ── Dashboard: Receipts — each person's share, what they paid, and who to Zelle ── */}
-        {tabs.length > 0 && (
-          <View style={s.section}>
-            <Text style={s.sectionLabel}>RECEIPTS</Text>
-            <ReceiptPeopleRow people={tripPeople} onPick={openReceipts} />
-          </View>
-        )}
-
         {/* ── Dashboard: Running totals (always, not filtered by person) ── */}
         {personTotals.length > 0 && (
           <View style={s.section}>
@@ -898,7 +890,7 @@ export default function TripDetailScreen() {
               <RunningTotalsCard
                 people={[...personTotals].sort((a, b) => sortDesc ? b.amount - a.amount : a.amount - b.amount)}
                 currency={tripCurrency}
-                onPressPerson={(name) => { selectionHaptic(); openReceipts(name); }}
+                onPressPerson={(name) => { selectionHaptic(); setPayModal(name); }}
               />
             )}
           </View>
@@ -944,18 +936,19 @@ export default function TripDetailScreen() {
         onClose={() => setEditModalVisible(false)} onSave={handleSaveTrip} onLivePreview={setEditHeaderPreview} />
       {payModal && (
         <PayModal
-          from={payModal.from} to={payModal.to} maxAmount={payModal.amount} currency={tripCurrency}
-          breakdown={settleMode === 'simple' ? settlementBreakdown(toSettlementTabs(convertedTabs), payModal.from, payModal.to) : undefined}
-          paymentHistory={tripPayments
-            .filter((p) => p.tripId === id && p.from === payModal.from && p.to === payModal.to)
-            .sort((a, b) => b.date.localeCompare(a.date))
-            .map((p) => ({ amount: p.amount, date: p.date }))}
-          onClose={() => setPayModal(null)}
-          onConfirm={(amount) => {
-            mediumHaptic();
-            addTripPayment(id!, payModal.from, payModal.to, amount);
+          person={payModal}
+          payments={payModalPayments}
+          currency={tripCurrency}
+          ledger={personLedger(convertedTabs, myTripPayments, payModal)}
+          onOpenExpense={(expenseId) => {
+            const record = tabs.find((t) => t.id === expenseId);
+            if (!record) return;
+            reopenPayModal.current = payModal;
             setPayModal(null);
+            openTripExpense(router, record, id!);
           }}
+          onClose={() => setPayModal(null)}
+          onConfirm={(t, amount) => { mediumHaptic(); addTripPayment(id!, t.from, t.to, amount); }}
         />
       )}
 

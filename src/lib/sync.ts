@@ -80,13 +80,14 @@ export function syncUpsertSplitRecord(r: SplitRecord) {
     image_uri: r.imageUri?.startsWith('data:') ? null : r.imageUri, paid_by_id: r.paidById, paid_by_name: r.paidByName,
     // null, not undefined, so unlinking a bill from its trip/home clears the column remotely too.
     trip_id: r.tripId ?? null, home_id: r.homeId ?? null, person_amounts: r.personAmounts ?? null,
-    expense_category: r.expenseCategory, status: r.status, currency: r.currency,
+    // null, not undefined, so taking a category off an expense clears it remotely too.
+    expense_category: r.expenseCategory ?? null, status: r.status, currency: r.currency,
     payers: r.payers ?? null, payment_statuses: r.paymentStatuses ?? null, source: r.source,
     join_code: r.joinCode,
     // Only sent once set, so rows without a range don't depend on migration 0009's column.
     ...(r.receiptEndDate !== undefined && { receipt_end_date: r.receiptEndDate }),
-    // Gift split (migration 0010) — only sent when used, same as receipt_end_date.
-    ...(r.coveredPeople?.length && { covered_people: r.coveredPeople, covered_by: r.coveredBy ?? [] }),
+    // Gift split (migration 0010) — sent whenever set, including empty, so removing a gift clears it.
+    ...(r.coveredPeople !== undefined && { covered_people: r.coveredPeople, covered_by: r.coveredBy ?? [] }),
   }));
 }
 export function syncDeleteSplitRecord(id: string) {

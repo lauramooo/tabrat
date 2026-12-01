@@ -29,4 +29,4 @@ export type { GroupTab } from './GroupTabs';
 export { EmptyHint, EmptyPie } from './EmptyHint';
 export { captureView, ReceiptFrame, shareImage, ShareImageModal, ShareCardHeader, shareCardStyles } from './ShareImageModal';
 export type { ShareImageVariant } from './ShareImageModal';
-export { EveryoneReceiptContent, everyoneReceiptText, PersonReceiptContent, personReceiptText, ReceiptPeopleRow, SettleModeBar, SETTLE_MODE_LABELS } from './SettleUp';
+export { GiftPicker } from './GiftPicker';

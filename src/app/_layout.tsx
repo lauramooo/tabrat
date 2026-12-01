@@ -230,7 +230,6 @@ export default function RootLayout() {
           <Stack.Screen name="home/new" options={{ title: 'New home' }} />
           <Stack.Screen name="home/[id]" options={{ title: 'Home' }} />
           <Stack.Screen name="home/edit-categories" options={{ title: 'Edit categories' }} />
-          <Stack.Screen name="receipts" options={{ title: 'Receipts' }} />
         </Stack>
       </PaperProvider>
     </GestureHandlerRootView>

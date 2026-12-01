@@ -121,6 +121,18 @@ export default function AssignScreen() {
     bakeAndPush();
   };
 
+  // Every item on everyone — the whole bill split equally, tax and tip included.
+  const allIds = people.map((p) => p.id);
+  const evenlySplit = items.length > 0 && people.length > 0 && expanded.size === 0
+    && items.every((i) => i.assignedTo.length === people.length);
+  const splitEvenly = () => {
+    selectionHaptic();
+    setExpanded(new Set());
+    setSubAssigns({});
+    for (const item of items) setItemAssignees(item.id, evenlySplit ? [] : allIds);
+    setError(null);
+  };
+
   const handleSplitForce = () => {
     setError(null);
     bakeAndPush();
@@ -158,8 +170,11 @@ export default function AssignScreen() {
       )}
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+        {/* First row of the list itself, so the item cards can never end up drawn over it. */}
+        <View style={{ flexDirection: 'row' }}>
+          <Button variant="filter" size="small" active={evenlySplit} label="Split evenly" onPress={splitEvenly} />
+        </View>
         {filteredItems.map((item) => {
-          const allIds = people.map((p) => p.id);
           const isExpanded = expanded.has(item.id) && item.quantity > 1;
           const allAssigned = people.length > 0 && item.assignedTo.length === people.length;
           const unitPrice = item.price / item.quantity;
