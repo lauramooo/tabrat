@@ -1,5 +1,6 @@
 import { PressBtn } from '@/components/PressBtn';
-import { BillTypeIcon, CalendarIcon, CheckCircleIcon, CircleIcon, CloseCircleIcon, EmptyStateIcon, PlusIcon, ProgressIcon, ReopenIcon, SortIcon, TrashIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { AvatarStrip } from '@/components/AvatarStrip';
+import { BillTypeIcon, CalendarIcon, CheckCircleIcon, CloseCircleIcon, EmptyStateIcon, PlusIcon, ReopenIcon, SortIcon, TrashIcon, TripTypeIcon } from '@/components/FigmaIcons';
 import { Button, Card, CircleIconButton, ConfirmModal, DatePickerModal, EditableTitle, FieldLabel, IconBadge, SearchInput, SectionLabel, ModalBackdrop } from '@/components/design';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { createElement, useCallback, useEffect, useRef, useState } from 'react';
@@ -213,7 +214,6 @@ function TripRow({ trip, onMarkPaid, onReopen, onDelete, onQuickEdit }: {
   const tabs = history.filter((r) => r.tripId === trip.id);
   const total = tabs.reduce((s, r) => s + r.total, 0);
   const isClosed = trip.status === 'closed';
-  const closedTabs = tabs.filter((t) => t.status === 'closed').length;
 
   return (
       <Swipeable
@@ -240,7 +240,7 @@ function TripRow({ trip, onMarkPaid, onReopen, onDelete, onQuickEdit }: {
           onLongPress={() => { lightHaptic(); onQuickEdit(); }}
           pressBorderColor={C.tripBg}
         >
-          <IconBadge bg={C.tripBg}><TripTypeIcon /></IconBadge>
+          <IconBadge bg={C.tripBg} photoUri={trip.photoUri}><TripTypeIcon /></IconBadge>
           <View style={{ flex: 1, gap: 2 }}>
             <View style={s.titleRow}>
               <Text style={[s.tripName, isClosed && s.closedTitle, { flex: 1 }]} numberOfLines={1}>{trip.name}</Text>
@@ -254,20 +254,7 @@ function TripRow({ trip, onMarkPaid, onReopen, onDelete, onQuickEdit }: {
               )}
             </View>
             {!!trip.startDate && <Text style={s.tripMeta} numberOfLines={1}>{trip.startDate}</Text>}
-            {!isClosed && tabs.length > 0 && (
-              <View style={s.tripPayLine}>
-                {closedTabs === tabs.length ? (
-                  <CheckCircleIcon size={12} color={C.success} />
-                ) : closedTabs > 0 ? (
-                  <ProgressIcon color={C.textDim} size={12} />
-                ) : (
-                  <CircleIcon color={C.textDim} size={12} />
-                )}
-                <Text style={[s.tripPayLineText, closedTabs === tabs.length && { color: C.success }]}>
-                  {closedTabs === tabs.length ? 'All expenses paid' : `${closedTabs} of ${tabs.length} expenses paid`}
-                </Text>
-              </View>
-            )}
+            <AvatarStrip names={trip.people ?? []} size={22} align="left" ringColor={C.card} />
           </View>
         </Card>
       </Swipeable>
@@ -447,8 +434,6 @@ const s = StyleSheet.create({
   emptyDesc: { ...Type.bodySmall, color: C.textSub, textAlign: 'center', lineHeight: 24, minHeight: 66 },
 
 
-  tripPayLine: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  tripPayLineText: { ...Type.cardDesc, color: C.textDim },
 
   qBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   qCard: { flexShrink: 1, backgroundColor: C.bg, borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, gap: 12 },

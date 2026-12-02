@@ -5,15 +5,20 @@ import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { C } from '@/constants/colors';
 
 // The tappable profile photo + edit badge, used identically on the Account page and the
-// "Set up your profile" onboarding screen — one place to change the badge for both.
-export function ProfilePhotoButton({ photoUri, size = 64, onPress }: {
+// "Set up your profile" onboarding screen — one place to change the badge for both. Trips reuse it
+// with their own picture as `children` (an IconBadge showing the photo or the plane).
+export function ProfilePhotoButton({ photoUri, size = 64, onPress, children }: {
   photoUri?: string | null; size?: number; onPress: () => void;
+  /** Replaces the profile avatar with another picture. */
+  children?: React.ReactNode;
 }) {
+  // Full size from 64px up; smaller pictures (a trip's, beside its name) get a smaller badge.
+  const badge = Math.min(26, Math.round(size * 0.4));
   return (
     <PressBtn style={s.wrap} onPress={onPress} activeOpacity={0.8}>
-      <ProfileAvatar photoUri={photoUri} size={size} />
-      <View style={s.badge}>
-        <PencilIcon size={13} color={C.text} />
+      {children ?? <ProfileAvatar photoUri={photoUri} size={size} />}
+      <View style={[s.badge, { width: badge, height: badge, borderRadius: badge / 2 }]}>
+        <PencilIcon size={Math.round(badge / 2)} color={C.text} />
       </View>
     </PressBtn>
   );
@@ -22,7 +27,7 @@ export function ProfilePhotoButton({ photoUri, size = 64, onPress }: {
 const s = StyleSheet.create({
   wrap: { position: 'relative' },
   badge: {
-    position: 'absolute', bottom: 0, right: 0, width: 26, height: 26, borderRadius: 13,
+    position: 'absolute', bottom: 0, right: 0,
     backgroundColor: C.yellow, alignItems: 'center', justifyContent: 'center',
     borderWidth: 2, borderColor: C.bg,
   },

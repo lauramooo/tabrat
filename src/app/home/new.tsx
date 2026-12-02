@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
+import { AccountRows, useAccountSearch } from '@/components/AccountMatches';
 import { PersonChip } from '@/components/PersonChip';
 import { useSplitStore } from '@/store/useSplitStore';
 import { sortWithMeFirst } from '@/utils/sortPeople';
@@ -66,7 +67,8 @@ export default function NewHomeScreen() {
   const filteredGroups = q
     ? groups.filter((g) => g.name.toLowerCase().includes(q))
     : groups;
-  const showDrop = friendDropOpen && (filteredFriends.length > 0 || filteredGroups.length > 0);
+  const accounts = useAccountSearch(friendSearch, members);
+  const showDrop = friendDropOpen && (filteredFriends.length > 0 || filteredGroups.length > 0 || accounts.length > 0);
 
   const handleCreate = () => {
     if (!name.trim()) { setError('Home name is required'); return; }
@@ -166,6 +168,7 @@ export default function NewHomeScreen() {
                 <Text style={s.friendDropSub}>{g.members.length} members</Text>
               </DropdownRow>
             ))}
+            <AccountRows accounts={accounts} onPick={addMember} />
           </Dropdown>
         </View>
 

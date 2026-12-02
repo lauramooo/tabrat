@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { PersonLinksProvider } from '@/components/PersonLinks';
 import { PressBtn } from '@/components/PressBtn';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, ScrollView, StyleSheet, View } from 'react-native';
@@ -321,7 +322,7 @@ function PersonDetailModal({ split, index, payer, paid, isPayer, onClose, onMark
 
 export default function SummaryScreen() {
   const router = useRouter();
-  const { items, people, tax, tip, extraCharges, paidBy, coveredPeople, coveredBy, setGift, reset, saveSplit, activeTripId, activeHomeId, expenseCategories, homeExpenseCategories, updateRecord, setActiveTripId, restaurantName, receiptDate, savedSplitId, deleteHistory, setPaidBy, history, setPersonPaid } = useSplitStore();
+  const { items, people, tax, tip, extraCharges, paidBy, coveredPeople, coveredBy, setGift, reset, saveSplit, activeTripId, activeHomeId, expenseCategories, homeExpenseCategories, updateRecord, setActiveTripId, restaurantName, receiptDate, savedSplitId, deleteHistory, setPaidBy, history, setPersonPaid, trips, homes } = useSplitStore();
   const payer = paidBy ? people.find((p) => p.id === paidBy) ?? null : null;
   const paymentStatuses = (savedSplitId ? history.find((r) => r.id === savedSplitId)?.paymentStatuses : undefined) ?? [];
   const isPersonPaid = (personId: string) => paymentStatuses.find((ps) => ps.personId === personId)?.paid === true;
@@ -405,8 +406,14 @@ export default function SummaryScreen() {
     }
   };
 
+  // A trip/home bill shows its trip's/home's links; a standalone tab's people carry their own.
+  const groupLinks = (activeTripId ? trips.find((t) => t.id === activeTripId)?.personLinks
+    : activeHomeId ? homes.find((h) => h.id === activeHomeId)?.personLinks : undefined) ?? {};
+  const personLinks = { ...groupLinks, ...Object.fromEntries(people.flatMap((p) => (p.userId ? [[p.name, p.userId]] : []))) };
+
   return (
     <SafeAreaView style={st.safe} edges={['bottom']}>
+      <PersonLinksProvider value={personLinks}>
       <BillHeader />
       <FlowSteps active={3} />
       <View style={st.totalBanner}>
@@ -580,6 +587,7 @@ export default function SummaryScreen() {
           Split saved to history
         </Snackbar>
       </Portal>
+      </PersonLinksProvider>
     </SafeAreaView>
   );
 }

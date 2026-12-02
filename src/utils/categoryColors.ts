@@ -1,5 +1,6 @@
 import { AVATAR_PALETTE } from '@/constants/colors';
 import type { SplitRecord } from '@/types';
+import { personShare } from '@/utils/sortPeople';
 
 // Fixed neutral color for the "Other"/uncategorized bucket — kept out of the rotating
 // AVATAR_PALETTE so it reads as "no category" rather than competing with real categories,
@@ -25,8 +26,7 @@ export function getCategoryData(tabs: SplitRecord[], scopePerson: string): { cat
   for (const tab of tabs) {
     const cat = tab.expenseCategory ?? 'Other';
     if (scopePerson) {
-      const pa = tab.personAmounts?.find((p) => p.name === scopePerson);
-      const share = pa?.amount ?? 0;
+      const share = personShare(tab, scopePerson);
       if (share > 0) { cats[cat] = (cats[cat] ?? 0) + share; total += share; }
     } else {
       cats[cat] = (cats[cat] ?? 0) + tab.total; total += tab.total;

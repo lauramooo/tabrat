@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { CheckCircleIcon, SortIcon, TrashIcon } from '@/components/FigmaIcons';
+import { CheckCircleIcon, TrashIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
@@ -14,16 +14,17 @@ import { Divider } from './Divider';
 import { ReceiptFrame } from './ShareImageModal';
 import { Text, TextInput } from './Text';
 
-type Tab = 'expenses' | 'summary';
+type Tab = 'expenses' | 'summary' | 'settle';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'expenses', label: 'Expenses' },
   { key: 'summary', label: 'Summary' },
+  { key: 'settle', label: 'Settle' },
 ];
 
 /**
- * Modal shown when tapping a WHO OWES WHO card, in two tabs: Expenses (their statement, payments
- * included, under their balance) and Summary (share, what they paid, payments with each record,
- * what they owe or get back, and a row to record each payment still to be made, fully or partly) — one canonical version
+ * Modal shown when tapping a WHO OWES WHO card, in three tabs: Expenses (their statement, payments
+ * included, under their balance), Summary (share, what they paid, what they owe or get back, and
+ * the payments already made) and Settle (each payment still to make, fully or partly) — one canonical version
  * (trip/[id].tsx is the reference) so every screen that settles up looks and behaves the same.
  */
 export function PayModal({ person, payments, currency, ledger, onOpenExpense, canEditPayment, onEditPayment, onRemovePayment, onClose, onConfirm }: {
@@ -62,25 +63,15 @@ export function PayModal({ person, payments, currency, ledger, onOpenExpense, ca
   const sum = (f: (l: LedgerLine) => number) => ledger.reduce((t, l) => t + f(l), 0);
   const shareTotal = sum((l) => l.share);
   const paidTotal = sum((l) => l.paid);
-  const sentTotal = sum((l) => (l.payment && l.amount < 0 ? -l.amount : 0));
-  const receivedTotal = sum((l) => (l.payment && l.amount > 0 ? l.amount : 0));
   const total = (l: LedgerLine) => (l.total != null ? ` · ${fmt(l.total, currency)} total` : '');
   // What the expenses alone come to, before any payments.
   const expenseNet = shareTotal - paidTotal;
   const balanceLabel = balance > 0.005 ? 'Owes' : balance < -0.005 ? 'Gets back' : 'All square';
-  // Same text style as a bill's tax / tip lines — label left, amount right.
-  // Each recorded payment under its total: when, and between who.
-  const paymentRecords = (sent: boolean) => ledger
-    .filter((l) => l.payment && (sent ? l.amount < 0 : l.amount > 0))
-    .map((l, i) => (
-      <View key={`${sent}${i}`} style={[s.ledgerRow, { paddingLeft: 10 }]}>
-        <Text style={[s.ledgerSub, { flex: 1 }]} numberOfLines={1}>{fmtMonthDay(l.date)} · {l.paidBy[0]} paid {l.paidTo}</Text>
-        <Text style={s.ledgerSub}>{fmt(Math.abs(l.amount), currency)}</Text>
-      </View>
-    ));
-  const summaryStat = (label: string, value: string, tint?: 'green' | 'red') => (
-    <View style={s.ledgerRow}>
-      <Text style={[s.statLabel, { flex: 1 }]}>{label}</Text>
+  // Each payment already made, one line apiece: when and between who, sent in red, received in green.
+  const paidLines = ledger.filter((l) => l.payment);
+  const summaryStat = (label: string, value: string, tint?: 'green' | 'red', key?: number) => (
+    <View key={key} style={s.ledgerRow}>
+      <Text style={[s.statLabel, { flex: 1 }]} numberOfLines={1}>{label}</Text>
       <Text style={[s.statAmt, tint === 'green' && s.payment, tint === 'red' && s.red]}>{value}</Text>
     </View>
   );
@@ -177,15 +168,28 @@ export function PayModal({ person, payments, currency, ledger, onOpenExpense, ca
               <Text style={s.totalAmt}>{fmt(Math.abs(expenseNet), currency)}</Text>
             </View>
 
-            {(sentTotal > 0.005 || receivedTotal > 0.005 || payments.length > 0) && (
+            {paidLines.length > 0 && (
               <View style={{ gap: 4 }}>
                 <Divider style={[s.divider, { marginVertical: 14 }]} />
-                <Text style={s.sectionLabel}>Payments</Text>
-                {sentTotal > 0.005 && summaryStat('Payments made', signed(-sentTotal), 'red')}
-                {sentTotal > 0.005 && paymentRecords(true)}
-                {receivedTotal > 0.005 && summaryStat('Payments received', `+${fmt(receivedTotal, currency)}`, 'green')}
-                {receivedTotal > 0.005 && paymentRecords(false)}
-                {payments.length === 0 && <Text style={s.statLabel}>All paid up</Text>}
+                <Text style={s.sectionLabel}>Paid so far</Text>
+                {paidLines.map((l, i) => summaryStat(
+                  `${fmtMonthDay(l.date)} · ${l.paidBy[0]} paid ${l.paidTo}${l.pending ? ' (waiting to confirm)' : ''}`,
+                  l.amount > 0 ? `+${fmt(l.amount, currency)}` : signed(l.amount),
+                  l.amount > 0 ? 'green' : 'red',
+                  i,
+                ))}
+              </View>
+            )}
+
+          </ScrollView>
+        )}
+
+        {tab === 'settle' && (
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 20, paddingTop: 8 }}>
+            {payments.length === 0 && (
+              <View style={s.totalRow}>
+                <Text style={s.totalLabel}>All paid up</Text>
+                <CheckCircleIcon color={C.text} size={18} />
               </View>
             )}
 
@@ -194,14 +198,11 @@ export function PayModal({ person, payments, currency, ledger, onOpenExpense, ca
               const parsed = parseFloat(partial[key(p)] ?? '');
               const amount = parsed > 0 ? Math.min(parsed, p.amount) : p.amount;
               return (
-                <View key={key(p)} style={{ gap: 8, marginTop: 12 }}>
-                  <View style={s.payHeader}>
-                    <Text style={s.payName} numberOfLines={1}>{p.from}</Text>
-                    <View style={{ transform: [{ rotate: '90deg' }] }}>
-                      <SortIcon size={12} color={C.textSub} />
-                    </View>
-                    <Text style={[s.payName, { flex: 1 }]} numberOfLines={1}>{p.to}</Text>
-                    <Text style={s.statLabel}>{fmt(p.amount, currency)} left</Text>
+                <View key={key(p)} style={{ gap: 8 }}>
+                  {/* Spelled out as a sentence so the next step reads at a glance: who pays who, how much. */}
+                  <View style={s.totalRow}>
+                    <Text style={[s.totalLabel, { flex: 1 }]} numberOfLines={1}>{p.from} pays {p.to}</Text>
+                    <Text style={s.totalAmt}>{fmt(p.amount, currency)}</Text>
                   </View>
                   <View style={s.payActions}>
                     <View style={[s.partialRow, { flex: 1 }]}>
@@ -211,7 +212,7 @@ export function PayModal({ person, payments, currency, ledger, onOpenExpense, ca
                         value={partial[key(p)] ?? ''}
                         onChangeText={(v) => setPartial((m) => ({ ...m, [key(p)]: sanitizeNumberInput(v) }))}
                         keyboardType="decimal-pad"
-                        placeholder={p.amount.toFixed(2)}
+                        placeholder="Other amount"
                         placeholderTextColor={C.textDim}
                       />
                     </View>
@@ -248,8 +249,6 @@ const s = StyleSheet.create({
   // Payments — money actually changing hands: received in the light green, made in red.
   payment: { color: C.successBg },
   red: { color: C.error },
-  payHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  payName: { ...Type.pillLabel, color: C.text },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 8 },
   payActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   partialRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.card, borderRadius: InputMetrics.radius, height: InputMetrics.height, paddingHorizontal: 12 },

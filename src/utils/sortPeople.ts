@@ -2,37 +2,44 @@ import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export function useMyName(): string {
-  const [myName, setMyName] = useState('');
+// Screens that stay mounted (the Feed and Trips tabs) must see a new name/photo the moment it's
+// saved, not just on their next mount — so settings.tsx's storage writes announce the key here.
+const profileListeners = new Set<(key: string) => void>();
+export function notifyProfileChange(key: string) {
+  profileListeners.forEach((fn) => fn(key));
+}
+
+function useProfileValue(key: string): string | null {
+  const [value, setValue] = useState<string | null>(null);
   useEffect(() => {
-    (async () => {
+    const read = async () => {
       try {
-        const v = Platform.OS === 'web'
-          ? localStorage.getItem('profile_username')
-          : await AsyncStorage.getItem('profile_username');
-        if (v) setMyName(v);
+        const v = Platform.OS === 'web' ? localStorage.getItem(key) : await AsyncStorage.getItem(key);
+        setValue(v || null);
       } catch {}
-    })();
-  }, []);
-  return myName;
+    };
+    read();
+    const onChange = (changed: string) => { if (changed === key) read(); };
+    profileListeners.add(onChange);
+    return () => { profileListeners.delete(onChange); };
+  }, [key]);
+  return value;
+}
+
+export function useMyName(): string {
+  return useProfileValue('profile_username') ?? '';
+}
+
+/** The current device user's own username (without the @), once they've picked one. */
+export function useMyHandle(): string | null {
+  return useProfileValue('profile_handle');
 }
 
 /** The current device user's own profile photo URI, if they've set one — read from the same
  * storage key settings.tsx/me.tsx write to. Lets any avatar recognize "this is me" and show
  * the real photo instead of a colored initials circle, without every call site wiring it up. */
 export function useMyPhoto(): string | null {
-  const [myPhoto, setMyPhoto] = useState<string | null>(null);
-  useEffect(() => {
-    (async () => {
-      try {
-        const v = Platform.OS === 'web'
-          ? localStorage.getItem('profile_photo')
-          : await AsyncStorage.getItem('profile_photo');
-        if (v) setMyPhoto(v);
-      } catch {}
-    })();
-  }, []);
-  return myPhoto;
+  return useProfileValue('profile_photo');
 }
 
 // me first, then alphabetical. works for string[] and { name: string }[]
@@ -52,6 +59,17 @@ export function sortWithMeFirst(items: any[], myName?: string | null): any[] {
 /** Same person, ignoring case and stray spaces — "cj " on a bill is "CJ" on the trip. */
 export function sameName(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/**
+ * One person's share of an expense — from its per-person amounts, or an even split of the total
+ * when an older record has none. 0 when they weren't on it.
+ */
+export function personShare(exp: { total: number; people: string[]; personAmounts?: Array<{ name: string; amount: number }> }, name: string): number {
+  if (exp.personAmounts?.length) {
+    return exp.personAmounts.filter((p) => sameName(p.name, name)).reduce((sum, p) => sum + p.amount, 0);
+  }
+  return exp.people.some((p) => sameName(p, name)) ? exp.total / exp.people.length : 0;
 }
 
 /** True when everyone on a standalone bill is also in this group, so it can be linked in. */

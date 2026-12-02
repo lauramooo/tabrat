@@ -14,6 +14,7 @@ import { Type } from '@/constants/typography';
 import { supabase } from '@/lib/supabase';
 import { useSplitStore } from '@/store/useSplitStore';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
+import { notifyProfileChange } from '@/utils/sortPeople';
 import { Text } from '@/components/design/Text';
 
 export const API_KEY_STORAGE_KEY = 'anthropic_api_key';
@@ -38,12 +39,14 @@ export async function getStorageItem(key: string): Promise<string | null> {
   return AsyncStorage.getItem(key);
 }
 export async function setStorageItem(key: string, value: string): Promise<void> {
-  if (Platform.OS === 'web') { localStorage.setItem(key, value); return; }
-  await AsyncStorage.setItem(key, value);
+  if (Platform.OS === 'web') localStorage.setItem(key, value);
+  else await AsyncStorage.setItem(key, value);
+  notifyProfileChange(key);
 }
 async function removeStorageItem(key: string): Promise<void> {
-  if (Platform.OS === 'web') { localStorage.removeItem(key); return; }
-  await AsyncStorage.removeItem(key);
+  if (Platform.OS === 'web') localStorage.removeItem(key);
+  else await AsyncStorage.removeItem(key);
+  notifyProfileChange(key);
 }
 
 

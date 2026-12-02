@@ -20,7 +20,7 @@ function tightenTitleLineHeight(node: React.ReactNode): React.ReactNode {
 
 export function CenteredModal({
   visible, onClose, maxWidth = 420, padding = Spacing.xl, radius = Radius.xl, showClose = true,
-  title, children,
+  title, onDismiss, children,
 }: {
   visible: boolean; onClose: () => void; maxWidth?: number; padding?: number; radius?: number;
   /** Set false only when the content already has an equivalent dismiss control (e.g. DatePickerModal's Cancel/Done header). */
@@ -28,10 +28,13 @@ export function CenteredModal({
   /** Pass the modal's title element here (instead of as the first child) so it sits in a row with the
    * close button — flexbox guarantees they're vertically centered together no matter the title's font size. */
   title?: React.ReactNode;
+  /** iOS: fires once the fade-out finishes. Anything that presents a native screen (image picker,
+   * camera) must wait for this — iOS silently refuses to present over a modal that's still dismissing. */
+  onDismiss?: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss}>
       <ModalBackdrop style={s.backdrop} onPress={onClose}>
         <Pressable style={[s.card, { maxWidth, padding, borderRadius: radius }]} onPress={() => {}}>
           {(title || showClose) && (

@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Image, ImageStyle, StyleProp, View, ViewStyle } from 'react-native';
+import { usePersonLinks } from '@/components/PersonLinks';
 import { AVATAR_PALETTE } from '@/constants/colors';
+import { useSplitStore } from '@/store/useSplitStore';
 import { useMyName, useMyPhoto } from '@/utils/sortPeople';
 import { Text } from '@/components/design/Text';
 
@@ -15,30 +17,42 @@ function getInitials(name: string, twoLetter: boolean): string {
 
 // Shared person avatar — circle + initials, colored from the single AVATAR_PALETTE source of truth.
 // Use this wherever a person/friend gets a colored initial badge so the palette never drifts out of sync again.
-// When `name` matches the device user's own profile name, their photo (if set) renders instead of the
-// colored initials, so their real picture follows them everywhere they're represented as a person.
-export function Avatar({ name, index, size = 36, fontSize, twoLetter = false, style }: {
+// A real person's photo renders instead of the colored initials whenever there is one, so their picture
+// follows them everywhere they're represented: your own (when `name` matches your profile name), or a
+// linked rat's uploaded photo — linked via the screen's PersonLinksProvider (a trip/home/bill), else
+// via your rat list. Guests and people without a photo keep the initials.
+export function Avatar({ name, index, size = 36, fontSize, twoLetter = false, photoUri, style }: {
   name: string;
   index: number;
   size?: number;
   fontSize?: number;
   twoLetter?: boolean;
+  /** A known photo for this person (e.g. an account search result), skipping the lookup. */
+  photoUri?: string | null;
   style?: StyleProp<ViewStyle>;
 }) {
   const color = AVATAR_PALETTE[index % AVATAR_PALETTE.length];
   const myName = useMyName();
   const myPhoto = useMyPhoto();
-  const [photoFailed, setPhotoFailed] = useState(false);
-  useEffect(() => { setPhotoFailed(false); }, [myPhoto]);
+  const links = usePersonLinks();
+  const friends = useSplitStore((s) => s.friends);
+  const accountPhotos = useSplitStore((s) => s.accountPhotos);
 
   const isMe = !!myName && name.trim().toLowerCase() === myName.trim().toLowerCase();
+  const linkedId = links
+    ? links[name]
+    : friends.find((f) => f.name.toLowerCase() === name.trim().toLowerCase())?.userId;
+  const photo = photoUri ?? (isMe ? myPhoto : linkedId ? accountPhotos[linkedId] : null);
 
-  if (isMe && myPhoto && !photoFailed) {
+  // Remembers which photo failed to load, so a new one gets a fresh try.
+  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+
+  if (photo && photo !== failedPhoto) {
     return (
       <Image
-        source={{ uri: myPhoto }}
+        source={{ uri: photo }}
         style={[{ width: size, height: size, borderRadius: size / 2 }, style] as StyleProp<ImageStyle>}
-        onError={() => setPhotoFailed(true)}
+        onError={() => setFailedPhoto(photo)}
       />
     );
   }

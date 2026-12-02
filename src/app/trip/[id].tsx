@@ -1,4 +1,5 @@
 import { PressBtn } from '@/components/PressBtn';
+import { PersonLinksProvider } from '@/components/PersonLinks';
 import { BillTypeIcon, CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, CloseCircleIcon, LinkIcon, MoneyIcon, MoreIcon, PencilIcon, PlusCircleIcon, PlusIcon, ReopenIcon, SearchIcon, SendIcon, SortIcon, TrashIcon, UserIcon, UserMultipleIcon } from '@/components/FigmaIcons';
 import { ShareCodeModal } from '@/components/ShareCodeModal';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -14,11 +15,16 @@ import { Avatar } from '@/components/Avatar';
 import { GroupHeader } from '@/components/GroupHeader';
 import { GroupActionsButton, GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
+import { AccountRows, useAccountSearch } from '@/components/AccountMatches';
+import { ClaimRatModal } from '@/components/ClaimRatModal';
 import { QuickAddBar } from '@/components/QuickAddBar';
 import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, PendingPaymentRows, ConfirmModal, CurrencyPickerList, DateRangeField, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, IconBadge, Input, PayModal, RunningTotalsCard, SearchInput, SettlementRow, KeyboardAwareScrollView, DROPDOWN_REVEAL, MissingPayerNotice } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { PersonChip } from '@/components/PersonChip';
+import type { PickedPhoto } from '@/components/PhotoSourceModal';
+import { TripPhotoButton } from '@/components/TripPhotoButton';
+import { saveTripPhoto } from '@/lib/accountPhotos';
 import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { calculateTripSettlement, fmt, personLedger, toSettlementTabs, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
@@ -126,10 +132,11 @@ function PieDonut({ data, centerText, currency }: {
 
 function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePreview }: {
   visible: boolean;
-  trip: { id: string; name: string; emoji: string; startDate: string; endDate?: string; people?: string[]; currencies?: string[]; currency?: string; budget?: number; groupBudget?: number } | null;
+  trip: { id: string; name: string; emoji: string; startDate: string; endDate?: string; people?: string[]; currencies?: string[]; currency?: string; budget?: number; groupBudget?: number; photoUri?: string | null } | null;
   myName: string;
   onClose: () => void;
-  onSave: (data: { name: string; emoji: string; startDate: string; endDate: string; people: string[]; currencies: string[]; budget?: number; groupBudget?: number }) => void;
+  /** `photo` is left out when the photo wasn't changed; null = removed. */
+  onSave: (data: { name: string; emoji: string; startDate: string; endDate: string; people: string[]; currencies: string[]; budget?: number; groupBudget?: number; photo?: PickedPhoto | null }) => void;
   /** Lets the screen header (rendered outside this modal) preview name/date edits live, before Save is pressed. Called with null when the modal is closed. */
   onLivePreview?: (preview: { name: string; startDate: string; endDate: string } | null) => void;
 }) {
@@ -138,6 +145,7 @@ function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePreview }
   const [emoji, setEmoji] = useState('✈️');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [photo, setPhoto] = useState<PickedPhoto | null | undefined>(undefined);
   const [currencies, setCurrencies] = useState<string[]>(['USD']);
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [currencyDropPos, setCurrencyDropPos] = useState<{ top: number; left: number; width: number } | null>(null);
@@ -179,7 +187,7 @@ function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePreview }
   useEffect(() => {
     if (trip && visible) {
       setName(trip.name ?? ''); setEmoji(trip.emoji ?? '✈️'); setTitleKey((k) => k + 1);
-      setStartDate(trip.startDate ?? ''); setEndDate(trip.endDate ?? '');
+      setStartDate(trip.startDate ?? ''); setEndDate(trip.endDate ?? ''); setPhoto(undefined);
       setCurrencies(trip.currencies ?? (trip.currency ? [trip.currency] : ['USD']));
       setCurrencyOpen(false); setFriendSearch(''); setFriendDropOpen(false);
       setFriendsExpanded(true); setEditingCat(null); setNewCatInput('');
@@ -212,7 +220,8 @@ function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePreview }
   const searchLower = friendSearch.toLowerCase();
   const filteredFriends = friends.filter((f) => !people.includes(f.name) && (!friendSearch || f.name.toLowerCase().includes(searchLower)));
   const filteredGroups = groups.filter((g) => !friendSearch || g.name.toLowerCase().includes(searchLower));
-  const showDrop = friendDropOpen && (filteredFriends.length > 0 || filteredGroups.length > 0);
+  const accounts = useAccountSearch(friendSearch, people);
+  const showDrop = friendDropOpen && (filteredFriends.length > 0 || filteredGroups.length > 0 || accounts.length > 0);
 
   if (!visible) return null;
 
@@ -221,7 +230,14 @@ function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePreview }
     <CenteredModal
       visible={visible}
       onClose={onClose}
-      title={<EditableTitle key={titleKey} value={name} onChangeText={setName} placeholder="Trip name" fallback="Trip" />}
+      title={
+        <View style={s.editTitleRow}>
+          <TripPhotoButton size={40} photoUri={photo === undefined ? trip?.photoUri : photo?.uri} onChange={setPhoto} />
+          <View style={{ flex: 1 }}>
+            <EditableTitle key={titleKey} value={name} onChangeText={setName} placeholder="Trip name" fallback="Trip" />
+          </View>
+        </View>
+      }
     >
       <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ maxHeight: SCREEN_H * 0.6 }}>
         <FieldLabel>DATES</FieldLabel>
@@ -370,6 +386,7 @@ function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePreview }
                     <Text style={s.friendDropSub}>{g.members.length} members</Text>
                   </DropdownRow>
                 ))}
+                <AccountRows accounts={accounts} onPick={addPerson} />
               </Dropdown>
             </View>
           </>
@@ -450,6 +467,7 @@ function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePreview }
               name: name.trim(), emoji, startDate, endDate, people, currencies,
               budget: myBudgetNum > 0 ? myBudgetNum : undefined,
               groupBudget: groupBudgetNum > 0 ? groupBudgetNum : undefined,
+              photo,
             });
             onClose();
           }} />
@@ -482,6 +500,7 @@ function FriendsModal({ visible, people, onClose, onSave }: {
   const [local, setLocal] = useState<string[]>(people);
   const [input, setInput] = useState('');
   const available = friends.filter((f) => !local.includes(f.name));
+  const accounts = useAccountSearch(input, local);
   const addPerson = (name: string) => {
     const t = name.trim(); if (!t || local.includes(t)) return;
     lightHaptic(); setLocal((p) => [...p, t]); setInput('');
@@ -507,6 +526,9 @@ function FriendsModal({ visible, people, onClose, onSave }: {
           <PlusIcon color={input.trim() ? '#fff' : C.textDim} size={20} />
         </PressBtn>
       </View>
+      <Dropdown mode="inline" visible={accounts.length > 0} position={{ top: 0 }} onClose={() => setInput('')}>
+        <AccountRows accounts={accounts} onPick={addPerson} />
+      </Dropdown>
       {local.length > 0 && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {local.map((name, i) => (
@@ -644,9 +666,10 @@ export default function TripDetailScreen() {
     if (!trip) return;
     updateTrip(trip.id, trip.name, trip.emoji, trip.startDate, trip.endDate, people, trip.currency, trip.currencies, trip.budget, trip.groupBudget);
   };
-  const handleSaveTrip = (data: { name: string; emoji: string; startDate: string; endDate: string; people: string[]; currencies: string[]; budget?: number; groupBudget?: number }) => {
+  const handleSaveTrip = (data: { name: string; emoji: string; startDate: string; endDate: string; people: string[]; currencies: string[]; budget?: number; groupBudget?: number; photo?: PickedPhoto | null }) => {
     if (!trip) return;
     updateTrip(trip.id, data.name, data.emoji, data.startDate, data.endDate, data.people, data.currencies[0], data.currencies, data.budget, data.groupBudget);
+    if (data.photo !== undefined) saveTripPhoto(trip.id, data.photo);
   };
 
   const openScopeDropdown = () => {
@@ -664,6 +687,7 @@ export default function TripDetailScreen() {
 
   return (
     <SafeAreaView style={s.safe} edges={['bottom']}>
+      <PersonLinksProvider value={trip.personLinks ?? {}}>
       <Stack.Screen options={{
         headerTitleAlign: 'center',
         headerTransparent: false,
@@ -970,6 +994,8 @@ export default function TripDetailScreen() {
         onDelete={() => setDeleteConfirm(true)}
       />
 
+      <ClaimRatModal kind="trip" id={trip.id} names={trip.people ?? []} links={trip.personLinks} />
+
       <ShareCodeModal
         visible={shareModal}
         onClose={() => setShareModal(false)}
@@ -1007,11 +1033,13 @@ export default function TripDetailScreen() {
         confirmLabel="Reopen"
         confirmIcon={<ReopenIcon size={16} color={C.text} />}
       />
+      </PersonLinksProvider>
     </SafeAreaView>
   );
 }
 
 const s = StyleSheet.create({
+  editTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   safe: { flex: 1, backgroundColor: C.bg },
   scroll: { flex: 1 },
   content: { paddingBottom: 16 },

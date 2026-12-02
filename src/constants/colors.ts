@@ -5,6 +5,7 @@ export const C = {
   bg: BACKGROUND,
   card: LAYER,
   border: '#E8E4DC',
+  scrim: 'rgba(0,0,0,0.45)', // dims what's behind or outside a focus area (e.g. outside the photo crop circle)
   primary: '#000000',
   primaryDim: LAYER,
   yellow: '#F7D76A',

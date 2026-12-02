@@ -1,13 +1,14 @@
 import { Stack } from 'expo-router';
 import { PressBtn } from '@/components/PressBtn';
 import { ActionPill } from '@/components/ActionPill';
+import { AccountRows, findAccountByHandle, useAccountSearch, useAddAccount } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
 import { PencilIcon, PlusIcon, TrashIcon, UserIcon, UserMultipleIcon } from '@/components/FigmaIcons';
 import { useMemo, useRef, useState } from 'react';
 import { ScrollView, SectionList, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, CenteredModal, FieldLabel, IconBadge, Input, SectionLabel } from '@/components/design';
+import { Button, Card, CenteredModal, Dropdown, FieldLabel, IconBadge, Input, SectionLabel } from '@/components/design';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { InputMetrics } from '@/constants/spacing';
 import { Radius, Spacing } from '@/constants/spacing';
@@ -94,7 +95,9 @@ function FriendRow({ friend, index, sharedCount, onEdit }: { friend: Person; ind
   const { removeFriend } = useSplitStore();
   const swipeRef = useRef<Swipeable>(null);
   const color = AVATAR_PALETTE[index % AVATAR_PALETTE.length];
-  const subtitle = sharedCount > 0 ? `${sharedCount} shared bill${sharedCount !== 1 ? 's' : ''}` : 'No shared bills yet';
+  const bills = sharedCount > 0 ? `${sharedCount} shared bill${sharedCount !== 1 ? 's' : ''}` : 'No shared bills yet';
+  // Linked to a real account (picked from the search) vs. a guest who's just a name.
+  const subtitle = friend.userId ? `On Tab Rat · ${bills}` : bills;
 
   return (
     <Swipeable
@@ -139,6 +142,7 @@ function SuggestionRow({ name, onAdd }: { name: string; onAdd: () => void }) {
 
 export default function FriendsScreen() {
   const { friends, addFriend, history } = useSplitStore();
+  const addAccount = useAddAccount();
   const [input, setInput] = useState('');
   const [editFriend, setEditFriend] = useState<Person | null>(null);
 
@@ -159,14 +163,29 @@ export default function FriendsScreen() {
     return names.slice(0, 10);
   }, [history, friends]);
 
-  const handleAdd = () => {
+  // Names aren't filtered out here: picking a real account whose name matches a guest rat links that
+  // guest, turning them into a real rat. (Accounts already linked to a rat are still left out.)
+  const accounts = useAccountSearch(input, []);
+
+  const handleAdd = async () => {
     const trimmed = input.trim();
     if (!trimmed) return;
+    // "@username" adds that account and never becomes a guest named "@…". Without the @ it's a
+    // guest's name here (this box takes both) — so a guest called Sam never links to user "sam".
+    if (trimmed.startsWith('@')) {
+      const account = await findAccountByHandle(trimmed);
+      if (!account) return;
+      mediumHaptic();
+      if (!friends.some((f) => f.userId === account.id)) addAccount(account);
+      setInput('');
+      return;
+    }
     if (friends.some((f) => f.name.toLowerCase() === trimmed.toLowerCase())) return;
     mediumHaptic();
     addFriend(trimmed);
     setInput('');
   };
+
 
   const sorted = [...friends].sort((a, b) => a.name.localeCompare(b.name));
 
@@ -188,11 +207,12 @@ export default function FriendsScreen() {
           style={s.addInput}
           value={input}
           onChangeText={setInput}
-          placeholder="Rat's name"
+          placeholder="Name or @username"
           placeholderTextColor={C.textDim}
           onSubmitEditing={handleAdd}
           returnKeyType="done"
-          autoCapitalize="words"
+          autoCapitalize={input.startsWith('@') ? 'none' : 'words'}
+          autoCorrect={false}
         />
         <PressBtn
           style={[s.addCircle, input.trim().length > 0 && s.addCircleActive]}
@@ -200,6 +220,9 @@ export default function FriendsScreen() {
           <PlusIcon color={C.text} size={20} />
         </PressBtn>
       </View>
+      <Dropdown mode="inline" visible={accounts.length > 0} position={{ top: 0 }} onClose={() => setInput('')} style={s.accountDrop}>
+        <AccountRows accounts={accounts} onPick={() => { mediumHaptic(); setInput(''); }} />
+      </Dropdown>
 
       {sections.length === 0 ? (
         <View style={s.empty}>
@@ -207,7 +230,7 @@ export default function FriendsScreen() {
             <UserIcon size={32} color={C.textSub} />
           </IconBadge>
           <Text style={s.emptyTitle}>No rats yet</Text>
-          <Text style={s.emptyDesc}>Add rats to quickly add them to future tabs and trips.</Text>
+          <Text style={s.emptyDesc}>Type someone&apos;s @username to add them as a real rat, or just a name for a guest.</Text>
         </View>
       ) : (
         <SectionList
@@ -252,6 +275,8 @@ const s = StyleSheet.create({
   addInput: { flex: 1, minWidth: 0 },
   addCircle: { width: InputMetrics.height, height: InputMetrics.height, borderRadius: 999, borderWidth: 1.5, borderColor: C.border, backgroundColor: C.card, justifyContent: 'center', alignItems: 'center' },
   addCircleActive: { backgroundColor: C.yellow, borderColor: C.text },
+
+  accountDrop: { marginHorizontal: 16, marginBottom: 8 },
 
   sectionHeader: { paddingTop: 8, paddingBottom: 8, backgroundColor: C.bg },
 

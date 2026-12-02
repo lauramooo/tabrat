@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AccountRows, useAccountSearch } from '@/components/AccountMatches';
 import { BillHeader, FlowSteps } from '@/components/FlowSteps';
 import { ChevronDownCircleIcon, ChevronUpCircleIcon, PlusCircleIcon, TagIcon, UserIcon, UserMultipleIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
@@ -100,7 +101,8 @@ export default function PeopleScreen() {
   const filteredGroups = q
     ? groups.filter((g) => g.name.toLowerCase().includes(q))
     : groups;
-  const showDrop = friendDropOpen && (filteredFriends.length > 0 || filteredGroups.length > 0);
+  const accounts = useAccountSearch(friendSearch, people.map((p) => p.name));
+  const showDrop = friendDropOpen && (filteredFriends.length > 0 || filteredGroups.length > 0 || accounts.length > 0);
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -176,6 +178,7 @@ export default function PeopleScreen() {
                   <Text style={styles.dropSub}>{g.members.length} members</Text>
                 </DropdownRow>
               ))}
+              <AccountRows accounts={accounts} onPick={handleAdd} />
             </Dropdown>
           </View>
 

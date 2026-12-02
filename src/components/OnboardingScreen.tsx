@@ -1,21 +1,22 @@
-import * as ImagePicker from 'expo-image-picker';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, CenteredModal, CircleIconButton, Divider, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
-import { CameraIcon, CheckCircleIcon, MoneyIcon, PhotoIcon, TrashIcon } from '@/components/FigmaIcons';
+import { CheckCircleIcon, MoneyIcon } from '@/components/FigmaIcons';
+import { PhotoSourceModal } from '@/components/PhotoSourceModal';
 import { PressBtn } from '@/components/PressBtn';
 import { ProfilePhotoButton } from '@/components/ProfilePhotoButton';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { CURRENCIES, PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/app/settings';
+import { uploadProfilePhoto } from '@/lib/accountPhotos';
 import { supabase } from '@/lib/supabase';
 import { useSplitStore } from '@/store/useSplitStore';
 import { errorMessage } from '@/utils/errors';
+import { HANDLE_PATTERN } from '@/utils/ratLinks';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 
-const HANDLE_PATTERN = /^[a-zA-Z0-9_]{3,20}$/;
 
 // Shown once, right after a session first exists, whenever the signed-in account has no username
 // yet (see the `needsOnboarding` check in _layout.tsx) — covers both a brand-new signup and an
@@ -27,37 +28,12 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
   const [name, setName] = useState('');
   const [handle, setHandle] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [photoBase64, setPhotoBase64] = useState<string | null>(null);
   const [currency, setCurrency] = useState('USD');
   const [currencyPickerVisible, setCurrencyPickerVisible] = useState(false);
   const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // OAuth providers (Google especially — Apple rarely shares more than email) hand back a name
-  // and photo in user_metadata. Prefill with it, but every field stays editable either way.
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      const meta = data.user?.user_metadata ?? {};
-      const prefillName = meta.full_name ?? meta.name;
-      const prefillPhoto = meta.avatar_url ?? meta.picture;
-      if (typeof prefillName === 'string' && prefillName) setName(prefillName);
-      if (typeof prefillPhoto === 'string' && prefillPhoto) setPhotoUri(prefillPhoto);
-    });
-  }, []);
-
-  const pickPhoto = async (source: 'library' | 'camera') => {
-    let result;
-    if (source === 'library') {
-      result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.7 });
-    } else {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) return;
-      result = await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.7 });
-    }
-    if (!result.canceled && result.assets[0]) {
-      setPhotoUri(result.assets[0].uri);
-    }
-  };
 
   // Not a pushed screen, so there's nowhere in navigation history to go "back" to — this signs
   // out and drops back to AuthGate instead, which is the only sensible exit from a blocking step.
@@ -86,10 +62,13 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not signed in.');
 
+      // Uploaded so the rats you split with see it too; if that fails it stays on this device.
+      const photoUrl = photoUri && photoBase64 ? (await uploadProfilePhoto(photoBase64)) ?? photoUri : photoUri;
+
       const { error: updateError } = await supabase.from('profiles').update({
         display_name: trimmedName,
         username: trimmedHandle,
-        photo_url: photoUri,
+        photo_url: photoUrl,
         default_currency: currency,
       }).eq('id', user.id);
 
@@ -131,6 +110,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
           <View style={{ gap: 6, marginTop: 24 }}>
             <FieldLabel style={{ marginBottom: 0 }}>NAME</FieldLabel>
             <Input value={name} onChangeText={(t) => { setName(t); setError(null); }} placeholder="Your name" autoCorrect={false} />
+            <Text style={s.hint}>This is how your name shows on tabs, trips, and homes.</Text>
           </View>
 
           <View style={{ gap: 6, marginTop: 16 }}>
@@ -166,25 +146,9 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
         </KeyboardAwareScrollView>
       </View>
 
-      {/* Photo action sheet — same options as the Account screen's profile photo picker */}
-      <CenteredModal visible={photoSheetVisible} onClose={() => setPhotoSheetVisible(false)} padding={24} title={<Text style={s.sheetTitle}>Profile photo</Text>}>
-        <View style={{ gap: 10 }}>
-          <PressBtn style={s.sheetRow} onPress={() => { setPhotoSheetVisible(false); pickPhoto('camera'); }} activeOpacity={0.7}>
-            <CameraIcon size={16} color={C.text} />
-            <Text style={s.cardTitle}>Take photo</Text>
-          </PressBtn>
-          <PressBtn style={s.sheetRow} onPress={() => { setPhotoSheetVisible(false); pickPhoto('library'); }} activeOpacity={0.7}>
-            <PhotoIcon size={16} color={C.text} />
-            <Text style={s.cardTitle}>Upload photo</Text>
-          </PressBtn>
-          {photoUri && (
-            <PressBtn style={s.sheetRow} onPress={() => { lightHaptic(); setPhotoUri(null); setPhotoSheetVisible(false); }} activeOpacity={0.7}>
-              <TrashIcon size={16} color={C.error} />
-              <Text style={[s.cardTitle, { color: C.error }]}>Remove photo</Text>
-            </PressBtn>
-          )}
-        </View>
-      </CenteredModal>
+      <PhotoSourceModal visible={photoSheetVisible} title="Profile photo" onClose={() => setPhotoSheetVisible(false)}
+        onPicked={(p) => { setPhotoUri(p.uri); setPhotoBase64(p.base64); }}
+        onRemove={photoUri ? () => { setPhotoUri(null); setPhotoBase64(null); } : undefined} />
 
       {/* Currency picker — same list/pattern as the Account screen's currency picker */}
       <CenteredModal visible={currencyPickerVisible} onClose={() => setCurrencyPickerVisible(false)} padding={0} showClose={false}>
@@ -242,9 +206,6 @@ const s = StyleSheet.create({
 
   errorText: { color: C.error, fontSize: 13, fontFamily: 'Poppins_400Regular', marginTop: 12 },
 
-  sheetTitle: { ...Type.h2, color: C.text, lineHeight: 26 },
-  sheetRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
-  cardTitle: { ...Type.cardTitle, color: C.text },
 
   currencyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: C.border },
   currencyHeaderTitle: { fontFamily: 'Poppins_900Black', fontSize: 20, color: C.text, lineHeight: 24 },

@@ -1,4 +1,5 @@
 import { PressBtn } from '@/components/PressBtn';
+import { PersonLinksProvider } from '@/components/PersonLinks';
 import { BillTypeIcon, CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, ExpenseIcon, LinkIcon, PlusIcon, ReceiptIcon, TrashIcon } from '@/components/FigmaIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -18,7 +19,7 @@ import { Type } from '@/constants/typography';
 import { PersonChip } from '@/components/PersonChip';
 import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
-import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
+import { useMyName, sortWithMeFirst, personShare } from '@/utils/sortPeople';
 import { fmt, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
 import { getCategoryColorMap, getCategoryData } from '@/utils/categoryColors';
 import { fmtDate, expenseISODate } from '@/utils/date';
@@ -311,8 +312,10 @@ function HomeQuickEditModal({ exp, categories, onClose }: {
 
 // ── Swipeable home expense row (exact copy of home/[id].tsx's) ───────────────
 
-function HomeExpenseRow({ exp, catColor, onDelete, onEdit, onOpen }: {
+function HomeExpenseRow({ exp, catColor, scopePerson, onDelete, onEdit, onOpen }: {
   exp: SplitRecord; catColor?: { bg: string; text: string }; onDelete: () => void; onEdit: () => void;
+  /** When set, the row leads with this person's share and shows the full total under it. */
+  scopePerson?: string;
   onOpen: (ref: Swipeable) => void;
 }) {
   const swipeRef = useRef<Swipeable>(null);
@@ -336,7 +339,14 @@ function HomeExpenseRow({ exp, catColor, onDelete, onEdit, onOpen }: {
             <View style={[s.catBadge, catColor && { backgroundColor: catColor.bg }]}>
               <Text style={[s.catBadgeText, catColor && { color: catColor.text }]}>{exp.expenseCategory || 'Uncategorized'}</Text>
             </View>
-            <Text style={s.tabTotal}>{fmt(exp.total)}</Text>
+            {scopePerson ? (
+              <View style={s.shareCol}>
+                <Text style={s.tabTotal}>{fmt(personShare(exp, scopePerson))}</Text>
+                <Text style={s.shareOf}>of {fmt(exp.total)}</Text>
+              </View>
+            ) : (
+              <Text style={s.tabTotal}>{fmt(exp.total)}</Text>
+            )}
           </View>
         </View>
       </Card>
@@ -400,7 +410,7 @@ export default function HomeExpensesScreen() {
   );
 
   const scopedExpenses = useMemo(() =>
-    scopePerson ? monthExpenses.filter((e) => e.personAmounts?.some((p) => p.name === scopePerson && p.amount > 0)) : monthExpenses,
+    scopePerson ? monthExpenses.filter((e) => personShare(e, scopePerson) > 0) : monthExpenses,
     [monthExpenses, scopePerson],
   );
 
@@ -503,6 +513,7 @@ export default function HomeExpensesScreen() {
 
   return (
     <SafeAreaView style={s.safe} edges={['bottom']}>
+      <PersonLinksProvider value={home.personLinks ?? {}}>
       <Stack.Screen options={{
         headerTitleAlign: 'center',
         headerTransparent: false,
@@ -607,6 +618,7 @@ export default function HomeExpensesScreen() {
                         key={exp.id}
                         exp={exp}
                         catColor={catColorByLabel.get(exp.expenseCategory ?? 'Other')}
+                        scopePerson={scopePerson}
                         onDelete={() => { lightHaptic(); deleteHistory(exp.id); }}
                         onEdit={() => { selectionHaptic(); setQuickEditExp(exp); }}
                         onOpen={(ref) => {
@@ -626,6 +638,7 @@ export default function HomeExpensesScreen() {
                   key={exp.id}
                   exp={exp}
                   catColor={catColorByLabel.get(exp.expenseCategory ?? 'Other')}
+                  scopePerson={scopePerson}
                   onDelete={() => { lightHaptic(); deleteHistory(exp.id); }}
                   onEdit={() => { selectionHaptic(); setQuickEditExp(exp); }}
                   onOpen={(ref) => {
@@ -747,6 +760,7 @@ export default function HomeExpensesScreen() {
           </Pressable>
         </ModalBackdrop>
       </Modal>
+      </PersonLinksProvider>
     </SafeAreaView>
   );
 }
@@ -789,6 +803,8 @@ const s = StyleSheet.create({
 
   tabName: { ...Type.cardTitle, color: C.text },
   tabTotal: { ...Type.cardTitle, color: C.text },
+  shareCol: { alignItems: 'flex-end' },
+  shareOf: { ...Type.caption, color: C.textDim },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   catBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, backgroundColor: C.primaryDim },
   catBadgeText: { fontFamily: 'Poppins_500Medium', fontSize: 10, color: C.primary },

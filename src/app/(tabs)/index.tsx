@@ -6,6 +6,7 @@ import {
   StyleSheet, View,
 } from 'react-native';
 import { ActionPill } from '@/components/ActionPill';
+import { AvatarStrip } from '@/components/AvatarStrip';
 import { Avatar } from '@/components/Avatar';
 import { BillTypeIcon, CalendarIcon, CheckCircleIcon, CircleIcon, CloseCircleIcon, EmptyStateIcon, HomeTypeIcon, PlusIcon, ProgressIcon, ReopenIcon, TrashIcon, TripTypeIcon } from '@/components/FigmaIcons';
 import { Button, Card, CircleIconButton, ConfirmModal, DatePickerModal, DateRangeCalendarModal, EditableTitle, FieldLabel, IconBadge, SearchInput, SectionLabel, ModalBackdrop } from '@/components/design';
@@ -440,7 +441,6 @@ function TripFeedItem({ trip, onDeleteRequest, onMarkPaid, onReopen, onQuickEdit
   const { history } = useSplitStore();
   const swipeRef = useRef<Swipeable>(null);
   const tabs = history.filter((r) => r.tripId === trip.id);
-  const closedTabs = tabs.filter((t) => t.status === 'closed').length;
   const total = tabs.reduce((s, r) => s + r.total, 0);
   return (
     <Swipeable ref={swipeRef} overshootLeft={false} overshootRight={false}
@@ -464,7 +464,7 @@ function TripFeedItem({ trip, onDeleteRequest, onMarkPaid, onReopen, onQuickEdit
         onLongPress={() => { lightHaptic(); onQuickEdit(); }}
         pressBorderColor={C.tripBg}
       >
-        <IconBadge bg={C.tripBg}>
+        <IconBadge bg={C.tripBg} photoUri={trip.photoUri}>
           <FeedTypeIcon type="trip" color={C.tripFg} />
         </IconBadge>
         <View style={{ flex: 1, gap: 2 }}>
@@ -480,20 +480,7 @@ function TripFeedItem({ trip, onDeleteRequest, onMarkPaid, onReopen, onQuickEdit
             )}
           </View>
           {!!trip.startDate && <Text style={st.feedDesc} numberOfLines={1}>{trip.startDate}</Text>}
-          {!isClosed && tabs.length > 0 && (
-            <View style={st.payLine}>
-              {closedTabs === tabs.length ? (
-                <CheckCircleIcon size={12} color={C.success} />
-              ) : closedTabs > 0 ? (
-                <ProgressIcon color={C.textDim} size={12} />
-              ) : (
-                <CircleIcon color={C.textDim} size={12} />
-              )}
-              <Text style={[st.payLineText, closedTabs === tabs.length && { color: C.success }]}>
-                {closedTabs === tabs.length ? 'All expenses paid' : `${closedTabs} of ${tabs.length} expenses paid`}
-              </Text>
-            </View>
-          )}
+          <AvatarStrip names={trip.people ?? []} size={22} align="left" ringColor={C.card} />
         </View>
       </Card>
     </Swipeable>

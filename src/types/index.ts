@@ -42,6 +42,7 @@ export type OpenClosedStatus = 'open' | 'closed';
 export interface Person {
   id: string;
   name: string;
+  userId?: string;   // the real account this rat is; unset = guest
 }
 
 export interface ExtraCharge {
@@ -93,6 +94,8 @@ export interface Trip {
   budget?: number;             // personal spending target for this trip
   groupBudget?: number;        // whole-group spending target for this trip
   joinCode?: string;           // lets someone else join as a full collaborator
+  personLinks?: Record<string, string>; // person name → account id; names not in here are guests
+  photoUri?: string | null;    // shown on the trip's card in place of the plane; null = removed
 }
 
 export interface Home {
@@ -105,6 +108,7 @@ export interface Home {
   currency?: string;
   status?: 'open' | 'closed';
   joinCode?: string;           // lets someone else join as a full collaborator
+  personLinks?: Record<string, string>; // member name → account id; names not in here are guests
 }
 
 export interface SplitRecord {

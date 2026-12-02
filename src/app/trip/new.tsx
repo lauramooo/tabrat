@@ -1,6 +1,7 @@
 import { PressBtn } from '@/components/PressBtn';
 import { ChevronDownCircleIcon, ChevronUpCircleIcon, MoneyIcon, PlusCircleIcon, TripTypeIcon, UserIcon, UserMultipleIcon } from '@/components/FigmaIcons';
 import { Stack, useRouter } from 'expo-router';
+import { AccountRows, useAccountSearch } from '@/components/AccountMatches';
 import { ScreenHeaderTitle } from '@/components/FlowSteps';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef, useState } from 'react';
@@ -11,6 +12,9 @@ import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { CURRENCIES } from '@/constants/currencies';
 import { PersonChip } from '@/components/PersonChip';
+import type { PickedPhoto } from '@/components/PhotoSourceModal';
+import { TripPhotoButton } from '@/components/TripPhotoButton';
+import { saveTripPhoto } from '@/lib/accountPhotos';
 import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { sanitizeNumberInput } from '@/utils/calculator';
@@ -25,6 +29,7 @@ export default function NewTripScreen() {
   const [name, setName] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [photo, setPhoto] = useState<PickedPhoto | null>(null);
   const [currencies, setCurrencies] = useState<string[]>([defaultCurrency ?? 'USD']);
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [currencyDropPos, setCurrencyDropPos] = useState<{ top: number; left: number; width: number } | null>(null);
@@ -82,7 +87,8 @@ export default function NewTripScreen() {
   const filteredGroups = q
     ? groups.filter((g) => g.name.toLowerCase().includes(q))
     : groups;
-  const showDrop = friendDropOpen && (filteredFriends.length > 0 || filteredGroups.length > 0);
+  const accounts = useAccountSearch(friendSearch, people);
+  const showDrop = friendDropOpen && (filteredFriends.length > 0 || filteredGroups.length > 0 || accounts.length > 0);
   const currencySymbol = CURRENCIES.find((c) => c.code === currencies[0])?.symbol ?? '$';
 
   const handleCreate = () => {
@@ -98,6 +104,7 @@ export default function NewTripScreen() {
       parseFloat(myBudget) > 0 ? parseFloat(myBudget) : undefined,
       parseFloat(groupBudget) > 0 ? parseFloat(groupBudget) : undefined,
     );
+    if (photo) saveTripPhoto(id, photo);
     router.replace({ pathname: '/trip/[id]', params: { id } } as any);
   };
 
@@ -117,16 +124,19 @@ export default function NewTripScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* -- Name -- */}
+        {/* -- Name, with the trip's photo before it -- */}
         <FieldLabel>NAME</FieldLabel>
-        <Input
-          style={s.input}
-          value={name}
-          onChangeText={(v) => { setName(v); setError(null); }}
-          placeholder="Summer Europe trip"
-          placeholderTextColor={C.textDim}
-          autoFocus
-        />
+        <View style={s.nameRow}>
+          <TripPhotoButton photoUri={photo?.uri} onChange={setPhoto} />
+          <Input
+            style={{ flex: 1 }}
+            value={name}
+            onChangeText={(v) => { setName(v); setError(null); }}
+            placeholder="Summer Europe trip"
+            placeholderTextColor={C.textDim}
+            autoFocus
+          />
+        </View>
 
         {/* -- Dates -- */}
         <FieldLabel>DATES</FieldLabel>
@@ -201,6 +211,7 @@ export default function NewTripScreen() {
                 <Text style={s.friendDropSub}>{g.members.length} members</Text>
               </DropdownRow>
             ))}
+            <AccountRows accounts={accounts} onPick={addPerson} />
           </Dropdown>
         </View>
 
@@ -296,7 +307,7 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   content: { padding: 20, paddingTop: 16 },
 
-  input: { marginBottom: 16 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
 
 
   editDateRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, height: InputMetrics.height },

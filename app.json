@@ -47,9 +47,17 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Tab Rat needs photo access to read your receipt.",
-          "cameraPermission": "Tab Rat needs camera access to photograph your receipt.",
+          "photosPermission": "Tab Rat uses your photos to read receipts and to set profile and trip pictures.",
+          "cameraPermission": "Tab Rat uses your camera to photograph receipts, take profile and trip pictures, and scan rat codes.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Tab Rat uses your camera to photograph receipts, take profile and trip pictures, and scan rat codes.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       [

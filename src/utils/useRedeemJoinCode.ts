@@ -14,8 +14,9 @@ export function useRedeemJoinCode() {
     const { kind, itemId } = await joinByCode(code.trim());
     if (syncUserId) await pullRemoteStateAndReplace(syncUserId);
     const go = replace ? router.replace : router.push;
-    if (kind === 'trip') go({ pathname: '/trip/[id]', params: { id: itemId } });
-    else if (kind === 'home') go({ pathname: '/home/[id]', params: { id: itemId } });
+    // claim=1 asks "which rat is you?" on arrival (ClaimRatModal) if you were added as a guest.
+    if (kind === 'trip') go({ pathname: '/trip/[id]', params: { id: itemId, claim: '1' } });
+    else if (kind === 'home') go({ pathname: '/home/[id]', params: { id: itemId, claim: '1' } });
     else {
       const record = useSplitStore.getState().history.find((r) => r.id === itemId);
       if (record) { loadSplit(record, true); go('/summary'); }

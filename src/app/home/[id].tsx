@@ -1,4 +1,5 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { PersonLinksProvider } from '@/components/PersonLinks';
 import { PressBtn } from '@/components/PressBtn';
 import { CalendarIcon, CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, CloseCircleIcon, MoreIcon, PencilIcon, PlusCircleIcon, PlusIcon, ReopenIcon, SendIcon, SortIcon, TrashIcon } from '@/components/FigmaIcons';
 import { ShareCodeModal } from '@/components/ShareCodeModal';
@@ -12,6 +13,8 @@ import { Avatar } from '@/components/Avatar';
 import { GroupHeader, HeaderMonthPicker } from '@/components/GroupHeader';
 import { GroupActionsButton, GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
+import { AccountRows, useAccountSearch } from '@/components/AccountMatches';
+import { ClaimRatModal } from '@/components/ClaimRatModal';
 import { QuickAddBar } from '@/components/QuickAddBar';
 import { Button, Card, EmptyHint, EmptyPie, CenteredModal, CircleIconButton, ClosedSettlementRow, PendingPaymentRows, ConfirmModal, DatePickerModal, Divider, Dropdown, DropdownRow, EditableTitle, FieldLabel, Input, PayModal, RunningTotalsCard, SectionLabel, SettlementRow, ModalBackdrop, KeyboardAwareScrollView, MissingPayerNotice } from '@/components/design';
 import { C } from '@/constants/colors';
@@ -254,11 +257,12 @@ function EditHomeModal({
     setNewCatInput(''); setEditingCat(null);
   }, []);
 
-  const addMember = () => {
-    const t = newMember.trim();
+  const addMember = (n = newMember) => {
+    const t = n.trim();
     if (t && !members.includes(t)) { lightHaptic(); setMembers((p) => [...p, t]); }
     setNewMember('');
   };
+  const accounts = useAccountSearch(newMember, members);
 
   const commitCatEdit = () => {
     const oldCat = editingCat;
@@ -317,15 +321,18 @@ function EditHomeModal({
                   style={[s.friendAddInput, { outlineWidth: 0 } as any]}
                   value={newMember} onChangeText={setNewMember}
                   placeholder="Add a member" placeholderTextColor={C.textDim}
-                  onSubmitEditing={addMember} returnKeyType="done"
+                  onSubmitEditing={() => addMember()} returnKeyType="done"
                 />
                 {newMember.trim() ? (
-                  <PressBtn onPress={addMember} hitSlop={8} activeOpacity={0.7}>
+                  <PressBtn onPress={() => addMember()} hitSlop={8} activeOpacity={0.7}>
                     <PlusCircleIcon color={C.primary} size={15} strokeWidth={1.8} />
                   </PressBtn>
                 ) : null}
               </View>
             </Card>
+            <Dropdown mode="inline" visible={accounts.length > 0} position={{ top: -12 }} onClose={() => setNewMember('')} style={{ marginBottom: 16 }}>
+              <AccountRows accounts={accounts} onPick={addMember} />
+            </Dropdown>
 
             <FieldLabel style={{ marginBottom: 6 }}>CATEGORIES</FieldLabel>
             <Card row={false} padding={0} radius={10} style={{ marginBottom: 16 }}>
@@ -517,6 +524,7 @@ export default function HomeDetailScreen() {
 
   return (
     <SafeAreaView style={s.safe} edges={['bottom']}>
+      <PersonLinksProvider value={home.personLinks ?? {}}>
       <Stack.Screen options={{
         headerTitleAlign: 'center',
         headerTransparent: false,
@@ -815,6 +823,8 @@ export default function HomeDetailScreen() {
         onDelete={() => setDeleteConfirm(true)}
       />
 
+      <ClaimRatModal kind="home" id={home.id} names={home.members} links={home.personLinks} />
+
       <ShareCodeModal
         visible={shareModal}
         onClose={() => setShareModal(false)}
@@ -848,6 +858,7 @@ export default function HomeDetailScreen() {
         confirmLabel="Reopen"
         confirmIcon={<ReopenIcon size={16} color={C.text} />}
       />
+      </PersonLinksProvider>
     </SafeAreaView>
   );
 }

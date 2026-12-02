@@ -1,6 +1,7 @@
 import { PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/app/settings';
+import { refreshAccountPhotos } from '@/lib/accountPhotos';
 import { supabase } from '@/lib/supabase';
-import { setSyncUserId } from '@/lib/sync';
+import { isUploadedUrl, setSyncUserId } from '@/lib/sync';
 import { useSplitStore } from '@/store/useSplitStore';
 import type { ExtraCharge, Group, Home, Payer, PaymentStatus, Person, ReceiptItem, SplitRecord, Trip } from '@/types';
 import { errorMessage } from '@/utils/errors';
@@ -24,22 +25,25 @@ export async function pullRemoteStateAndReplace(userId: string) {
     supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
   ]);
 
+  // A trip photo still waiting to upload (or picked while signed out) survives the pull from this device.
+  const localTripPhotos = new Map(useSplitStore.getState().trips.map((t) => [t.id, t.photoUri]));
   const mappedTrips: Trip[] = (trips.data ?? []).map((t) => ({
     id: t.id, name: t.name, emoji: t.emoji, startDate: t.start_date, endDate: t.end_date ?? undefined,
     createdAt: t.created_at, people: t.people ?? undefined, status: t.status ?? undefined,
     currency: t.currency ?? undefined, currencies: t.currencies ?? undefined,
     budget: t.budget ?? undefined, groupBudget: t.group_budget ?? undefined,
-    joinCode: t.join_code ?? undefined,
+    joinCode: t.join_code ?? undefined, personLinks: t.person_links ?? undefined,
+    photoUri: t.photo_url ?? (isUploadedUrl(localTripPhotos.get(t.id)) ? undefined : localTripPhotos.get(t.id)),
   }));
   const mappedHomes: Home[] = (homes.data ?? []).map((h) => ({
     id: h.id, name: h.name, emoji: h.emoji, members: h.members ?? [], createdAt: h.created_at,
     endDate: h.end_date ?? undefined, currency: h.currency ?? undefined, status: h.status ?? undefined,
-    joinCode: h.join_code ?? undefined,
+    joinCode: h.join_code ?? undefined, personLinks: h.person_links ?? undefined,
   }));
   const mappedGroups: Group[] = (groups.data ?? []).map((g) => ({
     id: g.id, name: g.name, icon: g.icon, members: g.members ?? [],
   }));
-  const mappedFriends: Person[] = (friends.data ?? []).map((f) => ({ id: f.id, name: f.name }));
+  const mappedFriends: Person[] = (friends.data ?? []).map((f) => ({ id: f.id, name: f.name, userId: f.linked_user_id ?? undefined }));
   // Receipt photos that never reach the server (web data: URIs) survive the pull from this device.
   const localImages = new Map(useSplitStore.getState().history.map((r) => [r.id, r.imageUri]));
   const mappedHistory: SplitRecord[] = (history.data ?? []).map((r) => ({
@@ -84,6 +88,14 @@ export async function pullRemoteStateAndReplace(userId: string) {
   if (profileRes.data?.display_name) await setStorageItem(PROFILE_USERNAME_KEY, profileRes.data.display_name);
   if (profileRes.data?.username) await setStorageItem(PROFILE_HANDLE_KEY, profileRes.data.username);
   if (profileRes.data?.photo_url) await setStorageItem(PROFILE_PHOTO_KEY, profileRes.data.photo_url);
+
+  // Everyone linked on a trip/home/bill or in the rat list, so their photos show in place of initials.
+  refreshAccountPhotos([
+    ...mappedTrips.flatMap((t) => Object.values(t.personLinks ?? {})),
+    ...mappedHomes.flatMap((h) => Object.values(h.personLinks ?? {})),
+    ...mappedFriends.flatMap((f) => (f.userId ? [f.userId] : [])),
+    ...mappedHistory.flatMap((r) => (r.fullPeople ?? []).flatMap((p) => (p.userId ? [p.userId] : []))),
+  ]);
 }
 
 // Call once from the root layout. Additive: guest/signed-out mode never touches the network —

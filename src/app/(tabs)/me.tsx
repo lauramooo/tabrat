@@ -1,22 +1,24 @@
-import * as ImagePicker from 'expo-image-picker';
 import { PressBtn } from '@/components/PressBtn';
+import { PhotoSourceModal, type PickedPhoto } from '@/components/PhotoSourceModal';
 import { ProfilePhotoButton } from '@/components/ProfilePhotoButton';
 import {
-  BugIcon, CameraIcon, CheckCircleIcon, LightbulbIcon, LogoutIcon, MessageBubbleIcon, MoneyIcon,
-  PhotoIcon, SettingsIcon, TrashIcon, UserIcon, UserMultipleIcon,
+  BugIcon, CheckCircleIcon, QrCodeIcon, SendIcon, LightbulbIcon, LogoutIcon, MessageBubbleIcon, MoneyIcon,
+  SettingsIcon, UserIcon, UserMultipleIcon,
 } from '@/components/FigmaIcons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, CenteredModal, CircleIconButton, Divider, EditableTitle, IconBadge, SectionLabel } from '@/components/design';
-import { AVATAR_PALETTE, C } from '@/constants/colors';
+import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { supabase } from '@/lib/supabase';
+import { uploadProfilePhoto } from '@/lib/accountPhotos';
 import { syncProfileIdentity } from '@/lib/sync';
 import { useSplitStore } from '@/store/useSplitStore';
 import { CURRENCIES, PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, getStorageItem, setStorageItem } from '@/app/settings';
 import { lightHaptic, selectionHaptic } from '@/utils/haptics';
+import { useInviteRats } from '@/utils/useInviteRats';
 import { Text } from '@/components/design/Text';
 
 const SUPPORT_EMAIL = 'miss.lauramolano@gmail.com';
@@ -63,6 +65,7 @@ function NavCard({ Icon, badgeBg, badgeFg, label, sub, onPress }: {
 export default function MeScreen() {
   const router = useRouter();
   const { friends, groups, defaultCurrency, setDefaultCurrency } = useSplitStore();
+  const { invite, copied } = useInviteRats();
   const scrollRef = useRef<ScrollView>(null);
   useFocusEffect(useCallback(() => { scrollRef.current?.scrollTo({ y: 0, animated: false }); }, []));
 
@@ -89,29 +92,18 @@ export default function MeScreen() {
     syncProfileIdentity({ displayName: v.trim() });
   };
 
-  const pickPhoto = async (source: 'library' | 'camera') => {
-    let result;
-    if (source === 'library') {
-      result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.7 });
-    } else {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) return;
-      result = await ImagePicker.launchCameraAsync({ allowsEditing: true, aspect: [1, 1], quality: 0.7 });
-    }
-    if (!result.canceled && result.assets[0]) {
-      const uri = result.assets[0].uri;
-      setPhotoUri(uri);
-      await setStorageItem(PROFILE_PHOTO_KEY, uri);
-      syncProfileIdentity({ photoUrl: uri });
-    }
+  const handlePhotoPicked = async ({ uri, base64 }: PickedPhoto) => {
+    setPhotoUri(uri);
+    await setStorageItem(PROFILE_PHOTO_KEY, uri);
+    // Uploaded so the rats you split with see it too; without a connection it stays on this device.
+    const url = base64 ? await uploadProfilePhoto(base64) : null;
+    syncProfileIdentity({ photoUrl: url ?? uri });
   };
 
   const handleRemovePhoto = async () => {
-    lightHaptic();
     setPhotoUri(null);
     await setStorageItem(PROFILE_PHOTO_KEY, '');
     syncProfileIdentity({ photoUrl: null });
-    setPhotoSheetVisible(false);
   };
 
   return (
@@ -129,6 +121,9 @@ export default function MeScreen() {
               <Text style={s.currencyPillText}>{defaultCurrency ?? 'USD'}</Text>
             </PressBtn>
           </View>
+          {/* My code — your QR code, scan someone else's, share/copy your username */}
+          <Button variant="secondary" size="small" label="My code" icon={<QrCodeIcon size={14} color={C.text} />}
+            onPress={() => { selectionHaptic(); router.push('/my-code'); }} style={{ alignSelf: 'flex-start' }} />
         </View>
 
         {/* Social */}
@@ -147,6 +142,13 @@ export default function MeScreen() {
             label="Groups"
             sub={groups.length > 0 ? `${groups.length} group${groups.length !== 1 ? 's' : ''}` : 'Create a group'}
             onPress={() => router.push('/groups')}
+          />
+          <NavCard
+            Icon={SendIcon}
+            badgeBg={C.tripBg} badgeFg={C.tripFg}
+            label="Invite rats"
+            sub={copied ? 'Copied — paste it to a friend' : handle ? `Share your username, @${handle}` : 'Share Tab Rat with a friend'}
+            onPress={invite}
           />
         </View>
 
@@ -200,31 +202,8 @@ export default function MeScreen() {
         <View style={{ height: 32 }} />
       </ScrollView>
 
-      {/* Photo action sheet */}
-      <CenteredModal visible={photoSheetVisible} onClose={() => setPhotoSheetVisible(false)} padding={24} title={<Text style={s.sheetTitle}>Profile photo</Text>}>
-        <View style={{ gap: 10 }}>
-          <Card onPress={() => { setPhotoSheetVisible(false); pickPhoto('camera'); }} pressBorderColor={AVATAR_PALETTE[0].bg}>
-            <IconBadge bg={AVATAR_PALETTE[0].bg}>
-              <CameraIcon size={16} color={AVATAR_PALETTE[0].text} />
-            </IconBadge>
-            <Text style={s.cardTitle}>Take photo</Text>
-          </Card>
-          <Card onPress={() => { setPhotoSheetVisible(false); pickPhoto('library'); }} pressBorderColor={AVATAR_PALETTE[1].bg}>
-            <IconBadge bg={AVATAR_PALETTE[1].bg}>
-              <PhotoIcon size={16} color={AVATAR_PALETTE[1].text} />
-            </IconBadge>
-            <Text style={s.cardTitle}>Upload photo</Text>
-          </Card>
-          {photoUri && (
-            <Card onPress={handleRemovePhoto} pressBorderColor={C.error}>
-              <IconBadge bg={C.errorFg + '18'}>
-                <TrashIcon size={16} color={C.error} />
-              </IconBadge>
-              <Text style={[s.cardTitle, { color: C.error }]}>Remove photo</Text>
-            </Card>
-          )}
-        </View>
-      </CenteredModal>
+      <PhotoSourceModal visible={photoSheetVisible} title="Profile photo" onClose={() => setPhotoSheetVisible(false)}
+        onPicked={handlePhotoPicked} onRemove={photoUri ? handleRemovePhoto : undefined} />
 
       {/* Currency picker */}
       <CenteredModal visible={currencyPickerVisible} onClose={() => setCurrencyPickerVisible(false)} padding={0} showClose={false}>
@@ -273,7 +252,6 @@ const s = StyleSheet.create({
   cardTitle: { ...Type.cardTitle, color: C.text },
   cardDesc: { ...Type.cardDesc, color: C.textSub, marginTop: -2 },
 
-  sheetTitle: { ...Type.h2, color: C.text, lineHeight: 26 },
 
   // Currency picker
   currencyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: C.border },

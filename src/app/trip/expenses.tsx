@@ -1,4 +1,5 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { PersonLinksProvider } from '@/components/PersonLinks';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { PressBtn } from '@/components/PressBtn';
 import { BillTypeIcon, CalendarIcon, CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, ExpenseIcon, LinkIcon, PlusIcon, ReopenIcon, SortIcon, TrashIcon } from '@/components/FigmaIcons';
@@ -22,7 +23,7 @@ import { useSplitStore } from '@/store/useSplitStore';
 import { fmt, getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
 import { getCategoryColorMap, getCategoryData } from '@/utils/categoryColors';
 import { fmtDate, fmtMonthYear, parseLocalDate, expenseISODate, displayDateToISO } from '@/utils/date';
-import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
+import { useMyName, personShare, sortWithMeFirst } from '@/utils/sortPeople';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { applyTextShortcuts } from '@/utils/text';
 import type { SplitRecord } from '@/types';
@@ -49,8 +50,10 @@ function fromInputDate(val: string): string {
 
 // ── Swipeable expense row ─────────────────────────────────────────────────────
 
-function ExpenseRow({ tab, catColor, onEdit, onDelete, onUnlink, onLongPress, onOpen }: {
+function ExpenseRow({ tab, catColor, scopePerson, onEdit, onDelete, onUnlink, onLongPress, onOpen }: {
   tab: SplitRecord; catColor?: { bg: string; text: string };
+  /** When set, the row leads with this person's share and shows the full total under it. */
+  scopePerson?: string;
   onEdit: () => void; onDelete: () => void; onUnlink: () => void; onLongPress?: () => void; onOpen: (ref: Swipeable) => void;
 }) {
   const swipeRef = useRef<Swipeable>(null);
@@ -81,7 +84,14 @@ function ExpenseRow({ tab, catColor, onEdit, onDelete, onUnlink, onLongPress, on
             <View style={[s.catBadge, catColor && { backgroundColor: catColor.bg }]}>
               <Text style={[s.catBadgeText, catColor && { color: catColor.text }]}>{tab.expenseCategory || 'Uncategorized'}</Text>
             </View>
-            <Text style={s.feedTotal}>{fmt(tab.total, tab.currency ?? 'USD')}</Text>
+            {scopePerson ? (
+              <View style={s.shareCol}>
+                <Text style={s.feedTotal}>{fmt(personShare(tab, scopePerson), tab.currency ?? 'USD')}</Text>
+                <Text style={s.shareOf}>of {fmt(tab.total, tab.currency ?? 'USD')}</Text>
+              </View>
+            ) : (
+              <Text style={s.feedTotal}>{fmt(tab.total, tab.currency ?? 'USD')}</Text>
+            )}
           </View>
         </View>
       </Card>
@@ -351,7 +361,7 @@ export default function TripExpensesScreen() {
   };
 
   const isInScope = (tab: SplitRecord) =>
-    !scopePerson || (tab.personAmounts?.some((p) => p.name === scopePerson && p.amount > 0) ?? false);
+    !scopePerson || personShare(tab, scopePerson) > 0;
 
   const openScopeDropdown = () => {
     selectionHaptic();
@@ -431,6 +441,7 @@ export default function TripExpensesScreen() {
 
   return (
     <SafeAreaView style={s.safe} edges={['bottom']}>
+      <PersonLinksProvider value={trip.personLinks ?? {}}>
       <Stack.Screen options={{
         headerTitleAlign: 'center',
         headerTransparent: false,
@@ -538,7 +549,7 @@ export default function TripExpensesScreen() {
                   <Text style={s.sectionLabel}>{group.label.toUpperCase()}</Text>
                   <View style={{ gap: 8 }}>
                     {group.items.map((tab) => (
-                      <ExpenseRow key={tab.id} tab={tab} catColor={catColorByLabel.get(tab.expenseCategory ?? 'Other')}
+                      <ExpenseRow key={tab.id} tab={tab} catColor={catColorByLabel.get(tab.expenseCategory ?? 'Other')} scopePerson={scopePerson}
                         onEdit={() => openTripExpense(router, tab, tripId!)}
                         onDelete={() => { lightHaptic(); deleteHistory(tab.id); }}
                         onUnlink={() => { lightHaptic(); setUnlinkTab(tab); }}
@@ -552,7 +563,7 @@ export default function TripExpensesScreen() {
           ) : (
             <View style={{ gap: 8 }}>
               {filteredTabs.map((tab) => (
-                <ExpenseRow key={tab.id} tab={tab} catColor={catColorByLabel.get(tab.expenseCategory ?? 'Other')}
+                <ExpenseRow key={tab.id} tab={tab} catColor={catColorByLabel.get(tab.expenseCategory ?? 'Other')} scopePerson={scopePerson}
                   onEdit={() => openTripExpense(router, tab, tripId!)}
                   onDelete={() => { lightHaptic(); deleteHistory(tab.id); }}
                   onUnlink={() => { lightHaptic(); setUnlinkTab(tab); }}
@@ -640,6 +651,7 @@ export default function TripExpensesScreen() {
       </CenteredModal>
 
       {quickEditTab && <ExpenseQuickModal item={quickEditTab} onClose={() => setQuickEditTab(null)} />}
+      </PersonLinksProvider>
     </SafeAreaView>
   );
 }
@@ -664,6 +676,8 @@ const s = StyleSheet.create({
   catBadgeText: { fontFamily: 'Poppins_500Medium', fontSize: 10, color: C.primary },
   feedTitle: { ...Type.cardTitle, color: C.text },
   feedTotal: { ...Type.cardTitle, color: C.text },
+  shareCol: { alignItems: 'flex-end' },
+  shareOf: { ...Type.caption, color: C.textDim },
 
   emptySection: { paddingVertical: 20, alignItems: 'center' },
   emptySectionText: { ...Type.note, color: C.textDim },

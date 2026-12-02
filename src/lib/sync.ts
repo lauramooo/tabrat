@@ -20,6 +20,8 @@ function guarded(fn: (uid: string) => PromiseLike<{ error: unknown }>) {
   }).catch((e) => console.warn('[sync]', errorMessage(e, String(e))));
 }
 
+export const isUploadedUrl = (uri?: string | null): uri is string => !!uri && /^https?:\/\//.test(uri);
+
 // -- Trips ------------------------------------------------------------------
 
 export function syncUpsertTrip(trip: Trip) {
@@ -28,6 +30,11 @@ export function syncUpsertTrip(trip: Trip) {
     start_date: trip.startDate, end_date: trip.endDate, created_at: trip.createdAt,
     people: trip.people, status: trip.status, currency: trip.currency, currencies: trip.currencies,
     budget: trip.budget, group_budget: trip.groupBudget, join_code: trip.joinCode,
+    // Only once someone's linked, so trips without links don't depend on migration 0012's column.
+    ...(trip.personLinks && Object.keys(trip.personLinks).length > 0 && { person_links: trip.personLinks }),
+    // Only once a photo's uploaded or removed, so trips without one don't depend on migration 0013's
+    // column — and never a device-local file: URI, which nobody else could load.
+    ...((trip.photoUri === null || isUploadedUrl(trip.photoUri)) && { photo_url: trip.photoUri }),
   }));
 }
 export function syncDeleteTrip(id: string) {
@@ -41,6 +48,7 @@ export function syncUpsertHome(home: Home) {
     id: home.id, user_id, name: home.name, emoji: home.emoji, members: home.members,
     created_at: home.createdAt, end_date: home.endDate, currency: home.currency, status: home.status,
     join_code: home.joinCode,
+    ...(home.personLinks && Object.keys(home.personLinks).length > 0 && { person_links: home.personLinks }),
   }));
 }
 export function syncDeleteHome(id: string) {
@@ -60,9 +68,10 @@ export function syncDeleteGroup(id: string) {
 
 // -- Friends ----------------------------------------------------------------------
 
-export function syncUpsertFriend(friend: { id: string; name: string }) {
+export function syncUpsertFriend(friend: { id: string; name: string; userId?: string }) {
   guarded((user_id) => supabase.from('friends').upsert({
     id: friend.id, user_id, name: friend.name,
+    ...(friend.userId && { linked_user_id: friend.userId }),
   }));
 }
 export function syncDeleteFriend(id: string) {
