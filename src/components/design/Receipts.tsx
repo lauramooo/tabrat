@@ -11,25 +11,98 @@ import { BalanceChip, balanceChipLabel } from './BalanceChip';
 import { Divider } from './Divider';
 import { IconBadge } from './IconBadge';
 import { ShareCardHeader } from './ShareImageModal';
-import { Statement, statementText } from './Statement';
+import { receiptLineStyles, Statement, statementText } from './Statement';
 import { Text } from './Text';
 
 // The white receipts on a trip or home's Rats tab: everyone together, or one person's own.
 
 // -- Per-person receipt ----------------------------------------------------------
 
-function ReceiptSection({ label }: { label: string }) {
+export function ReceiptSection({ label }: { label: string }) {
   return <Text style={s.rSection}>{label}</Text>;
 }
 
-function ReceiptLine({ name, sub, amount, currency, muted }: { name: string; sub?: string; amount: number; currency?: string; muted?: boolean }) {
+export type ReceiptLineData = { key?: string; name: string; sub?: string; amount: number; muted?: boolean; divide?: number };
+
+/** The ÷n pill on an item shared between people, sitting just left of the amount. */
+export function DivideBadge({ n }: { n: number }) {
+  if (n < 2) return null;
   return (
-    <View style={s.rLine}>
-      <View style={{ flex: 1 }}>
-        <Text style={[s.rName, muted && { color: C.textSub }]} numberOfLines={1}>{name}</Text>
-        {!!sub && <Text style={s.rSub} numberOfLines={1}>{sub}</Text>}
+    <View style={s.rDivideBadge}>
+      <Text style={s.rDivideText}>÷{n}</Text>
+    </View>
+  );
+}
+
+/** A receipt's closing total, ruled off from the lines above it. */
+export function ReceiptTotal({ label = 'Total', amount, currency }: { label?: string; amount: number; currency?: string }) {
+  return (
+    <>
+      <Divider style={receiptLineStyles.divider} />
+      <View style={[receiptLineStyles.row, s.rGroupTotal]}>
+        <Text style={[receiptLineStyles.name, { flex: 1 }]}>{label}</Text>
+        <Text style={s.rTotalAmt}>{fmt(amount, currency)}</Text>
       </View>
-      <Text style={[s.rAmt, muted && { color: C.textSub }]}>{fmt(amount, currency)}</Text>
+    </>
+  );
+}
+
+/**
+ * One printed line of a receipt — set exactly like a line of a trip or home statement
+ * (`receiptLineStyles`): the name and its amount on one row, any detail in small grey type under.
+ */
+export function ReceiptLine({ name, sub, amount, currency, muted, divide }: ReceiptLineData & { currency?: string }) {
+  const dim = muted && { color: C.textSub };
+  return (
+    <View style={receiptLineStyles.line}>
+      <View style={receiptLineStyles.row}>
+        <Text style={[receiptLineStyles.name, { flex: 1 }, dim]} numberOfLines={1}>{name}</Text>
+        {!!divide && <DivideBadge n={divide} />}
+        {/* A line that takes money off (a discount, or being treated) reads as a minus, not as a
+            currency symbol in front of a negative number. */}
+        <Text style={[receiptLineStyles.name, dim]}>
+          {amount < -0.005 ? `−${fmt(-amount, currency)}` : fmt(amount, currency)}
+        </Text>
+      </View>
+      {!!sub && <Text style={receiptLineStyles.sub} numberOfLines={1}>{sub}</Text>}
+    </View>
+  );
+}
+
+/** A run of receipt lines, ruled off from one another the way a statement's lines are. */
+export function ReceiptLines({ lines, currency }: { lines: ReceiptLineData[]; currency?: string }) {
+  return (
+    <View>
+      {lines.map((l, i) => (
+        <View key={l.key ?? `${l.name}-${i}`}>
+          {i > 0 && <Divider style={receiptLineStyles.divider} />}
+          <ReceiptLine {...l} currency={currency} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * The grey box that closes every receipt — what's left to settle, in bold. One component so a
+ * bill's receipt and a trip or home's end the same way.
+ */
+export function ReceiptSettleBox({ lines, empty, currency }: {
+  lines: { label: string; amount: number }[];
+  /** Shown instead when there's nothing outstanding. */
+  empty?: string;
+  currency?: string;
+}) {
+  if (lines.length === 0 && !empty) return null;
+  return (
+    <View style={s.rSettleBox}>
+      {lines.length === 0 && <Text style={s.rName}>{empty}</Text>}
+      {lines.map((l) => (
+        <View key={l.label} style={s.rLine}>
+          <Text style={[s.rName, { flex: 1 }]} numberOfLines={1}>{l.label}</Text>
+          <Text style={s.rTotalAmt}>{fmt(l.amount, currency)}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -57,22 +130,13 @@ export function PersonReceiptContent({ person, index, receipt: r, ledger, curren
 
       <Statement ledger={ledger} balance={owedBalance(r)} currency={currency} {...lineProps} />
 
-      {(r.toSend.length > 0 || r.toReceive.length > 0) && (
-        <View style={s.rSettleBox}>
-          {r.toSend.map((t) => (
-            <View key={`to${t.to}`} style={s.rLine}>
-              <Text style={[s.rName, { flex: 1 }]}>{person} owes {t.to}</Text>
-              <Text style={s.rTotalAmt}>{fmt(t.amount, currency)}</Text>
-            </View>
-          ))}
-          {r.toReceive.map((t) => (
-            <View key={`from${t.from}`} style={s.rLine}>
-              <Text style={[s.rName, { flex: 1 }]}>{t.from} owes {person}</Text>
-              <Text style={s.rTotalAmt}>{fmt(t.amount, currency)}</Text>
-            </View>
-          ))}
-        </View>
-      )}
+      <ReceiptSettleBox
+        currency={currency}
+        lines={[
+          ...r.toSend.map((t) => ({ label: `${person} owes ${t.to}`, amount: t.amount })),
+          ...r.toReceive.map((t) => ({ label: `${t.from} owes ${person}`, amount: t.amount })),
+        ]}
+      />
     </>
   );
 }
@@ -131,15 +195,11 @@ export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settl
         </View>
       </View>
 
-      <View style={s.rSettleBox}>
-        {settlements.length === 0 && <Text style={s.rName}>Settled</Text>}
-        {settlements.map((t) => (
-          <View key={`${t.from}→${t.to}`} style={s.rLine}>
-            <Text style={[s.rName, { flex: 1 }]} numberOfLines={1}>{t.from} owes {t.to}</Text>
-            <Text style={s.rTotalAmt}>{fmt(t.amount, currency)}</Text>
-          </View>
-        ))}
-      </View>
+      <ReceiptSettleBox
+        currency={currency}
+        empty="Settled"
+        lines={settlements.map((t) => ({ label: `${t.from} owes ${t.to}`, amount: t.amount }))}
+      />
     </>
   );
 }
@@ -216,4 +276,6 @@ const s = StyleSheet.create({
   rGroupTotal: { paddingTop: 8 },
   rTotalAmt: { fontFamily: 'Poppins_900Black', fontSize: 16, color: '#1a1a1a' },
   rSettleBox: { backgroundColor: '#f4f4f4', borderRadius: 12, padding: 12, gap: 6, marginTop: 8 },
+  rDivideBadge: { backgroundColor: C.border, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1, flexShrink: 0 },
+  rDivideText: { color: C.textSub, fontFamily: 'Poppins_500Medium', fontSize: 11 },
 });

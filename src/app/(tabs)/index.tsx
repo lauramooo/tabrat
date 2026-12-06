@@ -32,7 +32,7 @@ import { balanceText, useMyBalances, type Balance, type ItemBalance } from '@/ut
 const COVER_CARD_WIDTH = 220;
 // The cover on top, and under it just enough for the amount over the bubbles.
 const COVER_HEIGHT = 92;
-const COVER_BODY_HEIGHT = 62;
+const COVER_BODY_HEIGHT = 74;
 // Bills are list rows rather than a carousel; this many show before "see all".
 const BILLS_SHOWN = 3;
 const CAROUSEL_GAP = 12;
@@ -293,7 +293,9 @@ const s = StyleSheet.create({
   chip: { backgroundColor: C.bg, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 2 },
   cover: { height: COVER_HEIGHT, justifyContent: 'flex-end', paddingHorizontal: Spacing.md, paddingBottom: Spacing.sm },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  coverBody: { flex: 1, paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, justifyContent: 'flex-end' },
+  // The amount and the balance line sit as one block in the middle of the card's lower half,
+  // rather than pushed down against its bottom edge.
+  coverBody: { flex: 1, paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, justifyContent: 'center', gap: 2 },
   coverBalanceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },
   // Tight lineHeight: Poppins' default line box leaves a big gap above the label under it.
   coverAmount: { ...Type.h3, color: C.text, lineHeight: 24 },

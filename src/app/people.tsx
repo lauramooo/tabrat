@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useSubmitRat } from '@/components/AccountMatches';
-import { BillHeader, FlowSteps } from '@/components/FlowSteps';
+import { BillHeader, BillSwipe, FlowSteps } from '@/components/FlowSteps';
 import { ChevronDownCircleIcon, ChevronUpCircleIcon, PlusCircleIcon, TagIcon, UserMultipleIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { Button, Dropdown, DropdownRow, FieldLabel, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
@@ -92,6 +92,7 @@ export default function PeopleScreen() {
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <BillHeader />
       <FlowSteps active={1} />
+      <BillSwipe active={1}>
       <View style={{ flex: 1 }}>
         <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
 
@@ -184,6 +185,7 @@ export default function PeopleScreen() {
           />
         </View>
       </View>
+      </BillSwipe>
     </SafeAreaView>
   );
 }

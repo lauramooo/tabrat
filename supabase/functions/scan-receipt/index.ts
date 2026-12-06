@@ -21,7 +21,10 @@ Return ONLY valid JSON in this exact shape — no markdown, no explanation:
   "tax": number,
   "tip": number,
   "extraCharges": [{"name": "string", "amount": number, "isDiscount": boolean}],
-  "total": number
+  "total": number,
+  "cashTotal": number or null,
+  "cardTotal": number or null,
+  "cardTotalLabel": "string or null"
 }
 
 Rules:
@@ -44,7 +47,8 @@ Rules:
 - tip: read carefully even if handwritten or blank — 0 if truly absent, never guessed.
 - subtotal: sum of all item prices after modifiers (before tax, tip, and extraCharges).
 - tax: total tax amount, 0 if absent.
-- total: final amount charged.
+- total: final amount charged. When the receipt prints two final totals (see below), this is the CASH one.
+- cashTotal / cardTotal / cardTotalLabel: some receipts print TWO final totals — a lower one for paying with cash and a higher one for paying by card, labelled things like "Total (Cash)" and "Total (Non-Cash)", "Credit", or "Card Price". When you see two such totals, put the lower cash figure in "cashTotal", the higher card figure in "cardTotal", and the exact wording the receipt uses for the higher one in "cardTotalLabel" (e.g. "Non-Cash", "Credit") — then set "total" to the cash figure. When only ONE final total is printed, set all three of these to null. Never invent a second total, and never put the difference between the two totals in "items" or "extraCharges" — it isn't printed as its own line.
 - All monetary values must be numbers not strings. Do not include $ symbols.
 - The receipt may be faded, angled, or low-contrast (thermal paper) — take extra care reading digits in that case.
 - Be precise — misread prices cause incorrect splits. Double-check every number, and confirm subtotal + tax + tip + extraCharges (adding charges, subtracting discounts) equals total before responding.`;
@@ -60,6 +64,7 @@ type ParsedReceiptLike = {
   tip?: number;
   extraCharges?: { amount: number; isDiscount?: boolean }[];
   total?: number;
+  cashTotal?: number | null;
 };
 
 function withinTolerance(a: number, b: number): boolean {
@@ -74,7 +79,10 @@ function isReceiptSane(parsed: ParsedReceiptLike): boolean {
   const itemsSum = parsed.items.reduce((s, i) => s + i.price, 0);
   if (!withinTolerance(itemsSum, parsed.subtotal ?? 0)) return false;
   const extraNet = (parsed.extraCharges ?? []).reduce((s, c) => s + (c.isDiscount ? -c.amount : c.amount), 0);
-  if (!withinTolerance((parsed.subtotal ?? 0) + (parsed.tax ?? 0) + (parsed.tip ?? 0) + extraNet, parsed.total ?? 0)) return false;
+  // The lines add up to the CASH total on a receipt that prints both — the card total is that
+  // plus a surcharge that isn't printed as a line of its own, so it would never reconcile.
+  const against = typeof parsed.cashTotal === 'number' ? parsed.cashTotal : parsed.total ?? 0;
+  if (!withinTolerance((parsed.subtotal ?? 0) + (parsed.tax ?? 0) + (parsed.tip ?? 0) + extraNet, against)) return false;
   return true;
 }
 

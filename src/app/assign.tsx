@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ProgressBar } from 'react-native-paper';
 import { Button, Card } from '@/components/design';
-import { BillHeader, FlowSteps } from '@/components/FlowSteps';
+import { BillHeader, BillSwipe, FlowSteps } from '@/components/FlowSteps';
 import { ChevronDownCircleIcon, ChevronUpCircleIcon, ScissorIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { C } from '@/constants/colors';
@@ -144,6 +144,7 @@ export default function AssignScreen() {
       <BillHeader />
       <FlowSteps active={2} />
 
+      <BillSwipe active={2}>
       <View style={styles.progressSection}>
         <View style={styles.progressHeader}>
           <Text variant="labelMedium" style={styles.progressLabel}>{assignedCount} of {items.length} assigned</Text>
@@ -294,6 +295,7 @@ export default function AssignScreen() {
           <Button variant="primary" size="big" label="Split" icon={<ScissorIcon color={C.text} size={18} />} onPress={handleSplit} />
         )}
       </View>
+      </BillSwipe>
     </SafeAreaView>
   );
 }

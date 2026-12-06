@@ -4,6 +4,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getStorageItem, PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/app/settings';
 import { refreshAccountPhotos } from '@/lib/accountPhotos';
 import { flushOutbox, keepPending, markPulled, pendingRows, useSyncStore } from '@/lib/outbox';
+import { uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
 import { pullReminders } from '@/lib/reminders';
 import { supabase } from '@/lib/supabase';
 import { isUploadedUrl, setSyncUserId, setSyncUserName, syncUserId } from '@/lib/sync';
@@ -99,7 +100,7 @@ export async function pullRemoteStateAndReplace(userId: string) {
     photoUri: h.photo_url ?? (isUploadedUrl(localHomePhotos.get(h.id)) ? undefined : localHomePhotos.get(h.id)),
   }));
   const mappedFriends: Person[] = (friends.data ?? []).map((f) => ({ id: f.id, name: f.name, userId: f.linked_user_id ?? undefined }));
-  // Receipt photos that never reach the server (web data: URIs) survive the pull from this device.
+  // This device's own copies of receipt photos are local-only and survive the pull from here.
   const localImages = new Map(useSplitStore.getState().history.map((r) => [r.id, r.imageUri]));
   const mappedHistory: SplitRecord[] = (history.data ?? []).map((r) => ({
     id: r.id, date: r.date, restaurantName: r.restaurant_name ?? undefined, receiptDate: r.receipt_date ?? undefined,
@@ -108,7 +109,10 @@ export async function pullRemoteStateAndReplace(userId: string) {
     items: (r.items ?? undefined) as ReceiptItem[] | undefined,
     fullPeople: (r.full_people ?? undefined) as Person[] | undefined,
     extraCharges: (r.extra_charges ?? undefined) as ExtraCharge[] | undefined,
-    tax: r.tax ?? undefined, tip: r.tip ?? undefined, imageUri: r.image_uri ?? localImages.get(r.id),
+    tax: r.tax ?? undefined, tip: r.tip ?? undefined,
+    // This device's own copy of the photo is local state the server knows nothing about, so it
+    // has to survive a pull; the uploaded copy is what the server has to say about it.
+    imageUri: localImages.get(r.id), imageUrl: r.image_url ?? undefined,
     paidById: r.paid_by_id ?? undefined, paidByName: r.paid_by_name ?? undefined,
     tripId: r.trip_id ?? undefined, homeId: r.home_id ?? undefined,
     personAmounts: (r.person_amounts ?? undefined) as { name: string; amount: number }[] | undefined,
@@ -190,7 +194,13 @@ export function refreshFromServer({ force = false } = {}): Promise<void> {
   lastPullStartedAt = Date.now();
   pullInFlight = pullRemoteStateAndReplace(uid)
     .catch((e) => console.warn('[authSync]', errorMessage(e, String(e))))
-    .finally(() => { pullInFlight = null; });
+    .finally(() => {
+      pullInFlight = null;
+      // Any receipt photo still sitting on this device only goes up now. This is the retry for a
+      // scan that couldn't upload at the time, and the one-off backfill for bills scanned before
+      // photos were uploaded at all. It does nothing when there's nothing pending.
+      void uploadPendingReceiptPhotos();
+    });
   return pullInFlight;
 }
 

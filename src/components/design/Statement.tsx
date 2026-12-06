@@ -83,12 +83,25 @@ export function statementText(ledger: LedgerLine[], balance: number, currency?: 
   ].join('\n');
 }
 
-const s = StyleSheet.create({
+/**
+ * How one line of a receipt is set: the name and its amount on a row, anything else in smaller
+ * grey type under them, and a rule between lines. Exported because a bill's receipt lines have to
+ * be set the same way as a trip or home statement's — same file, so they can't drift apart.
+ */
+export const receiptLineStyles = StyleSheet.create({
   line: { paddingVertical: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   name: { ...Type.pillLabel, color: C.text },
   sub: { ...Type.caption, fontFamily: 'Poppins_400Regular', color: C.textDim },
   divider: { backgroundColor: C.border },
+});
+
+const s = StyleSheet.create({
+  line: receiptLineStyles.line,
+  row: receiptLineStyles.row,
+  name: receiptLineStyles.name,
+  sub: receiptLineStyles.sub,
+  divider: receiptLineStyles.divider,
   chip: { alignSelf: 'center', marginBottom: 8 },
   received: { color: C.successBg },
   made: { color: C.error },

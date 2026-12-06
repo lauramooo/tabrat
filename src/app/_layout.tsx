@@ -211,11 +211,14 @@ export default function RootLayout() {
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="settings" options={{ title: 'Settings', presentation: 'modal' }} />
-          <Stack.Screen name="upload" options={{ title: 'Upload' }} />
-          <Stack.Screen name="review" options={{ title: 'Review items' }} />
-          <Stack.Screen name="people" options={{ title: 'Add rats' }} />
-          <Stack.Screen name="assign" options={{ title: 'Assign items' }} />
-          <Stack.Screen name="summary" options={{ title: 'Summary' }} />
+          {/* A bill's five steps are tabs of one page, not five pages: moving between them
+              replaces the screen, so without this each tap slid in like a whole new screen.
+              Same reasoning as trip/home Balance below. */}
+          <Stack.Screen name="upload" options={{ title: 'Upload', animation: 'none' }} />
+          <Stack.Screen name="review" options={{ title: 'Review items', animation: 'none' }} />
+          <Stack.Screen name="people" options={{ title: 'Add rats', animation: 'none' }} />
+          <Stack.Screen name="assign" options={{ title: 'Assign items', animation: 'none' }} />
+          <Stack.Screen name="summary" options={{ title: 'Summary', animation: 'none' }} />
           <Stack.Screen name="activity" options={{ title: 'Activity' }} />
           <Stack.Screen name="trip/new" options={{ title: 'New trip' }} />
           <Stack.Screen name="trip/[id]" options={{ title: 'Trips', headerBackTitle: 'Trips' }} />

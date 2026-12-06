@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ActivityItem, ExtraCharge, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentStatus, Person, ReceiptItem, SettlePayment, SplitRecord, Trip } from '@/types';
-import { applyGifts, fmt, splitWithGifts } from '@/utils/calculator';
+import { applyGifts, cardChargeName, chargesTotal, fmt, splitWithGifts } from '@/utils/calculator';
 import { fmtDate } from '@/utils/date';
 import { extrasTotal } from '@/utils/items';
 import { generateJoinCode } from '@/utils/joinCode';
@@ -25,6 +25,9 @@ const DEFAULT_CURRENCY = 'USD';
 
 interface SplitState {
   imageUri: string | null;
+  // The uploaded copy of the open bill's receipt photo (see src/lib/receiptPhotos.ts) — what's
+  // shown when this device has no copy of its own, e.g. on a bill somebody else scanned.
+  imageUrl: string | null;
   imageBase64: string | null;
   restaurantName: string;
   receiptDate: string;
@@ -88,6 +91,9 @@ interface SplitState {
   addExtraChargeWithDetails: (name: string, amount: number, isDiscount?: boolean) => void;
   updateExtraCharge: (id: string, name: string, amount: number) => void;
   removeExtraCharge: (id: string) => void;
+  // How this bill is being paid, on a receipt that printed a separate cash and card total:
+  // 'card' counts the card surcharge, 'cash' leaves it out. No-op on a bill without one.
+  setPaymentMethod: (method: 'cash' | 'card') => void;
   addPerson: (name: string) => void;
   removePerson: (id: string) => void;
   toggleAssignment: (itemId: string, personId: string) => void;
@@ -107,7 +113,7 @@ interface SplitState {
   deleteHistory: (id: string) => void;
   loadSplit: (record: SplitRecord, viewMode?: boolean) => void;
   // Open/closed status for saved tabs (settle-up state, not just "exists in history").
-  updateRecord: (id: string, patch: { restaurantName?: string; receiptDate?: string; receiptEndDate?: string; expenseCategory?: string; imageUri?: string; joinCode?: string }) => void;
+  updateRecord: (id: string, patch: { restaurantName?: string; receiptDate?: string; receiptEndDate?: string; expenseCategory?: string; imageUri?: string; imageUrl?: string; joinCode?: string }) => void;
   closeTab: (id: string) => void;
   reopenTab: (id: string) => void;
   // Per-person settle-up tracking on a saved tab ("mark as paid").
@@ -198,11 +204,11 @@ interface SplitState {
 
 // The parts of a saved bill derived from what's being edited — shared by saveSplit (a new
 // record) and the subscription at the bottom of this file (keeping an already-saved bill in step).
-type BillSource = Pick<SplitState, 'items' | 'people' | 'tax' | 'tip' | 'extraCharges' | 'restaurantName' | 'receiptDate' | 'imageUri' | 'paidBy' | 'payers' | 'currency' | 'coveredPeople' | 'coveredBy'>;
+type BillSource = Pick<SplitState, 'items' | 'people' | 'tax' | 'tip' | 'extraCharges' | 'restaurantName' | 'receiptDate' | 'imageUri' | 'imageUrl' | 'paidBy' | 'payers' | 'currency' | 'coveredPeople' | 'coveredBy'>;
 function billContent(s: BillSource) {
   const { items, people, tax, tip, extraCharges, paidBy, payers } = s;
   const subtotal = items.reduce((sum, i) => sum + i.price, 0);
-  const extraTotal = extraCharges.reduce((sum, c) => sum + (c.isDiscount ? -c.amount : c.amount), 0);
+  const extraTotal = chargesTotal(extraCharges);
   const total = subtotal + tax + tip + extraTotal;
 
   // Compute per-person totals for trip settlement
@@ -238,6 +244,7 @@ function billContent(s: BillSource) {
     tax,
     tip,
     imageUri: s.imageUri ?? undefined,
+    imageUrl: s.imageUrl ?? undefined,
     paidById: paidBy ?? undefined,
     paidByName: paidBy ? (people.find((p) => p.id === paidBy)?.name) : undefined,
     personAmounts,
@@ -408,6 +415,7 @@ const uid = () => `${Date.now().toString(36)}-${(++idSeq).toString(36)}`;
 
 const initial = {
   imageUri: null as string | null,
+  imageUrl: null as string | null,
   imageBase64: null as string | null,
   restaurantName: '',
   receiptDate: fmtDate(new Date()),
@@ -459,11 +467,13 @@ export const useSplitStore = create<SplitState>()(
       markActivitySeen: () => set({ activitySeenAt: Date.now() }),
 
       setImage: (uri, base64) => {
-        set({ imageUri: uri, imageBase64: base64 });
+        // A new photo makes any previously uploaded one stale, so the URL is cleared here and the
+        // next upload pass puts the new photo up in its place.
+        set({ imageUri: uri, imageUrl: null, imageBase64: base64 });
         // An already-saved bill keeps its receipt photo on the record, so rescanning or removing it
         // from an existing bill sticks.
         const { savedSplitId, updateRecord } = get();
-        if (savedSplitId) updateRecord(savedSplitId, { imageUri: uri ?? undefined });
+        if (savedSplitId) updateRecord(savedSplitId, { imageUri: uri ?? undefined, imageUrl: undefined });
       },
 
       setReceiptData: (data) => {
@@ -481,6 +491,18 @@ export const useSplitStore = create<SplitState>()(
           amount: c.amount,
           ...(c.isDiscount ? { isDiscount: true } : {}),
         }));
+        // A receipt printing both a cash and a card total: the gap between them becomes a charge
+        // that's on the bill but not counted, until the user says they're paying by card. It's
+        // kept (rather than added on demand) so the choice can be changed at any point.
+        if (data.cashTotal != null && data.cardTotal != null && data.cardTotal > data.cashTotal) {
+          extraCharges.push({
+            id: uid(),
+            name: cardChargeName(data.cardTotalLabel),
+            amount: Math.round((data.cardTotal - data.cashTotal) * 100) / 100,
+            cardOnly: true,
+            skipped: true,
+          });
+        }
         set({
           items,
           extraCharges,
@@ -635,6 +657,11 @@ export const useSplitStore = create<SplitState>()(
 
       removeExtraCharge: (id) =>
         set((s) => ({ extraCharges: s.extraCharges.filter((c) => c.id !== id) })),
+
+      setPaymentMethod: (method) =>
+        set((s) => ({
+          extraCharges: s.extraCharges.map((c) => (c.cardOnly ? { ...c, skipped: method === 'cash' } : c)),
+        })),
 
       addPerson: (name) =>
         set((s) => ({ people: [...s.people, { id: uid(), name: name.trim(), userId: selfUserId(name) ?? friendUserId(s.friends, name) }] })),
@@ -1233,6 +1260,7 @@ export const useSplitStore = create<SplitState>()(
         set({
           ...initial,
           imageUri: record.imageUri ?? null,
+          imageUrl: record.imageUrl ?? null,
           restaurantName: record.restaurantName ?? '',
           receiptDate: record.receiptDate ? (fmtDate(record.receiptDate) || record.receiptDate) : '',
           items: record.items.map((i) => ({ ...i })),
@@ -1256,7 +1284,7 @@ export const useSplitStore = create<SplitState>()(
     {
       name: 'split-history',
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: (state) => ({ history: state.history, trips: state.trips, tripPayments: state.tripPayments, homePayments: state.homePayments, homes: state.homes, friends: state.friends, accountPhotos: state.accountPhotos, expenseCategories: state.expenseCategories, homeExpenseCategories: state.homeExpenseCategories, itemCategories: state.itemCategories, defaultCurrency: state.defaultCurrency, pinned: state.pinned, activity: state.activity, activitySeenAt: state.activitySeenAt, imageUri: state.imageUri, imageBase64: state.imageBase64 }),
+      partialize: (state) => ({ history: state.history, trips: state.trips, tripPayments: state.tripPayments, homePayments: state.homePayments, homes: state.homes, friends: state.friends, accountPhotos: state.accountPhotos, expenseCategories: state.expenseCategories, homeExpenseCategories: state.homeExpenseCategories, itemCategories: state.itemCategories, defaultCurrency: state.defaultCurrency, pinned: state.pinned, activity: state.activity, activitySeenAt: state.activitySeenAt, imageUri: state.imageUri, imageUrl: state.imageUrl, imageBase64: state.imageBase64 }),
     },
   ),
 );

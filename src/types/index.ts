@@ -50,6 +50,13 @@ export interface ExtraCharge {
   name: string;
   amount: number;
   isDiscount?: boolean;
+  // Some receipts print two totals — a lower one for cash and a higher one for card ("non-cash").
+  // The difference between them becomes a charge marked `cardOnly`, which stays on the bill
+  // whichever way they pay so the choice can be changed later. `skipped` means they're paying
+  // cash, so it's left out of every total — always add charges up with `chargesTotal`, never by
+  // reducing over `amount`, or a skipped charge gets billed anyway.
+  cardOnly?: boolean;
+  skipped?: boolean;
 }
 
 export interface ParsedReceipt {
@@ -61,6 +68,11 @@ export interface ParsedReceipt {
   tip: number;
   extraCharges?: { name: string; amount: number; isDiscount?: boolean }[];
   total: number;
+  // Only set when the receipt prints a separate cash and card total. `total` is then the cash one
+  // and the difference becomes a `cardOnly` extra charge named after `cardTotalLabel`.
+  cashTotal?: number;
+  cardTotal?: number;
+  cardTotalLabel?: string;
 }
 
 export interface PersonSplit {
@@ -122,7 +134,12 @@ export interface SplitRecord {
   extraCharges?: ExtraCharge[];
   tax?: number;
   tip?: number;
+  // Where the receipt photo is. `imageUri` is this device's own copy (a file:// path, or a data:
+  // URI on web) and is never synced — it means nothing anywhere else. `imageUrl` is the uploaded
+  // copy in Storage, which is what everyone else on the bill sees, and what's left once this
+  // device's copy is gone. Read them through `receiptPhotoUri`, never directly.
   imageUri?: string;
+  imageUrl?: string;
   // Legacy single-payer fields — kept so existing UI (assign.tsx, summary.tsx) still compiles.
   // New code should prefer `payers` below, which supports more than one person paying.
   paidById?: string;

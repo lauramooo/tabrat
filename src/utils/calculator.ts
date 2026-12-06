@@ -1,6 +1,38 @@
-import type { Person, PersonSplit, ReceiptItem } from '@/types';
+import type { ExtraCharge, Person, PersonSplit, ReceiptItem } from '@/types';
 import { CURRENCIES } from '@/constants/currencies';
 import { expenseISODate } from '@/utils/date';
+
+/**
+ * What a bill's extra charges add up to: discounts subtract, and a charge the user has opted out
+ * of (`skipped` — a card surcharge on a bill being paid in cash) doesn't count at all.
+ *
+ * The one place this sum is worked out. Every screen that shows a bill total has to agree on it,
+ * so none of them may reduce over `extraCharges` themselves.
+ */
+export function chargesTotal(charges: ExtraCharge[] = []): number {
+  return charges.reduce((sum, c) => (c.skipped ? sum : sum + (c.isDiscount ? -c.amount : c.amount)), 0);
+}
+
+/** The card-surcharge charge on a bill, if the receipt printed a separate card total. */
+export const cardCharge = (charges: ExtraCharge[] = []) => charges.find((c) => c.cardOnly);
+
+/**
+ * What to call the card surcharge, in the receipt's own words — "Non-Cash" becomes "Non-cash
+ * charge" — so the line the user sees matches the line they're reading off the paper.
+ */
+export function cardChargeName(label?: string): string {
+  const cleaned = (label ?? '').replace(/total/gi, '').replace(/[()]/g, '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return 'Card charge';
+  const lower = cleaned.toLowerCase();
+  const named = /(charge|fee|surcharge|price)$/.test(lower) ? lower : `${lower} charge`;
+  return named.charAt(0).toUpperCase() + named.slice(1);
+}
+
+/** How the bill is being paid — a bill with no card surcharge on it is always 'cash'. */
+export const paymentMethodOf = (charges: ExtraCharge[] = []): 'cash' | 'card' => {
+  const c = cardCharge(charges);
+  return c && !c.skipped ? 'card' : 'cash';
+};
 
 export function calculateSplits(
   items: ReceiptItem[],

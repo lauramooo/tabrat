@@ -6,13 +6,13 @@ import { useRef, useState } from 'react';
 import { Animated, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, CenteredModal, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
+import { Button, CenteredModal, FieldLabel, Input, KeyboardAwareScrollView, PaymentMethodChooser } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { InputMetrics } from '@/constants/spacing';
-import { BillHeader, FlowSteps } from '@/components/FlowSteps';
+import { BillHeader, BillSwipe, FlowSteps } from '@/components/FlowSteps';
 import { useSplitStore } from '@/store/useSplitStore';
-import { fmt, sanitizeNumberInput } from '@/utils/calculator';
+import { chargesTotal, fmt, sanitizeNumberInput } from '@/utils/calculator';
 import { extrasTotal, itemDetailLabels } from '@/utils/items';
 import { lightHaptic, mediumHaptic } from '@/utils/haptics';
 import type { ExtraCharge, ReceiptItem } from '@/types';
@@ -448,8 +448,8 @@ function ChargeModal({ visible, initialIsDiscount = false, subtotal, onClose }: 
 export default function ReviewScreen() {
   const router = useRouter();
   const {
-    items, tax, tip, extraCharges, subtotal: printedSubtotal,
-    setTax, setTip, addItemWithDetails, setItemOrder,
+    items, tax, tip, extraCharges, subtotal: printedSubtotal, currency,
+    setTax, setTip, addItemWithDetails, setItemOrder, setPaymentMethod,
   } = useSplitStore();
 
   // Tax / Tip
@@ -469,8 +469,11 @@ export default function ReviewScreen() {
   const onTipDollarChange = (raw: string) => { const v = sanitizeNumberInput(raw); setTipDollar(v); const p = subtotal > 0 ? (parseFloat(v) || 0) / subtotal * 100 : 0; setTipPct(p > 0 ? p.toFixed(0) : ''); };
   const parsedTax = parseFloat(taxDollar) || 0;
   const parsedTip = parseFloat(tipDollar) || 0;
-  const extraTotal = extraCharges.reduce((sum, c) => sum + (c.isDiscount ? -c.amount : c.amount), 0);
+  const extraTotal = chargesTotal(extraCharges);
   const total = subtotal + parsedTax + parsedTip + extraTotal;
+  // The card surcharge is driven by the Paying-with chooser, not edited as a charge of its own.
+  const ownCharges = extraCharges.filter((c) => !c.cardOnly);
+  const baseTotal = subtotal + parsedTax + parsedTip + chargesTotal(ownCharges);
   const activeTipPct = parseFloat(tipPct) || 0;
   const selectPreset = (pct: number) => { lightHaptic(); if (activeTipPct === pct) { setTipPct(''); setTipDollar(''); } else { setTipPct(String(pct)); setTipDollar((subtotal * pct / 100).toFixed(2)); } };
 
@@ -500,6 +503,7 @@ export default function ReviewScreen() {
       <FlowSteps active={0} />
 
       {/* -- Main scroll -- */}
+      <BillSwipe active={0}>
       <View style={{ flex: 1 }}>
         <KeyboardAwareScrollView component={ScrollContainer} style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
 
@@ -544,7 +548,7 @@ export default function ReviewScreen() {
               </View>
             </View>
 
-            {extraCharges.map((charge) => (
+            {ownCharges.map((charge) => (
               <ExtraChargeRow key={charge.id} charge={charge} subtotal={subtotal} focusedInput={focusedInput} setFocusedInput={setFocusedInput} />
             ))}
 
@@ -585,6 +589,8 @@ export default function ReviewScreen() {
                 />
               </View>
             </View>
+
+            <PaymentMethodChooser charges={extraCharges} baseTotal={baseTotal} currency={currency} onChange={setPaymentMethod} />
           </View>
 
           {/* Totals summary */}
@@ -600,8 +606,12 @@ export default function ReviewScreen() {
             <View style={s.sumRow}><Text style={s.sumLabel}>Tip</Text><Text style={s.sumValue}>{fmt(parsedTip)}</Text></View>
             {extraCharges.map((c) => (
               <View key={c.id} style={s.sumRow}>
-                <Text style={s.sumLabel}>{c.name}</Text>
-                <Text style={[s.sumValue, c.isDiscount && { color: '#4CAF50' }]}>{c.isDiscount ? `-${fmt(c.amount)}` : fmt(c.amount)}</Text>
+                {/* A card surcharge on a bill being paid in cash stays visible, struck through,
+                    so the receipt's own two totals can still be read off this list. */}
+                <Text style={[s.sumLabel, c.skipped && s.sumSkipped]}>{c.name}</Text>
+                <Text style={[s.sumValue, c.isDiscount && { color: C.success }, c.skipped && s.sumSkipped]}>
+                  {c.isDiscount ? `-${fmt(c.amount)}` : fmt(c.amount)}
+                </Text>
               </View>
             ))}
             <View style={[s.sumRow, { marginTop: 6 }]}>
@@ -635,6 +645,7 @@ export default function ReviewScreen() {
           />
         </View>
       </View>
+      </BillSwipe>
 
       <ItemModal visible={itemModalVisible} editItem={editItem} onClose={() => setItemModalVisible(false)} />
       <ChargeModal visible={chargeModalVisible} initialIsDiscount={chargeModalDiscount} subtotal={subtotal} onClose={() => setChargeModalVisible(false)} />
@@ -722,6 +733,7 @@ const s = StyleSheet.create({
   sumRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 2 },
   sumLabel: { color: C.textSub, ...Type.cardDesc },
   sumValue: { color: C.text, ...Type.pillLabel },
+  sumSkipped: { color: C.textDim, textDecorationLine: 'line-through' },
   totalLabel: { color: C.text, ...Type.cardTitle },
   totalBig: { color: C.text, ...Type.h1 },
 

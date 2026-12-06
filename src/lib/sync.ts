@@ -90,8 +90,11 @@ export function syncUpsertSplitRecord(r: SplitRecord) {
       id: r.id, user_id, date: r.date, restaurant_name: r.restaurantName, receipt_date: r.receiptDate,
       total: r.total, people: r.people, item_count: r.itemCount, items: r.items ?? null,
       full_people: r.fullPeople ?? null, extra_charges: r.extraCharges ?? null, tax: r.tax, tip: r.tip,
-      // A web data: URI is the whole photo (hundreds of KB) — kept locally only, not in this row.
-      image_uri: r.imageUri?.startsWith('data:') ? null : r.imageUri, paid_by_id: r.paidById, paid_by_name: r.paidByName,
+      // `imageUri` is this device's own copy of the photo — a file:// path or a whole data: URI —
+      // and is deliberately NOT sent: it used to be, which handed every other device a path that
+      // resolved to nothing. The shared copy is image_url, uploaded to Storage by
+      // src/lib/receiptPhotos.ts.
+      image_url: r.imageUrl ?? null, paid_by_id: r.paidById, paid_by_name: r.paidByName,
       // null, not undefined, so unlinking a bill from its trip/home clears the column remotely too.
       trip_id: r.tripId ?? null, home_id: r.homeId ?? null, person_amounts: r.personAmounts ?? null,
       // null, not undefined, so taking a category off an expense clears it remotely too.

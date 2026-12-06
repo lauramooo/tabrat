@@ -13,13 +13,14 @@ import { Button, CircleIconButton, ConfirmModal } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Radius } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { BillHeader, FlowSteps } from '@/components/FlowSteps';
+import { BillHeader, BillSwipe, FlowSteps } from '@/components/FlowSteps';
 import { ScanningOverlay } from '@/components/ScanningOverlay';
 import { useSplitStore } from '@/store/useSplitStore';
 import { getStorageItem, setStorageItem } from './settings';
 import { supabase } from '@/lib/supabase';
 import { parseReceiptViaProxy, UNREADABLE_RECEIPT } from '@/utils/receiptParser';
 import { deleteReceiptImage, readReceiptBase64, resolveReceiptUri, saveReceiptImage } from '@/utils/receiptImage';
+import { deleteReceiptPhoto, receiptPhotoUri, uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
 import { errorMessage } from '@/utils/errors';
 import { lightHaptic, mediumHaptic, errorHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
@@ -64,8 +65,8 @@ async function uriToBase64Web(uri: string): Promise<string | null> {
 // Memoized so dragging a crop corner (a re-render per pointer move) doesn't re-render the photo.
 // On web the photo is a multi-MB data: URI; re-applying it on every move made the browser re-decode
 // it each time — the drag lagged and the photo flashed black.
-const ReceiptPhoto = memo(function ReceiptPhoto({ uri, onSize }: {
-  uri: string; onSize: (size: { w: number; h: number }) => void;
+const ReceiptPhoto = memo(function ReceiptPhoto({ uri, onSize, onFail }: {
+  uri: string; onSize: (size: { w: number; h: number }) => void; onFail: () => void;
 }) {
   return (
     <Image
@@ -78,13 +79,19 @@ const ReceiptPhoto = memo(function ReceiptPhoto({ uri, onSize }: {
           onSize({ w: src.width as number, h: src.height as number });
         }
       }}
+      // Without this a photo the browser won't decode just left the dark frame behind it on
+      // screen, looking like the app had hung mid-scan.
+      onError={e => {
+        console.log('[upload] photo failed to load:', uri.slice(0, 48), (e?.nativeEvent as Record<string, any>)?.error);
+        onFail();
+      }}
     />
   );
 });
 
 export default function UploadScreen() {
   const router = useRouter();
-  const { imageUri: storeUri, items, setImage, setReceiptData } = useSplitStore();
+  const { imageUri: storeUri, imageUrl: storeUrl, items, setImage, setReceiptData } = useSplitStore();
 
   // A scanned receipt stays on the bill (storeUri) for reference; `uri`/`base64` are only the
   // photo being cropped for a new scan — empty until the user imports one or taps Rescan.
@@ -94,7 +101,9 @@ export default function UploadScreen() {
   const [replaceVisible, setReplaceVisible] = useState(false);
   const [removeVisible, setRemoveVisible] = useState(false);
   const [savedMissing, setSavedMissing] = useState(false);
-  const savedUri = resolveReceiptUri(storeUri);
+  // This device's copy if it has one, otherwise the uploaded copy — so a bill someone else
+  // scanned, or one whose local file is gone, still shows its receipt.
+  const savedUri = receiptPhotoUri(resolveReceiptUri(storeUri), storeUrl);
   const showSaved = !!savedUri && !rescanning;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,6 +114,8 @@ export default function UploadScreen() {
   const [imgSize, setImgSize] = useState({ w: 1, h: 1 });
   const [cropBox, setCropBox] = useState({ x: 0, y: 0, w: 100, h: 100 });
   const [cropReady, setCropReady] = useState(false);
+  // The browser couldn't decode the picked photo — say so instead of showing an empty dark frame.
+  const [photoFailed, setPhotoFailed] = useState(false);
   // Only true once the user has actually dragged a handle — until then the crop box is just the
   // full-frame default, and scanning should use the original image untouched rather than re-derive
   // a "full" crop through scale math that can shave pixels off the edges from rounding.
@@ -126,13 +137,17 @@ export default function UploadScreen() {
   // onLoad (a second, separate native size-reporting path), racing to set imgSize with whichever
   // finished last; since the crop math depends on imgSize exactly matching what's on screen, that
   // inconsistency alone could produce a wrong crop even independent of the orientation fix above.
+  //
+  // This is only a backstop now: pickImage takes the size straight off the picked asset, so a
+  // failure here no longer leaves the crop box stuck at the square 1:1 default. It used to swallow
+  // its error, which turned "the photo didn't load" into a silent black frame.
   useEffect(() => {
-    if (!uri) { setImgSize({ w: 1, h: 1 }); setCropReady(false); return; }
+    if (!uri) { setImgSize({ w: 1, h: 1 }); setCropReady(false); setPhotoFailed(false); return; }
     if (Platform.OS !== 'web') return;
     Image.getSize(
       uri,
       (w, h) => { if (w > 0 && h > 0) setImgSize(p => p.w > 1 ? p : { w, h }); },
-      () => {},
+      (e) => { console.log('[upload] Image.getSize failed:', uri.slice(0, 48), e); },
     );
   }, [uri]);
 
@@ -201,7 +216,7 @@ export default function UploadScreen() {
   const clearImage = () => {
     lightHaptic();
     setUri(null); setBase64(null); setError(null);
-    setImgSize({ w: 1, h: 1 }); setCropReady(false); setUserAdjustedCrop(false);
+    setImgSize({ w: 1, h: 1 }); setCropReady(false); setUserAdjustedCrop(false); setPhotoFailed(false);
   };
 
   const pickImage = async (fromCamera: boolean) => {
@@ -223,7 +238,11 @@ export default function UploadScreen() {
     if (!result.canceled && result.assets[0]) {
       const asset = result.assets[0];
       setUri(asset.uri);
-      setImgSize({ w: 1, h: 1 });
+      // The picker already knows the photo's real dimensions — take them from it rather than
+      // waiting on Image.getSize. When that call fails (or is slow), imgSize stayed at the 1:1
+      // fallback, which drew a square crop box over a photo that never appeared.
+      setImgSize(asset.width > 0 && asset.height > 0 ? { w: asset.width, h: asset.height } : { w: 1, h: 1 });
+      setPhotoFailed(false);
       setCropReady(false);
       setUserAdjustedCrop(false);
       let b64 = asset.base64 ?? null;
@@ -270,7 +289,7 @@ export default function UploadScreen() {
     lightHaptic();
     const b64 = storeUri ? await readReceiptBase64(storeUri) : null;
     setError(null);
-    setImgSize({ w: 1, h: 1 }); setCropReady(false); setUserAdjustedCrop(false);
+    setImgSize({ w: 1, h: 1 }); setCropReady(false); setUserAdjustedCrop(false); setPhotoFailed(false);
     setUri(b64 ? savedUri : null);
     setBase64(b64);
     setRescanning(true);
@@ -285,6 +304,7 @@ export default function UploadScreen() {
   const handleRemove = () => {
     setRemoveVisible(false);
     deleteReceiptImage(storeUri);
+    deleteReceiptPhoto(storeUrl);
     setImage(null, null);
     setSavedMissing(false);
     setRescanning(false);
@@ -359,12 +379,16 @@ export default function UploadScreen() {
         return;
       }
       deleteReceiptImage(storeUri);
+      deleteReceiptPhoto(storeUrl);
       setImage(saveReceiptImage(scanB64), null);
       setSavedMissing(false);
       setRescanning(false);
       setUri(null); setBase64(null);
       setReceiptData(data);
       router.replace('/review');
+      // Get the new photo up to Storage so everyone on the bill can see it. Fire-and-forget: if
+      // it fails (no signal at the table), the pass on next foreground picks it up.
+      uploadPendingReceiptPhotos();
     } catch (e: unknown) {
       if (controller.signal.aborted) return; // cancelled — back to the photo, no error
       errorHaptic();
@@ -386,6 +410,9 @@ export default function UploadScreen() {
       <BillHeader />
       <FlowSteps active={-1} />
 
+      {/* Off while a photo is being cropped: those handles own sideways drags, which is also why
+          the header's own edge-swipe-back is disabled then (see gestureEnabled above). */}
+      <BillSwipe active={-1} enabled={!uri}>
       <View style={styles.container}>
         {/* -- Main area: empty tap zone or image with crop -- */}
         {uri ? (
@@ -398,8 +425,13 @@ export default function UploadScreen() {
                   setContainerSize({ w: width, h: height });
                 }}
               >
-                <ReceiptPhoto uri={uri} onSize={setImgSize} />
-                {cropReady && (
+                <ReceiptPhoto uri={uri} onSize={setImgSize} onFail={() => setPhotoFailed(true)} />
+                {photoFailed && (
+                  <View pointerEvents="none" style={styles.cropTipWrap}>
+                    <Text style={styles.tipPill}>Couldn&apos;t open that photo. Try another one.</Text>
+                  </View>
+                )}
+                {!photoFailed && cropReady && (
                   <>
                     <View pointerEvents="none" style={[styles.shade, { top: 0, left: 0, right: 0, height: cropBox.y }]} />
                     <View pointerEvents="none" style={[styles.shade, { top: cropBox.y + cropBox.h, left: 0, right: 0, bottom: 0 }]} />
@@ -411,7 +443,7 @@ export default function UploadScreen() {
                     ))}
                   </>
                 )}
-                {cropReady && !userAdjustedCrop && !loading && (
+                {!photoFailed && cropReady && !userAdjustedCrop && !loading && (
                   <View pointerEvents="none" style={styles.cropTipWrap}>
                     <Text style={styles.tipPill}>Crop out anything that isn't the receipt</Text>
                   </View>
@@ -506,6 +538,7 @@ export default function UploadScreen() {
           </View>
         )}
       </View>
+      </BillSwipe>
 
       <ConfirmModal
         visible={replaceVisible}

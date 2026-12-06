@@ -2,7 +2,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { PressBtn } from '@/components/PressBtn';
 import { useState } from 'react';
 import { Stack, useRouter } from 'expo-router';
-import { Image, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Image, Modal, Platform, Pressable, StyleProp, StyleSheet, useWindowDimensions, View, ViewStyle } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, CircleIconButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditableTitle, IconMenu, ModalBackdrop } from '@/components/design';
 import { BillShareModal } from '@/components/BillShareModal';
@@ -14,6 +15,7 @@ import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmtDate, fmtDateRange } from '@/utils/date';
 import { resolveReceiptUri } from '@/utils/receiptImage';
+import { receiptPhotoUri } from '@/lib/receiptPhotos';
 import { selectionHaptic, lightHaptic } from '@/utils/haptics';
 import { Text, TextInput } from '@/components/design/Text';
 
@@ -66,7 +68,9 @@ export function TitleBar({ title, date, right }: { title: string; date?: string;
 // and the ⋮ menu, all in one row at the top. The date's line is held open while there's no date.
 
 export function BillHeader() {
-  const { items, restaurantName, receiptDate, imageUri, setRestaurantName, setReceiptDate, savedSplitId, deleteHistory, closeTab, reset } = useSplitStore();
+  const { items, restaurantName, receiptDate, imageUri, imageUrl, setRestaurantName, setReceiptDate, savedSplitId, deleteHistory, closeTab, reset } = useSplitStore();
+  // This device's copy of the receipt photo if it has one, else the uploaded copy.
+  const receiptUri = receiptPhotoUri(resolveReceiptUri(imageUri), imageUrl);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   // The actions menu renders in a full-screen Modal, which ignores the header's own layout
@@ -85,7 +89,7 @@ export function BillHeader() {
   const [shareVisible, setShareVisible] = useState(false);
 
   // The ⋮ menu only once there's a bill to act on (not on a blank Receipt tab); its space stays.
-  const hasBill = !!(savedSplitId || restaurantName || imageUri || items.length);
+  const hasBill = !!(savedSplitId || restaurantName || receiptUri || items.length);
 
   const openEdit = () => { setEditName(restaurantName || ''); setEditDate(receiptDate || ''); setTitleKey((k) => k + 1); setEditModal(true); };
   const commitName = (v: string) => { setEditName(v); setRestaurantName(v); };
@@ -172,8 +176,8 @@ export function BillHeader() {
         <ModalBackdrop style={styles.receiptOverlay} onPress={() => setShowReceiptModal(false)}>
           <Pressable style={styles.receiptSheet} onPress={() => {}}>
             <CircleIconButton variant="close" size={22} color="#fff" onPress={() => setShowReceiptModal(false)} style={styles.receiptClose} />
-            {imageUri ? (
-              <Image source={{ uri: resolveReceiptUri(imageUri)! }} style={styles.receiptImage} resizeMode="contain" />
+            {receiptUri ? (
+              <Image source={{ uri: receiptUri }} style={styles.receiptImage} resizeMode="contain" />
             ) : (
               <View style={styles.receiptEmpty}>
                 <MaterialCommunityIcons name="image-off-outline" size={48} color={C.textDim} />
@@ -188,7 +192,8 @@ export function BillHeader() {
 }
 
 export function ReceiptHeader({ editableName }: { editableName?: boolean } = {}) {
-  const { restaurantName, receiptDate, setReceiptDate, setRestaurantName, imageUri } = useSplitStore();
+  const { restaurantName, receiptDate, setReceiptDate, setRestaurantName, imageUri, imageUrl } = useSplitStore();
+  const receiptUri = receiptPhotoUri(resolveReceiptUri(imageUri), imageUrl);
   const [showPicker, setShowPicker] = useState(false);
   const [showReceipt, setShowReceipt] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
@@ -228,8 +233,8 @@ export function ReceiptHeader({ editableName }: { editableName?: boolean } = {})
         <ModalBackdrop style={styles.receiptOverlay} onPress={() => setShowReceipt(false)}>
           <Pressable style={styles.receiptSheet} onPress={() => {}}>
             <CircleIconButton variant="close" size={22} color="#fff" onPress={() => setShowReceipt(false)} style={styles.receiptClose} />
-            {imageUri ? (
-              <Image source={{ uri: resolveReceiptUri(imageUri)! }} style={styles.receiptImage} resizeMode="contain" />
+            {receiptUri ? (
+              <Image source={{ uri: receiptUri }} style={styles.receiptImage} resizeMode="contain" />
             ) : (
               <View style={styles.receiptEmpty}>
                 <MaterialCommunityIcons name="image-off-outline" size={48} color={C.textDim} />
@@ -268,6 +273,55 @@ export function FlowSteps({ active }: { active: number }) {
       active={STEPS[current].key}
       onSelect={(key) => { selectionHaptic(); router.replace(key as (typeof STEPS)[number]['key']); }}
     />
+  );
+}
+
+// How far a drag has to travel (or how fast it has to be flicked) before it counts as a swipe.
+const SWIPE_DISTANCE = 60;
+const SWIPE_VELOCITY = 500;
+
+/**
+ * Wraps a bill tab's content so swiping across it moves between tabs, the same places the bar
+ * above goes. Dragging right moves left along the bar (towards Receipt), dragging left moves
+ * right along it (towards Split). On the first tab there is nothing further left, so dragging
+ * right leaves the bill — what the back button does.
+ *
+ * `active` matches FlowSteps'. `enabled` turns it off where another gesture owns the screen (the
+ * crop handles on the Receipt tab).
+ */
+export function BillSwipe({ active, enabled = true, style, children }: {
+  active: number; enabled?: boolean; style?: StyleProp<ViewStyle>; children: React.ReactNode;
+}) {
+  const router = useRouter();
+  const current = active + 1;
+
+  const go = (step: -1 | 1) => {
+    const next = current + step;
+    // Off the left-hand end of the bar: out of the bill entirely.
+    if (next < 0) { if (router.canGoBack()) router.back(); return; }
+    if (next >= STEPS.length) return;
+    selectionHaptic();
+    router.replace(STEPS[next].key);
+  };
+
+  const pan = Gesture.Pan()
+    .enabled(enabled)
+    // Only a decidedly sideways drag counts. These thresholds are what keep a list scrolling
+    // normally and let a row's own swipe-to-delete win on the row the drag starts on — that
+    // gesture activates sooner, so it takes the touch before this one can.
+    .activeOffsetX([-24, 24])
+    .failOffsetY([-18, 18])
+    // The handler navigates, so it has to run on the JS thread rather than as a worklet.
+    .runOnJS(true)
+    .onEnd((e) => {
+      if (Math.abs(e.translationX) < SWIPE_DISTANCE && Math.abs(e.velocityX) < SWIPE_VELOCITY) return;
+      go(e.translationX > 0 ? -1 : 1);
+    });
+
+  return (
+    <GestureDetector gesture={pan}>
+      <View style={[{ flex: 1 }, style]}>{children}</View>
+    </GestureDetector>
   );
 }
 
