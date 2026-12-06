@@ -18,6 +18,9 @@ export const C = {
   error: '#F2786B',
   errorPressed: '#DE6354',
   errorFg: '#6D2A23',
+  // Pale fills for owes / is owed chips, under errorFg and success text.
+  errorSoft: '#FADAD5',
+  successSoft: '#E4EBCB',
   white: '#FFFFFF',
   billBg: '#B9C886',
   billFg: '#57613B',

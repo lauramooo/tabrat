@@ -1,61 +1,37 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { PressBtn } from '@/components/PressBtn';
-import { createElement, useState } from 'react';
+import { useState } from 'react';
 import { Stack, useRouter } from 'expo-router';
-import { Image, Modal, Platform, Pressable, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Image, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, CircleIconButton, ConfirmModal, EditableTitle, ModalBackdrop } from '@/components/design';
-import { ShareCodeModal } from '@/components/ShareCodeModal';
+import { Button, CircleIconButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditableTitle, IconMenu, ModalBackdrop } from '@/components/design';
+import { BillShareModal } from '@/components/BillShareModal';
 import {
-  CalendarIcon, CheckCircleIcon, FriendsIcon, ItemsIcon, MoreIcon, PencilIcon, ReceiptIcon, ScissorIcon, SendIcon, TagIcon, TrashIcon,
+  CalendarIcon, CheckCircleIcon, ItemsIcon, MoreIcon, PencilIcon, RatIcon, ReceiptIcon, ScissorIcon, SendIcon, TagIcon, TrashIcon,
 } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
-import { fmtDate, parseLocalDate } from '@/utils/date';
+import { fmtDate, fmtDateRange } from '@/utils/date';
 import { resolveReceiptUri } from '@/utils/receiptImage';
 import { selectionHaptic, lightHaptic } from '@/utils/haptics';
 import { Text, TextInput } from '@/components/design/Text';
-import { joinInviteMessage } from '@/utils/joinCode';
 
-let DateTimePicker: any = null;
-if (Platform.OS !== 'web') {
-  DateTimePicker = require('@react-native-community/datetimepicker').default;
-}
-
-function toInputDate(str: string): string {
-  const d = parseLocalDate(str);
-  if (isNaN(d.getTime())) return '';
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-function fromInputDate(val: string): string {
-  const formatted = fmtDate(val + 'T00:00:00');
-  return formatted || val;
-}
-
-// -- Shared header title: name + date badge underneath, used on every screen that has a back
-// button on the left and a header action button on the right (bills, trips, homes). Always
-// renders the date slot (invisible when no date) so header height stays identical across screens
-// and any row rendered below it never shifts. Rendered as its own full-width row BELOW the native
-// header bar (not as that bar's headerTitle) — putting it in the same row as the back/more buttons
-// meant native-stack's headerTitleAlign:'center' only centered it within whatever space was left
-// after those fixed-width buttons, so a long name still ran behind the right-hand one instead of
-// just truncating in the middle of open space. On its own row it gets the full screen width. ----
+// -- Large header title: name + date underneath, as its own full-width row so a long name never
+// runs behind header buttons. Used by trip/new; bills have their own bar in BillHeader below. -----
 
 export function ScreenHeaderTitle({ name, date, endDate, reserveDateSlot = true, children }: {
   name: string; date?: string; endDate?: string; reserveDateSlot?: boolean; children?: React.ReactNode;
 }) {
   const { width } = useWindowDimensions();
   const maxTitleWidth = Math.max(140, width - 40);
-  const startText = date ? (fmtDate(date) || date) : '00/00/0000';
-  const endText = endDate ? (fmtDate(endDate) || endDate) : '';
+  const dateText = date ? fmtDateRange(date, endDate) || date : '00/00/0000';
   return (
     <View style={{ alignItems: 'center', maxWidth: maxTitleWidth }}>
-      <Text style={styles.bhTitle} numberOfLines={1} ellipsizeMode="tail">{name}</Text>
+      <Text style={styles.screenTitle} numberOfLines={1} ellipsizeMode="tail">{name}</Text>
       {(date || reserveDateSlot) && (
-        <View style={[styles.bhDateHighlight, !date && { opacity: 0 }]}>
-          <Text style={styles.bhDate}>{startText}{endText ? ` – ${endText}` : ''}</Text>
+        <View style={[styles.titleDate, !date && { opacity: 0 }]}>
+          <Text style={styles.screenDate}>{dateText}</Text>
         </View>
       )}
       {children}
@@ -63,28 +39,34 @@ export function ScreenHeaderTitle({ name, date, endDate, reserveDateSlot = true,
   );
 }
 
-// Old name kept as an alias — this component isn't specific to bills anymore, but existing
-// callers (BillHeader below, trip/new.tsx) don't need to change just to pick up the width fix.
-export const BillHeaderTitle = ScreenHeaderTitle;
+// -- The top bar of a bill, and of adding an expense: back button, the title with its date under it,
+// and one button on the right. The date's line is held open while there's no date.
 
-// Wraps ScreenHeaderTitle's full-width row below the native header — shared (not copy-pasted
-// per screen) so bills, trips, and homes are guaranteed the exact same vertical spacing between
-// the header buttons and the title. A per-screen copy of just the style object previously drifted
-// enough for the trip/home header to visibly sit lower than the bill header despite looking
-// identical in the source.
-export function ScreenSubHeader({ children }: { children: React.ReactNode }) {
-  return <View style={styles.subHeaderRow}>{children}</View>;
+export function TitleBar({ title, date, right }: { title: string; date?: string; right?: React.ReactNode }) {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.bhBar, { paddingTop: insets.top }]}>
+      <View style={styles.bhBarRow}>
+        <View style={styles.bhSide}>
+          <CircleIconButton variant="back" size={28} color={C.text} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+        </View>
+        <View style={styles.bhCenter}>
+          <Text style={styles.bhTitle} numberOfLines={1}>{title}</Text>
+          <Text style={styles.bhDate} numberOfLines={1}>{date ? (fmtDate(date) || date) : ' '}</Text>
+        </View>
+        <View style={[styles.bhSide, { alignItems: 'flex-end' }]}>{right}</View>
+      </View>
+    </View>
+  );
 }
 
-// -- Shared bill header (Stack.Screen + modals) -------------------------------
-
-let DateTimePickerBH: any = null;
-if (Platform.OS !== 'web') {
-  DateTimePickerBH = require('@react-native-community/datetimepicker').default;
-}
+// -- Shared bill header (top bar + modals) ------------------------------------
+// The same on every tab of a bill, Receipt included: back button, the name with its date under it,
+// and the ⋮ menu, all in one row at the top. The date's line is held open while there's no date.
 
 export function BillHeader() {
-  const { restaurantName, receiptDate, imageUri, setRestaurantName, setReceiptDate, savedSplitId, history, deleteHistory, closeTab, reset } = useSplitStore();
+  const { items, restaurantName, receiptDate, imageUri, setRestaurantName, setReceiptDate, savedSplitId, deleteHistory, closeTab, reset } = useSplitStore();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   // The actions menu renders in a full-screen Modal, which ignores the header's own layout
@@ -93,7 +75,6 @@ export function BillHeader() {
   // of a fixed pixel guess that only worked on the one device it was eyeballed against.
   const headerContentHeight = Platform.OS === 'ios' ? 44 : 56;
   const actionsTop = insets.top + headerContentHeight + 6;
-  const [showDatePicker, setShowDatePicker] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [editModal, setEditModal] = useState(false);
   const [editName, setEditName] = useState('');
@@ -101,24 +82,14 @@ export function BillHeader() {
   const [editDate, setEditDate] = useState('');
   const [actionsModal, setActionsModal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [shareCodeVisible, setShareCodeVisible] = useState(false);
+  const [shareVisible, setShareVisible] = useState(false);
 
-  const joinCode = savedSplitId ? history.find((r) => r.id === savedSplitId)?.joinCode : undefined;
-
-  const parsedDate = (() => { const d = new Date(editDate || receiptDate); return isNaN(d.getTime()) ? new Date() : d; })();
+  // The ⋮ menu only once there's a bill to act on (not on a blank Receipt tab); its space stays.
+  const hasBill = !!(savedSplitId || restaurantName || imageUri || items.length);
 
   const openEdit = () => { setEditName(restaurantName || ''); setEditDate(receiptDate || ''); setTitleKey((k) => k + 1); setEditModal(true); };
   const commitName = (v: string) => { setEditName(v); setRestaurantName(v); };
   const commitDate = (v: string) => { setEditDate(v); setReceiptDate(v); };
-
-  const handleShare = async () => {
-    // Once the bill's been saved it has a join code — sharing it (rather than a plain text
-    // blurb) is the meaningful "share this bill" action from that point on.
-    if (joinCode) { setShareCodeVisible(true); return; }
-    try {
-      await Share.share({ message: `${restaurantName || 'Bill'}${receiptDate ? ` — ${receiptDate}` : ''}` });
-    } catch {}
-  };
 
   const handleDelete = () => {
     if (savedSplitId) deleteHistory(savedSplitId);
@@ -129,26 +100,13 @@ export function BillHeader() {
 
   return (
     <>
-      <Stack.Screen options={{
-        headerBackTitle: '',
-        headerTitleAlign: 'center',
-        headerTransparent: false,
-        headerStyle: { backgroundColor: C.bg },
-        // Some screens that render <BillHeader/> (e.g. people.tsx) also set their own static
-        // `title` at the navigator level (_layout.tsx) — headerTitle:()=>null alone doesn't
-        // suppress that string, so both it and this screen's own title row below were showing
-        // stacked on top of each other. Clearing `title` too removes the leftover native one.
-        title: '',
-        headerTitle: () => null,
-        headerRight: () => (
-          <PressBtn onPress={() => setActionsModal(true)} activeOpacity={0.5} style={{ paddingHorizontal: 12, paddingVertical: 6 }}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <TitleBar title={restaurantName || 'New bill'} date={receiptDate}
+        right={hasBill && (
+          <PressBtn onPress={() => setActionsModal(true)} activeOpacity={0.5} hitSlop={12}>
             <MoreIcon color={C.text} size={20} />
           </PressBtn>
-        ),
-      }} />
-      <ScreenSubHeader>
-        <ScreenHeaderTitle name={restaurantName || 'New bill'} date={receiptDate} />
-      </ScreenSubHeader>
+        )} />
 
       {/* Actions menu — Apple-style dropdown from header button */}
       <Modal visible={actionsModal} transparent animationType="fade" onRequestClose={() => setActionsModal(false)}>
@@ -158,7 +116,7 @@ export function BillHeader() {
               <PencilIcon color={C.textSub} size={17} />
               <Text style={styles.actionsRowText}>Edit</Text>
             </PressBtn>
-            <PressBtn style={[styles.actionsRow, styles.actionsRowDivider]} onPress={() => { setActionsModal(false); handleShare(); }} activeOpacity={0.6}>
+            <PressBtn style={[styles.actionsRow, styles.actionsRowDivider]} onPress={() => { setActionsModal(false); setShareVisible(true); }} activeOpacity={0.6}>
               <SendIcon color={C.textSub} size={17} />
               <Text style={styles.actionsRowText}>Share</Text>
             </PressBtn>
@@ -176,13 +134,7 @@ export function BillHeader() {
         </ModalBackdrop>
       </Modal>
 
-      <ShareCodeModal
-        visible={shareCodeVisible}
-        onClose={() => setShareCodeVisible(false)}
-        title="Share bill"
-        code={joinCode}
-        message={joinInviteMessage('bill', joinCode ?? '')}
-      />
+      {shareVisible && <BillShareModal onClose={() => setShareVisible(false)} />}
 
       {/* Edit bill modal */}
       <Modal visible={editModal} transparent animationType="fade" onRequestClose={() => setEditModal(false)}>
@@ -194,48 +146,7 @@ export function BillHeader() {
             </View>
             <View style={{ gap: 6 }}>
               <Text style={styles.bhFieldLabel}>DATE</Text>
-              {Platform.OS === 'web' ? (
-                <View style={[styles.bhDateRow, { position: 'relative' }]}>
-                  <CalendarIcon size={15} color={C.text} />
-                  <Text style={[styles.bhDateRowText, !(editDate || receiptDate) && { color: C.textDim }]}>
-                    {fmtDate(editDate || receiptDate) || editDate || receiptDate || 'Set date'}
-                  </Text>
-                  {createElement('input', {
-                    type: 'date',
-                    value: toInputDate(editDate || receiptDate),
-                    onChange: (e: any) => setEditDate(fromInputDate(e.target.value)),
-                    style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, cursor: 'pointer', border: 'none', outline: 'none' } as any,
-                  })}
-                </View>
-              ) : (
-                <>
-                  <PressBtn style={styles.bhDateRow} onPress={() => setShowDatePicker((s) => !s)} activeOpacity={0.7}>
-                    <CalendarIcon size={15} color={C.text} />
-                    <Text style={[styles.bhDateRowText, !(editDate || receiptDate) && { color: C.textDim }]}>
-                      {fmtDate(editDate || receiptDate) || editDate || receiptDate || 'Set date'}
-                    </Text>
-                  </PressBtn>
-                  {showDatePicker && DateTimePickerBH && (
-                    <>
-                      <DateTimePickerBH
-                        value={parsedDate}
-                        mode="date"
-                        display={Platform.OS === 'ios' ? 'inline' : 'default'}
-                        onChange={(event: any, selected?: Date) => {
-                          if (Platform.OS === 'android') setShowDatePicker(false);
-                          if (selected && event.type !== 'dismissed') setEditDate(fmtDate(selected));
-                        }}
-                        themeVariant="light"
-                      />
-                      {Platform.OS === 'ios' && (
-                        <PressBtn onPress={() => setShowDatePicker(false)} style={{ paddingVertical: 8, alignItems: 'flex-end' }}>
-                          <Text style={{ ...Type.button, color: C.primary }}>Done</Text>
-                        </PressBtn>
-                      )}
-                    </>
-                  )}
-                </>
-              )}
+              <DateRangeField single clearable={false} startDate={editDate || receiptDate} onChange={(d) => setEditDate(d)} />
             </View>
             <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
               <Button variant="secondary" size="small" label="Cancel" onPress={() => setEditModal(false)} />
@@ -281,7 +192,6 @@ export function ReceiptHeader({ editableName }: { editableName?: boolean } = {})
   const [showPicker, setShowPicker] = useState(false);
   const [showReceipt, setShowReceipt] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
-  const parsedDate = (() => { const d = parseLocalDate(receiptDate); return isNaN(d.getTime()) ? new Date() : d; })();
 
   if (!editableName && !restaurantName && !receiptDate) return null;
 
@@ -330,93 +240,34 @@ export function ReceiptHeader({ editableName }: { editableName?: boolean } = {})
         </ModalBackdrop>
       </Modal>
 
-      {/* Date pill — web: native date input styled as pill; browser handles picker natively */}
-      {Platform.OS === 'web' ? (
-        <View style={[styles.headerDatePill, { position: 'relative' }]}>
-          <CalendarIcon size={15} color={C.text} />
-          <Text style={[styles.headerDateText, !receiptDate && { color: C.textDim }]}>{(receiptDate && (fmtDate(receiptDate) || receiptDate)) || 'Set date'}</Text>
-          {createElement('input', {
-            type: 'date',
-            value: toInputDate(receiptDate),
-            onChange: (e: any) => { const v = e.target.value; if (v) setReceiptDate(fromInputDate(v)); },
-            style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, cursor: 'pointer', border: 'none', outline: 'none' } as any,
-          })}
-        </View>
-      ) : (
-        <>
-          <PressBtn style={styles.headerDatePill} onPress={() => setShowPicker(true)} activeOpacity={0.7}>
-            <CalendarIcon size={15} color={C.text} />
-            <Text style={[styles.headerDateText, !receiptDate && { color: C.textDim }]}>{(receiptDate && (fmtDate(receiptDate) || receiptDate)) || 'Set date'}</Text>
-          </PressBtn>
-          {DateTimePicker && (
-            <Modal visible={showPicker} transparent animationType="fade" onRequestClose={() => setShowPicker(false)}>
-              <ModalBackdrop style={styles.pickerBackdrop} onPress={() => setShowPicker(false)}>
-                <Pressable style={styles.pickerSheet} onPress={() => {}}>
-                  <DateTimePicker
-                    value={parsedDate}
-                    mode="date"
-                    display={Platform.OS === 'ios' ? 'inline' : 'default'}
-                    onChange={(event: any, selected?: Date) => {
-                      if (Platform.OS === 'android') setShowPicker(false);
-                      if (selected && event.type !== 'dismissed') setReceiptDate(fmtDate(selected));
-                    }}
-                    style={{ backgroundColor: C.card }}
-                    themeVariant="light"
-                  />
-                  {Platform.OS === 'ios' && (
-                    <PressBtn style={styles.pickerDone} onPress={() => setShowPicker(false)}>
-                      <Text style={styles.pickerDoneText}>Done</Text>
-                    </PressBtn>
-                  )}
-                </Pressable>
-              </ModalBackdrop>
-            </Modal>
-          )}
-        </>
-      )}
+      <PressBtn style={styles.headerDatePill} onPress={() => setShowPicker(true)} activeOpacity={0.7}>
+        <CalendarIcon size={15} color={C.text} />
+        <Text style={[styles.headerDateText, !receiptDate && { color: C.textDim }]}>{(receiptDate && (fmtDate(receiptDate) || receiptDate)) || 'Set date'}</Text>
+      </PressBtn>
+      <DateRangeCalendarModal single visible={showPicker} startDate={receiptDate}
+        onConfirm={(d) => { setReceiptDate(d); setShowPicker(false); }} onClose={() => setShowPicker(false)} />
     </View>
   );
 }
 
 const STEPS = [
-  { label: 'Items',   Icon: ItemsIcon,   route: '/review'   },
-  { label: 'Friends', Icon: FriendsIcon, route: '/people'   },
-  { label: 'Assign',  Icon: TagIcon,     route: '/assign'   },
-  { label: 'Split',   Icon: ScissorIcon, route: '/summary'  },
+  { key: '/upload',  label: 'Receipt', Icon: ReceiptIcon, size: 21 },
+  { key: '/review',  label: 'Items',   Icon: ItemsIcon,   size: 20 },
+  { key: '/people',  label: 'Rats',    Icon: RatIcon,     size: 25 },
+  { key: '/assign',  label: 'Assign',  Icon: TagIcon,     size: 21 },
+  { key: '/summary', label: 'Split',   Icon: ScissorIcon, size: 20 },
 ] as const;
 
+/** A bill's steps. `active` counts from Items = 0; the Receipt step is -1. */
 export function FlowSteps({ active }: { active: number }) {
   const router = useRouter();
-
+  const current = active + 1;
   return (
-    <View style={styles.flowRow}>
-      <View style={styles.bar}>
-        <PressBtn
-          style={styles.pill}
-          onPress={() => { if (active !== -1) { selectionHaptic(); router.replace('/upload'); } }}
-          activeOpacity={0.7}
-        >
-          <ReceiptIcon color={active === -1 ? C.primary : C.textSub} size={22} />
-          {active === -1 && <View style={styles.pillIndicator} />}
-        </PressBtn>
-        {STEPS.map(({ label, Icon, route }, i) => {
-          const isActive = i === active;
-          const isDone   = i < active;
-          const iconColor = isActive ? C.primary : isDone ? C.textSub : C.textDim;
-          return (
-            <PressBtn
-              key={label}
-              style={styles.pill}
-              onPress={() => { if (!isActive) { selectionHaptic(); router.replace(route); } }}
-              activeOpacity={0.7}
-            >
-              <Icon color={iconColor} size={22} />
-              {isActive && <View style={styles.pillIndicator} />}
-            </PressBtn>
-          );
-        })}
-      </View>
-    </View>
+    <IconMenu
+      items={STEPS.map((step, i) => ({ ...step, dim: i > current && i > 0 }))}
+      active={STEPS[current].key}
+      onSelect={(key) => { selectionHaptic(); router.replace(key as (typeof STEPS)[number]['key']); }}
+    />
   );
 }
 
@@ -424,10 +275,18 @@ const styles = StyleSheet.create({
   // Full-width row rendered below the native header bar (which shows only the back/more buttons)
   // so the title never has to share horizontal space with them — see ScreenHeaderTitle above.
   subHeaderRow: { backgroundColor: C.bg, alignItems: 'center', paddingBottom: 8 },
+  // ScreenHeaderTitle
+  screenTitle: { ...Type.h3, color: C.text, letterSpacing: 0.3 },
+  titleDate: { marginTop: -4 },
+  screenDate: { ...Type.cardDesc, color: C.textSub },
   // BillHeader
-  bhTitle: { ...Type.h2, color: C.text, letterSpacing: 0.3 },
-  bhDateHighlight: { marginTop: -4 },
-  bhDate: { ...Type.cardDesc, color: C.textSub },
+  bhBar: { backgroundColor: C.bg, paddingBottom: 4 },
+  bhBarRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 4, minHeight: 52 },
+  bhSide: { width: 36 },
+  // Nudged down so the top of the name's letters lines up with the top of the back and ⋮ buttons.
+  bhCenter: { flex: 1, alignItems: 'center', paddingHorizontal: 8, top: 4 },
+  bhTitle: { ...Type.h3, color: C.text },
+  bhDate: { ...Type.caption, color: C.textSub },
   bhBtn: { width: 30, height: 30, borderRadius: 8, backgroundColor: C.primaryDim, justifyContent: 'center', alignItems: 'center' },
   bhBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', padding: 20 },
   bhCard: { flexShrink: 1, backgroundColor: C.bg, borderRadius: 20, padding: 20, width: '100%', gap: 12 },
@@ -441,26 +300,7 @@ const styles = StyleSheet.create({
   actionsRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 14 },
   actionsRowText: { ...Type.bodySmall, color: C.text },
   actionsRowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
-  bhDateRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.card, borderRadius: InputMetrics.radius, height: InputMetrics.height, borderWidth: 1, borderColor: C.border, paddingHorizontal: 14 },
-  bhDateRowText: { flex: 1, ...Type.labelMedium, color: C.text },
 
-  flowRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginTop: 8, marginBottom: 4 },
-  bar: {
-    flex: 1,
-    flexDirection: 'row',
-    backgroundColor: C.card,
-    borderRadius: 999,
-    padding: 4,
-  },
-  pill: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-  },
-  pillIndicator: { width: 14, height: 2, borderRadius: 999, backgroundColor: C.text, marginTop: 3 },
 
   headerRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
@@ -472,16 +312,11 @@ const styles = StyleSheet.create({
   receiptClose: { position: 'absolute', top: 8, right: 8, zIndex: 10 },
   receiptImage: { width: '100%', height: 480, borderRadius: 8 },
   receiptEmpty: { height: 200, justifyContent: 'center', alignItems: 'center' },
-  headerTitle: { flex: 1, color: C.text, ...Type.h1, letterSpacing: 0.5 },
-  headerTitleInput: { color: C.text, ...Type.h1, letterSpacing: 0.5, padding: 0, borderBottomWidth: 2, borderBottomColor: C.primary, paddingBottom: 2 },
+  headerTitle: { flex: 1, color: C.text, ...Type.h3, letterSpacing: 0.5 },
+  headerTitleInput: { color: C.text, ...Type.h3, letterSpacing: 0.5, padding: 0, borderBottomWidth: 2, borderBottomColor: C.primary, paddingBottom: 2 },
   headerDatePill: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
     paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20, backgroundColor: C.primaryDim,
   },
   headerDateText: { color: C.text, fontSize: 12, fontFamily: 'Poppins_500Medium' },
-
-  pickerBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 32 },
-  pickerSheet: { backgroundColor: C.bg, borderRadius: 20, paddingBottom: 16, paddingHorizontal: 16, paddingTop: 12, width: '100%' },
-  pickerDone: { alignItems: 'center', paddingVertical: 12, marginTop: 4 },
-  pickerDoneText: { color: C.primary, fontSize: 16, fontFamily: 'Poppins_600SemiBold' },
 });

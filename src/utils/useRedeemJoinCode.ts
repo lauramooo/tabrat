@@ -13,6 +13,14 @@ export function useRedeemJoinCode() {
   return async (code: string, { replace = false } = {}) => {
     const { kind, itemId } = await joinByCode(code.trim());
     if (syncUserId) await pullRemoteStateAndReplace(syncUserId);
+    const { trips, homes, history, logActivity } = useSplitStore.getState();
+    const joined = kind === 'trip' ? trips.find((t) => t.id === itemId)?.name
+      : kind === 'home' ? homes.find((h) => h.id === itemId)?.name
+      : history.find((r) => r.id === itemId)?.restaurantName;
+    logActivity({
+      kind, tier: 'self', text: `You joined ${joined ?? `a ${kind}`}`,
+      target: kind === 'bill' ? undefined : { type: kind, id: itemId },
+    });
     const go = replace ? router.replace : router.push;
     // claim=1 asks "which rat is you?" on arrival (ClaimRatModal) if you were added as a guest.
     if (kind === 'trip') go({ pathname: '/trip/[id]', params: { id: itemId, claim: '1' } });

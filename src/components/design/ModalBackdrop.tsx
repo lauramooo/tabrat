@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { useKeyboardOverlap } from '@/utils/keyboard';
+import { CopiedToastHost } from './CopiedToast';
 
 // The dimmed, tap-to-dismiss layer behind every pop-up card. While the keyboard is open it pads
 // itself by the keyboard's height, so the (centered) card sits in the space above the keyboard
@@ -13,7 +14,7 @@ export function ModalBackdrop({ style, onPress, children }: {
   const basePad = StyleSheet.flatten(style)?.paddingBottom ?? StyleSheet.flatten(style)?.padding ?? 0;
   return (
     <Pressable style={[style, overlap > 0 && { paddingBottom: overlap + (typeof basePad === 'number' ? Math.min(basePad, 12) : 12) }]} onPress={onPress}>
-      {children}
+      <CopiedToastHost>{children}</CopiedToastHost>
     </Pressable>
   );
 }

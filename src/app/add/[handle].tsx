@@ -2,7 +2,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { findAccountByHandle, useAddAccount, type AccountMatch } from '@/components/AccountMatches';
+import { findAccountByHandle, useAddAccountAsking, type AccountMatch } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/design';
 import { Text } from '@/components/design/Text';
@@ -13,32 +13,40 @@ import { mediumHaptic } from '@/utils/haptics';
 import { useMyHandle } from '@/utils/sortPeople';
 
 // Opened by a rat's QR code or add-me link (tabrat://add/<username>, or the https link via
-// +native-intent, or the My code screen's scanner): adds them as a real rat straight away and
-// shows who you just added.
+// +native-intent, or the My code screen's scanner): adds them as a real rat straight away — first
+// asking whether they're one of your guest rats, if you have any — and shows who you just added.
 export default function AddRatScreen() {
   const { handle = '' } = useLocalSearchParams<{ handle: string }>();
   const router = useRouter();
-  const addAccount = useAddAccount();
+  const asking = useAddAccountAsking();
   const myHandle = useMyHandle();
 
   const isMe = !!myHandle && myHandle.toLowerCase() === handle.toLowerCase();
-  const goToRats = () => router.replace('/friends');
+  const goToRats = () => router.replace('/rats' as any);
 
   // Looks them up and adds them once, on arrival — remembering whether they were already a rat.
+  // `addedAs` is the rat's name once added (a guest's own name, if they were linked to one).
   const [found, setFound] = useState<{ handle: string; account: AccountMatch | null; wasAlreadyAdded: boolean } | null>(null);
+  const [addedAs, setAddedAs] = useState<string | null>(null);
+  const add = (a: AccountMatch) => asking.add(a, (name) => { mediumHaptic(); setAddedAs(name); });
   useEffect(() => {
     if (isMe) return;
     let cancelled = false;
     findAccountByHandle(handle).then((account) => {
       if (cancelled) return;
       const wasAlreadyAdded = !!account && useSplitStore.getState().friends.some((f) => f.userId === account.id);
-      if (account && !wasAlreadyAdded) { mediumHaptic(); addAccount(account); }
+      setAddedAs(null);
+      if (account && !wasAlreadyAdded) add(account);
       setFound({ handle, account, wasAlreadyAdded });
     });
     return () => { cancelled = true; };
   }, [handle, isMe]);
   const account = found?.handle === handle ? found.account : undefined;
   const wasAlreadyAdded = !!found?.wasAlreadyAdded;
+  const status = wasAlreadyAdded ? 'Already one of your rats.'
+    : !addedAs ? null
+    : addedAs.toLowerCase() === account?.displayName.toLowerCase() ? 'Added to your rats!'
+    : `Linked to your rat ${addedAs}.`;
 
   let body: React.ReactNode;
   if (isMe) {
@@ -67,7 +75,9 @@ export default function AddRatScreen() {
           <Text style={s.title}>{account.displayName}</Text>
           <Text style={s.handle}>@{account.username}</Text>
         </View>
-        <Text style={s.body}>{wasAlreadyAdded ? 'Already one of your rats.' : 'Added to your rats!'}</Text>
+        {status
+          ? <Text style={s.body}>{status}</Text>
+          : <Button variant="primary" size="big" label="Add to my rats" onPress={() => add(account)} style={s.button} />}
         <Button variant="primary" size="big" label="See my rats" onPress={goToRats} style={s.button} />
         <Button variant="secondary" size="big" label="Done" onPress={() => router.replace('/')} style={s.button} />
       </>
@@ -78,6 +88,7 @@ export default function AddRatScreen() {
     <SafeAreaView style={s.safe} edges={['bottom']}>
       <Stack.Screen options={{ title: '' }} />
       <View style={s.center}>{body}</View>
+      {asking.modal}
     </SafeAreaView>
   );
 }
@@ -85,7 +96,7 @@ export default function AddRatScreen() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
-  title: { ...Type.h2, color: C.text, textAlign: 'center' },
+  title: { ...Type.h3, color: C.text, textAlign: 'center' },
   handle: { ...Type.cardDesc, color: C.textSub },
   body: { ...Type.bodySmall, color: C.textSub, textAlign: 'center' },
   button: { alignSelf: 'stretch' },

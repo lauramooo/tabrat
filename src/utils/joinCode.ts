@@ -19,5 +19,5 @@ export function joinLink(code: string): string {
 // The one invite text for bills, trips and homes.
 export function joinInviteMessage(kind: 'bill' | 'trip' | 'home', code: string, name?: string): string {
   const what = kind === 'bill' ? 'bill split' : `${kind}${name ? ` "${name}"` : ''}`;
-  return `Join my ${what} on Tab Rat! Tap to join: ${joinLink(code)}\n(or enter code ${code})`;
+  return `Join my ${what} on Tab Rat! Tap to join: ${joinLink(code)}\n(or enter tab code ${code})`;
 }

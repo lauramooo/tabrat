@@ -1,22 +1,32 @@
 import { StyleSheet, View } from 'react-native';
 import { Button } from './Button';
 
-export type GroupTab = 'dashboard' | 'expenses';
+export type GroupTab = 'expenses' | 'balance';
 
-// The Dashboard | Expenses switch at the top of a trip or home — the same pill chips as the
-// Feed's filter row, so it reads as "two views of this trip" rather than a button that opens a
-// new page. Shared by trip/[id], trip/expenses, home/[id], and home/expenses.
-export function GroupTabs({ active, onSelect }: { active: GroupTab; onSelect: (tab: GroupTab) => void }) {
+const TABS: { key: GroupTab; label: string }[] = [
+  { key: 'expenses', label: 'Expenses' },
+  { key: 'balance', label: 'Balance' },
+];
+
+// The Expenses | Balance chips at the top of a trip or home — the same pill chips as the
+// Tabs page's filter row.
+export function GroupTabs({ active, onSelect, right }: {
+  active: GroupTab; onSelect: (tab: GroupTab) => void;
+  /** Sits at the other end of the row (the currency a trip is shown in). */
+  right?: React.ReactNode;
+}) {
   return (
     <View style={s.row}>
-      <Button variant="filter" size="small" active={active === 'dashboard'} label="Dashboard"
-        onPress={() => { if (active !== 'dashboard') onSelect('dashboard'); }} />
-      <Button variant="filter" size="small" active={active === 'expenses'} label="Expenses"
-        onPress={() => { if (active !== 'expenses') onSelect('expenses'); }} />
+      {TABS.map((t) => (
+        <Button key={t.key} variant="filter" size="small" active={active === t.key} label={t.label}
+          onPress={() => { if (active !== t.key) onSelect(t.key); }} />
+      ))}
+      {!!right && <View style={s.right}>{right}</View>}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 12 },
+  right: { marginLeft: 'auto' },
 });

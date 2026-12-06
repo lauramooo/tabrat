@@ -7,12 +7,14 @@ import { Text } from '@/components/design/Text';
 
 // Shared person/friend chip: selected = light fill, unselected = no fill — always black stroke + black text.
 export function PersonChip({
-  name, index, selected = true, removable = false, size = 'md', onPress, style,
+  name, index, selected = true, removable = false, muted = false, size = 'md', onPress, style,
 }: {
   name: string;
   index: number;
   selected?: boolean;
   removable?: boolean;
+  /** The text boxes' fill in place of the colored one (the currency chips). */
+  muted?: boolean;
   size?: 'sm' | 'md';
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -28,7 +30,7 @@ export function PersonChip({
       onPress={onPress}
       activeOpacity={0.7}
       style={[
-        { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, borderWidth: 1.5, borderColor: C.text, backgroundColor: selected ? bg : 'transparent' },
+        { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, borderWidth: 1.5, borderColor: C.text, backgroundColor: muted ? C.card : selected ? bg : 'transparent' },
         sizeStyle,
         style,
       ]}

@@ -1,23 +1,26 @@
+import { enqueue, flushOutbox, type Mutation } from '@/lib/outbox';
 import { supabase } from '@/lib/supabase';
-import type { Group, Home, SettlePayment, SplitRecord, Trip } from '@/types';
-import { errorMessage } from '@/utils/errors';
+import { syncUserId } from '@/lib/syncSession';
+import type { Home, SettlePayment, SplitRecord, Trip } from '@/types';
 
-// Best-effort background sync to Supabase. Local Zustand/AsyncStorage state (written by the
-// store's `set()` calls) is always the source of truth for the UI — these calls fire after that,
-// fail silently (logged only), and are pure no-ops with zero network activity when signed out.
-// No retry queue / offline mutation log — a dropped write is picked up by the next successful
-// sync of that same row, not retried individually.
+// Background sync to Supabase. Local Zustand/AsyncStorage state (written by the store's `set()`
+// calls) still updates first, so nothing in the UI waits on the network — but these calls are no
+// longer fire-and-forget. Each one is queued in the outbox (src/lib/outbox.ts), retried with
+// backoff until the server acknowledges it, and shown as pending (or failed, after the attempt
+// cap) wherever the row appears, instead of a dropped write being lost in a console warning.
+//
+// Signed out, every syncX() below is a no-op with zero network activity and nothing queued.
 
-export let syncUserId: string | null = null;
-export function setSyncUserId(id: string | null) {
-  syncUserId = id;
-}
+export { setSyncUserId, setSyncUserName, syncUserId, syncUserName } from '@/lib/syncSession';
 
-function guarded(fn: (uid: string) => PromiseLike<{ error: unknown }>) {
-  if (!syncUserId) return;
-  Promise.resolve(fn(syncUserId)).then(({ error }) => {
-    if (error) console.warn('[sync]', errorMessage(error, String(error)));
-  }).catch((e) => console.warn('[sync]', errorMessage(e, String(e))));
+// `row` is the `table:id` whose pending state the UI reads, and which the pull protects from being
+// overwritten by the server's older copy. Null when a write spans rows (e.g. reopening a pair's
+// settle-up), which is why those are flushed before a pull rather than merged around it.
+function queue(key: string, row: string | null, build: (uid: string) => Mutation) {
+  const uid = syncUserId;
+  if (!uid) return;
+  enqueue({ key, uid, row, mutation: build(uid) });
+  void flushOutbox();
 }
 
 export const isUploadedUrl = (uri?: string | null): uri is string => !!uri && /^https?:\/\//.test(uri);
@@ -25,82 +28,85 @@ export const isUploadedUrl = (uri?: string | null): uri is string => !!uri && /^
 // -- Trips ------------------------------------------------------------------
 
 export function syncUpsertTrip(trip: Trip) {
-  guarded((user_id) => supabase.from('trips').upsert({
-    id: trip.id, user_id, name: trip.name, emoji: trip.emoji,
-    start_date: trip.startDate, end_date: trip.endDate, created_at: trip.createdAt,
-    people: trip.people, status: trip.status, currency: trip.currency, currencies: trip.currencies,
-    budget: trip.budget, group_budget: trip.groupBudget, join_code: trip.joinCode,
-    // Only once someone's linked, so trips without links don't depend on migration 0012's column.
-    ...(trip.personLinks && Object.keys(trip.personLinks).length > 0 && { person_links: trip.personLinks }),
-    // Only once a photo's uploaded or removed, so trips without one don't depend on migration 0013's
-    // column — and never a device-local file: URI, which nobody else could load.
-    ...((trip.photoUri === null || isUploadedUrl(trip.photoUri)) && { photo_url: trip.photoUri }),
+  queue(`upsert:trips:${trip.id}`, `trips:${trip.id}`, (user_id) => ({
+    kind: 'upsert', table: 'trips',
+    row: {
+      id: trip.id, user_id, name: trip.name, emoji: trip.emoji,
+      start_date: trip.startDate, end_date: trip.endDate, created_at: trip.createdAt,
+      people: trip.people, status: trip.status, currency: trip.currency, currencies: trip.currencies,
+      budget: trip.budget, group_budget: trip.groupBudget, join_code: trip.joinCode,
+      // Only once someone's linked, so trips without links don't depend on migration 0012's column.
+      ...(trip.personLinks && Object.keys(trip.personLinks).length > 0 && { person_links: trip.personLinks }),
+      // Only once a photo's uploaded or removed, so trips without one don't depend on migration 0013's
+      // column — and never a device-local file: URI, which nobody else could load.
+      ...((trip.photoUri === null || isUploadedUrl(trip.photoUri)) && { photo_url: trip.photoUri }),
+    },
   }));
 }
 export function syncDeleteTrip(id: string) {
-  guarded(() => supabase.from('trips').delete().eq('id', id));
+  queue(`delete:trips:${id}`, `trips:${id}`, () => ({ kind: 'delete', table: 'trips', match: { id } }));
 }
 
 // -- Homes --------------------------------------------------------------------
 
 export function syncUpsertHome(home: Home) {
-  guarded((user_id) => supabase.from('homes').upsert({
-    id: home.id, user_id, name: home.name, emoji: home.emoji, members: home.members,
-    created_at: home.createdAt, end_date: home.endDate, currency: home.currency, status: home.status,
-    join_code: home.joinCode,
-    ...(home.personLinks && Object.keys(home.personLinks).length > 0 && { person_links: home.personLinks }),
+  queue(`upsert:homes:${home.id}`, `homes:${home.id}`, (user_id) => ({
+    kind: 'upsert', table: 'homes',
+    row: {
+      id: home.id, user_id, name: home.name, emoji: home.emoji, members: home.members,
+      created_at: home.createdAt, end_date: home.endDate, currency: home.currency, status: home.status,
+      join_code: home.joinCode,
+      ...(home.personLinks && Object.keys(home.personLinks).length > 0 && { person_links: home.personLinks }),
+      // As for trips: only an uploaded or removed photo, never a device-local file: URI.
+      ...((home.photoUri === null || isUploadedUrl(home.photoUri)) && { photo_url: home.photoUri }),
+    },
   }));
 }
 export function syncDeleteHome(id: string) {
-  guarded(() => supabase.from('homes').delete().eq('id', id));
-}
-
-// -- Groups ---------------------------------------------------------------------
-
-export function syncUpsertGroup(group: Group) {
-  guarded((user_id) => supabase.from('groups').upsert({
-    id: group.id, user_id, name: group.name, icon: group.icon, members: group.members,
-  }));
-}
-export function syncDeleteGroup(id: string) {
-  guarded(() => supabase.from('groups').delete().eq('id', id));
+  queue(`delete:homes:${id}`, `homes:${id}`, () => ({ kind: 'delete', table: 'homes', match: { id } }));
 }
 
 // -- Friends ----------------------------------------------------------------------
 
 export function syncUpsertFriend(friend: { id: string; name: string; userId?: string }) {
-  guarded((user_id) => supabase.from('friends').upsert({
-    id: friend.id, user_id, name: friend.name,
-    ...(friend.userId && { linked_user_id: friend.userId }),
+  queue(`upsert:friends:${friend.id}`, `friends:${friend.id}`, (user_id) => ({
+    kind: 'upsert', table: 'friends',
+    row: {
+      id: friend.id, user_id, name: friend.name,
+      ...(friend.userId && { linked_user_id: friend.userId }),
+    },
   }));
 }
 export function syncDeleteFriend(id: string) {
-  guarded(() => supabase.from('friends').delete().eq('id', id));
+  queue(`delete:friends:${id}`, `friends:${id}`, () => ({ kind: 'delete', table: 'friends', match: { id } }));
 }
 
 // -- Split records (tabs / trip expenses / home expenses — one shared shape) ------
 
 export function syncUpsertSplitRecord(r: SplitRecord) {
-  guarded((user_id) => supabase.from('split_records').upsert({
-    id: r.id, user_id, date: r.date, restaurant_name: r.restaurantName, receipt_date: r.receiptDate,
-    total: r.total, people: r.people, item_count: r.itemCount, items: r.items ?? null,
-    full_people: r.fullPeople ?? null, extra_charges: r.extraCharges ?? null, tax: r.tax, tip: r.tip,
-    // A web data: URI is the whole photo (hundreds of KB) — kept locally only, not in this row.
-    image_uri: r.imageUri?.startsWith('data:') ? null : r.imageUri, paid_by_id: r.paidById, paid_by_name: r.paidByName,
-    // null, not undefined, so unlinking a bill from its trip/home clears the column remotely too.
-    trip_id: r.tripId ?? null, home_id: r.homeId ?? null, person_amounts: r.personAmounts ?? null,
-    // null, not undefined, so taking a category off an expense clears it remotely too.
-    expense_category: r.expenseCategory ?? null, status: r.status, currency: r.currency,
-    payers: r.payers ?? null, payment_statuses: r.paymentStatuses ?? null, source: r.source,
-    join_code: r.joinCode,
-    // Only sent once set, so rows without a range don't depend on migration 0009's column.
-    ...(r.receiptEndDate !== undefined && { receipt_end_date: r.receiptEndDate }),
-    // Gift split (migration 0010) — sent whenever set, including empty, so removing a gift clears it.
-    ...(r.coveredPeople !== undefined && { covered_people: r.coveredPeople, covered_by: r.coveredBy ?? [] }),
+  queue(`upsert:split_records:${r.id}`, `split_records:${r.id}`, (user_id) => ({
+    kind: 'upsert', table: 'split_records',
+    row: {
+      id: r.id, user_id, date: r.date, restaurant_name: r.restaurantName, receipt_date: r.receiptDate,
+      total: r.total, people: r.people, item_count: r.itemCount, items: r.items ?? null,
+      full_people: r.fullPeople ?? null, extra_charges: r.extraCharges ?? null, tax: r.tax, tip: r.tip,
+      // A web data: URI is the whole photo (hundreds of KB) — kept locally only, not in this row.
+      image_uri: r.imageUri?.startsWith('data:') ? null : r.imageUri, paid_by_id: r.paidById, paid_by_name: r.paidByName,
+      // null, not undefined, so unlinking a bill from its trip/home clears the column remotely too.
+      trip_id: r.tripId ?? null, home_id: r.homeId ?? null, person_amounts: r.personAmounts ?? null,
+      // null, not undefined, so taking a category off an expense clears it remotely too.
+      expense_category: r.expenseCategory ?? null, status: r.status, currency: r.currency,
+      payers: r.payers ?? null, payment_statuses: r.paymentStatuses ?? null, source: r.source,
+      join_code: r.joinCode,
+      // Only sent once set, so rows without a range don't depend on migration 0009's column.
+      ...(r.receiptEndDate !== undefined && { receipt_end_date: r.receiptEndDate }),
+      // Gift split (migration 0010) — sent whenever set, including empty, so removing a gift clears it.
+      ...(r.coveredPeople !== undefined && { covered_people: r.coveredPeople, covered_by: r.coveredBy ?? [] }),
+    },
   }));
 }
 export function syncDeleteSplitRecord(id: string) {
-  guarded(() => supabase.from('split_records').delete().eq('id', id));
+  queue(`delete:split_records:${id}`, `split_records:${id}`, () => ({ kind: 'delete', table: 'split_records', match: { id } }));
 }
 
 // -- Trip / home payments ("mark as paid" settle-up entries) ----------------------
@@ -110,57 +116,79 @@ export function syncDeleteSplitRecord(id: string) {
 // "paid" comes back on the next pull. Clearing a whole trip/home only takes this account's own rows.
 
 export function syncUpsertTripPayment(p: SettlePayment & { tripId: string }) {
-  guarded((user_id) => supabase.from('trip_payments').upsert({
-    id: p.id, user_id, trip_id: p.tripId, from_name: p.from, to_name: p.to, amount: p.amount, date: p.date,
-    recorded_by: p.recordedBy ?? null, confirmed: p.confirmed ?? true,
+  queue(`upsert:trip_payments:${p.id}`, `trip_payments:${p.id}`, (user_id) => ({
+    kind: 'upsert', table: 'trip_payments',
+    row: {
+      id: p.id, user_id, trip_id: p.tripId, from_name: p.from, to_name: p.to, amount: p.amount, date: p.date,
+      recorded_by: p.recordedBy ?? null, confirmed: p.confirmed ?? true,
+    },
   }));
 }
 export function syncConfirmTripPayment(id: string) {
-  guarded(() => supabase.from('trip_payments').update({ confirmed: true }).eq('id', id));
+  queue(`update:trip_payments:${id}`, `trip_payments:${id}`, () => ({
+    kind: 'update', table: 'trip_payments', patch: { confirmed: true }, match: { id },
+  }));
 }
 export function syncUpdateTripPaymentAmount(id: string, amount: number) {
-  guarded(() => supabase.from('trip_payments').update({ amount }).eq('id', id));
+  queue(`update:trip_payments:${id}`, `trip_payments:${id}`, () => ({
+    kind: 'update', table: 'trip_payments', patch: { amount }, match: { id },
+  }));
 }
 export function syncDeleteTripPaymentsFor(tripId: string, from?: string, to?: string) {
-  guarded((user_id) => {
-    let q = supabase.from('trip_payments').delete().eq('trip_id', tripId);
-    if (from === undefined) q = q.eq('user_id', user_id);
-    if (from !== undefined) q = q.eq('from_name', from);
-    if (to !== undefined) q = q.eq('to_name', to);
-    return q;
-  });
+  queue(`delete:trip_payments:for:${tripId}:${from ?? '*'}:${to ?? '*'}`, null, (user_id) => ({
+    kind: 'delete', table: 'trip_payments',
+    match: {
+      trip_id: tripId,
+      ...(from === undefined && { user_id }),
+      ...(from !== undefined && { from_name: from }),
+      ...(to !== undefined && { to_name: to }),
+    },
+  }));
 }
 
 export function syncDeleteTripPaymentsById(ids: string[]) {
   if (ids.length === 0) return;
-  guarded(() => supabase.from('trip_payments').delete().in('id', ids));
+  queue(`delete:trip_payments:ids:${ids.join(',')}`, null, () => ({
+    kind: 'delete', table: 'trip_payments', match: {}, inIds: ids,
+  }));
 }
 
 export function syncUpsertHomePayment(p: SettlePayment & { homeId: string }) {
-  guarded((user_id) => supabase.from('home_payments').upsert({
-    id: p.id, user_id, home_id: p.homeId, from_name: p.from, to_name: p.to, amount: p.amount, date: p.date,
-    recorded_by: p.recordedBy ?? null, confirmed: p.confirmed ?? true,
+  queue(`upsert:home_payments:${p.id}`, `home_payments:${p.id}`, (user_id) => ({
+    kind: 'upsert', table: 'home_payments',
+    row: {
+      id: p.id, user_id, home_id: p.homeId, from_name: p.from, to_name: p.to, amount: p.amount, date: p.date,
+      recorded_by: p.recordedBy ?? null, confirmed: p.confirmed ?? true,
+    },
   }));
 }
 export function syncConfirmHomePayment(id: string) {
-  guarded(() => supabase.from('home_payments').update({ confirmed: true }).eq('id', id));
+  queue(`update:home_payments:${id}`, `home_payments:${id}`, () => ({
+    kind: 'update', table: 'home_payments', patch: { confirmed: true }, match: { id },
+  }));
 }
 export function syncUpdateHomePaymentAmount(id: string, amount: number) {
-  guarded(() => supabase.from('home_payments').update({ amount }).eq('id', id));
+  queue(`update:home_payments:${id}`, `home_payments:${id}`, () => ({
+    kind: 'update', table: 'home_payments', patch: { amount }, match: { id },
+  }));
 }
 export function syncDeleteHomePaymentsFor(homeId: string, from?: string, to?: string) {
-  guarded((user_id) => {
-    let q = supabase.from('home_payments').delete().eq('home_id', homeId);
-    if (from === undefined) q = q.eq('user_id', user_id);
-    if (from !== undefined) q = q.eq('from_name', from);
-    if (to !== undefined) q = q.eq('to_name', to);
-    return q;
-  });
+  queue(`delete:home_payments:for:${homeId}:${from ?? '*'}:${to ?? '*'}`, null, (user_id) => ({
+    kind: 'delete', table: 'home_payments',
+    match: {
+      home_id: homeId,
+      ...(from === undefined && { user_id }),
+      ...(from !== undefined && { from_name: from }),
+      ...(to !== undefined && { to_name: to }),
+    },
+  }));
 }
 
 export function syncDeleteHomePaymentsById(ids: string[]) {
   if (ids.length === 0) return;
-  guarded(() => supabase.from('home_payments').delete().in('id', ids));
+  queue(`delete:home_payments:ids:${ids.join(',')}`, null, () => ({
+    kind: 'delete', table: 'home_payments', match: {}, inIds: ids,
+  }));
 }
 
 // -- Profile: category lists + default currency (one row per user, not per item) --
@@ -168,29 +196,37 @@ export function syncDeleteHomePaymentsById(ids: string[]) {
 export function syncProfileCategories(patch: Partial<{
   expenseCategories: string[]; homeExpenseCategories: string[]; itemCategories: string[]; defaultCurrency: string;
 }>) {
-  guarded((user_id) => supabase.from('profiles').update({
-    ...(patch.expenseCategories && { expense_categories: patch.expenseCategories }),
-    ...(patch.homeExpenseCategories && { home_expense_categories: patch.homeExpenseCategories }),
-    ...(patch.itemCategories && { item_categories: patch.itemCategories }),
-    ...(patch.defaultCurrency && { default_currency: patch.defaultCurrency }),
-  }).eq('id', user_id));
+  queue('update:profiles', null, (user_id) => ({
+    kind: 'update', table: 'profiles', match: { id: user_id },
+    patch: {
+      ...(patch.expenseCategories && { expense_categories: patch.expenseCategories }),
+      ...(patch.homeExpenseCategories && { home_expense_categories: patch.homeExpenseCategories }),
+      ...(patch.itemCategories && { item_categories: patch.itemCategories }),
+      ...(patch.defaultCurrency && { default_currency: patch.defaultCurrency }),
+    },
+  }));
 }
 
 // -- Profile: display name / photo (today raw AsyncStorage keys, not store state) --
 
 export function syncProfileIdentity(patch: Partial<{ displayName: string; photoUrl: string | null }>) {
-  guarded((user_id) => supabase.from('profiles').update({
-    ...(patch.displayName !== undefined && { display_name: patch.displayName }),
-    ...(patch.photoUrl !== undefined && { photo_url: patch.photoUrl }),
-  }).eq('id', user_id));
+  // Same key as syncProfileCategories: one row, so the two patches merge into one write.
+  queue('update:profiles', null, (user_id) => ({
+    kind: 'update', table: 'profiles', match: { id: user_id },
+    patch: {
+      ...(patch.displayName !== undefined && { display_name: patch.displayName }),
+      ...(patch.photoUrl !== undefined && { photo_url: patch.photoUrl }),
+    },
+  }));
 }
 
 // -- Join by code (trip/home/bill share codes) -------------------------------------
 
+// Not queued: this is a request whose answer the caller needs now, not a write to replay later.
 export async function joinByCode(code: string): Promise<{ kind: 'trip' | 'home' | 'bill'; itemId: string }> {
   const { data, error } = await supabase.rpc('join_by_code', { code });
   if (error) throw error;
   const row = Array.isArray(data) ? data[0] : data;
-  if (!row) throw new Error('Invalid code');
+  if (!row) throw new Error('Invalid tab code');
   return { kind: row.kind, itemId: row.item_id };
 }

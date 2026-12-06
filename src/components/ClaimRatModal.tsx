@@ -52,7 +52,7 @@ export function ClaimRatModal({ kind, id, names, links }: {
 }
 
 const s = StyleSheet.create({
-  title: { ...Type.h2, color: C.text },
+  title: { ...Type.h3, color: C.text },
   desc: { ...Type.cardDesc, color: C.textSub },
   name: { ...Type.cardTitle, color: C.text, flex: 1 },
 });

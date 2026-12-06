@@ -62,3 +62,19 @@ export function useExchangeRates(base: string, enabled: boolean): Record<string,
   }, [base, enabled]);
   return rates;
 }
+
+// useExchangeRates for several bases at once (one per multi-currency trip) — rates[base], null
+// until fetched. `bases` is compared by value, so a fresh array each render doesn't refetch.
+export function useExchangeRatesFor(bases: string[]): Record<string, Record<string, number> | null> {
+  const [rates, setRates] = useState<Record<string, Record<string, number> | null>>({});
+  const key = [...new Set(bases)].sort().join(',');
+  useEffect(() => {
+    if (!key) return;
+    let cancelled = false;
+    for (const base of key.split(',')) {
+      getExchangeRates(base).then((r) => { if (!cancelled) setRates((prev) => ({ ...prev, [base]: r })); });
+    }
+    return () => { cancelled = true; };
+  }, [key]);
+  return rates;
+}

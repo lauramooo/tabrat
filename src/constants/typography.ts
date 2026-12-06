@@ -1,6 +1,6 @@
 export const Type = {
   // The big brand wordmark treatment ("TAB RAT") shared by the Welcome and sign-in screens —
-  // distinct from `display`, which is an in-app screen header (e.g. Feed's "Feed" title).
+  // distinct from `display`, which is an in-app screen header (e.g. the "Tabs" title).
   hero:         { fontFamily: 'Poppins_900Black',    fontSize: 40 },
   display:      { fontFamily: 'Poppins_900Black',    fontSize: 36 },
   h1:           { fontFamily: 'Poppins_900Black',    fontSize: 27 },

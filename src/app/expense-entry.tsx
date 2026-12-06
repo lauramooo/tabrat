@@ -292,7 +292,7 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 18, paddingTop: 10, paddingBottom: 6, gap: 10,
   },
-  titleText: { color: C.text, ...Type.h1, letterSpacing: 0.5 },
+  titleText: { color: C.text, ...Type.h3, letterSpacing: 0.5 },
   titleInput: {
     color: C.text, ...Type.h1, letterSpacing: 0.5,
     padding: 0, borderBottomWidth: 2, borderBottomColor: C.primary, paddingBottom: 2,
@@ -381,7 +381,7 @@ const s = StyleSheet.create({
 
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   modalCard: { backgroundColor: C.bg, borderRadius: 20, padding: 24, width: '100%', maxWidth: 400, gap: 12 },
-  modalTitle: { color: C.text, ...Type.h2, letterSpacing: 0.5 },
+  modalTitle: { color: C.text, ...Type.h3, letterSpacing: 0.5 },
   modalLabel: { color: C.textSub, fontSize: 11, fontFamily: 'Poppins_500Medium', marginBottom: 6 },
   modalInput: {},
   modalSubtotal: { color: C.textSub, ...Type.cardDesc, textAlign: 'right' },

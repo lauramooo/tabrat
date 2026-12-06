@@ -2,19 +2,23 @@ import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Screens that stay mounted (the Feed and Trips tabs) must see a new name/photo the moment it's
+// Screens that stay mounted (the Home and Tabs tabs) must see a new name/photo the moment it's
 // saved, not just on their next mount — so settings.tsx's storage writes announce the key here.
 const profileListeners = new Set<(key: string) => void>();
 export function notifyProfileChange(key: string) {
   profileListeners.forEach((fn) => fn(key));
 }
 
+// Last value read per key, so a newly mounted screen starts with it instead of flashing empty.
+const lastRead = new Map<string, string | null>();
+
 function useProfileValue(key: string): string | null {
-  const [value, setValue] = useState<string | null>(null);
+  const [value, setValue] = useState<string | null>(lastRead.get(key) ?? null);
   useEffect(() => {
     const read = async () => {
       try {
         const v = Platform.OS === 'web' ? localStorage.getItem(key) : await AsyncStorage.getItem(key);
+        lastRead.set(key, v || null);
         setValue(v || null);
       } catch {}
     };

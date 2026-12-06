@@ -26,7 +26,8 @@ export function Button({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm,
   };
   const sizeStyle: ViewStyle =
-    size === 'small' ? { paddingHorizontal: 12, height: 32, borderRadius: Radius.pill }
+    // Small buttons fit their label wherever they sit; `style` can move one (alignSelf), not widen it.
+    size === 'small' ? { alignSelf: 'center', paddingHorizontal: 12, height: 32, borderRadius: Radius.pill }
     : { alignSelf: 'stretch', height: BIG_HEIGHT, borderRadius: Radius.pill, paddingHorizontal: Spacing.md };
 
   let bg = 'transparent';

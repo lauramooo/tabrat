@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Image, Platform, StyleSheet, View } from 'react-native';
 import { Card, CenteredModal, IconBadge } from '@/components/design';
 import { CameraIcon, PhotoIcon, TrashIcon } from '@/components/FigmaIcons';
-import { PhotoCropModal, type CropSource } from '@/components/PhotoCropModal';
+import { PhotoCropModal, type CropShape, type CropSource } from '@/components/PhotoCropModal';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { lightHaptic } from '@/utils/haptics';
@@ -14,10 +14,12 @@ type Source = 'library' | 'camera';
 
 // The "Take photo / Upload photo / Remove photo" pop-up behind every photo picker (profile, trip),
 // so they all look and behave the same. The photo then goes through "Move and scale" to pick exactly
-// what shows in the circle, and comes back square-cropped with base64 for uploading.
-export function PhotoSourceModal({ visible, title, onClose, onPicked, onRemove }: {
+// what shows in its circle or cover, and comes back cropped to that with base64 for uploading.
+export function PhotoSourceModal({ visible, title, shape = 'circle', onClose, onPicked, onRemove }: {
   visible: boolean;
   title: string;
+  /** What the photo is framed in: a circle (profile pictures) or a trip or home's cover. */
+  shape?: CropShape;
   onClose: () => void;
   onPicked: (photo: PickedPhoto) => void;
   /** Shows "Remove photo" — pass only when there's a photo to remove. */
@@ -27,6 +29,8 @@ export function PhotoSourceModal({ visible, title, onClose, onPicked, onRemove }
   // choice waits for onDismiss there; Android/web can open it straight away.
   const pendingPick = useRef<Source | null>(null);
   const [cropSource, setCropSource] = useState<CropSource | null>(null);
+  // Where the photo being framed came from, so "Change photo" goes back there.
+  const [from, setFrom] = useState<Source>('library');
 
   const pick = async (source: Source) => {
     let result;
@@ -39,6 +43,7 @@ export function PhotoSourceModal({ visible, title, onClose, onPicked, onRemove }
     }
     if (!result.canceled && result.assets[0]) {
       const { uri, width, height } = result.assets[0];
+      setFrom(source);
       if (width && height) { setCropSource({ uri, width, height }); return; }
       Image.getSize(uri, (w, h) => setCropSource({ uri, width: w, height: h }));
     }
@@ -81,13 +86,15 @@ export function PhotoSourceModal({ visible, title, onClose, onPicked, onRemove }
         )}
       </View>
     </CenteredModal>
-    <PhotoCropModal key={cropSource?.uri} source={cropSource} onCancel={() => setCropSource(null)}
+    {/* "Change photo" picks over the top of this, so backing out of the picker keeps the current one. */}
+    <PhotoCropModal source={cropSource} shape={shape} changeLabel={from === 'camera' ? 'Retake photo' : 'Change photo'}
+      onChange={() => pick(from)} onCancel={() => setCropSource(null)}
       onDone={(photo) => { setCropSource(null); onPicked(photo); }} />
     </>
   );
 }
 
 const s = StyleSheet.create({
-  title: { ...Type.h2, color: C.text, lineHeight: 26 },
+  title: { ...Type.h3, color: C.text, lineHeight: 26 },
   rowTitle: { ...Type.cardTitle, color: C.text },
 });

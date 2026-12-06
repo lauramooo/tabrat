@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import { AlertIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import type { SplitRecord } from '@/types';
 import { Card } from './Card';
@@ -31,7 +32,9 @@ export function MissingPayerNotice({ expenses, onOpen }: {
 }
 
 const s = StyleSheet.create({
-  wrap: { gap: 8, marginBottom: 12 },
+  // Same horizontal inset as the sections below it on both balance screens, so the cards line up
+  // with "who owes who" instead of running to the screen edge.
+  wrap: { gap: Spacing.sm, marginBottom: Spacing.md, paddingHorizontal: Spacing.lg },
   title: { ...Type.cardTitle, color: C.text },
   desc: { ...Type.cardDesc, color: C.textSub },
 });

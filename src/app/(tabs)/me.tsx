@@ -2,21 +2,21 @@ import { PressBtn } from '@/components/PressBtn';
 import { PhotoSourceModal, type PickedPhoto } from '@/components/PhotoSourceModal';
 import { ProfilePhotoButton } from '@/components/ProfilePhotoButton';
 import {
-  BugIcon, CheckCircleIcon, QrCodeIcon, SendIcon, LightbulbIcon, LogoutIcon, MessageBubbleIcon, MoneyIcon,
-  SettingsIcon, UserIcon, UserMultipleIcon,
+  BugIcon, QrCodeIcon, SendIcon, LightbulbIcon, LogoutIcon, MessageBubbleIcon, MoneyIcon,
+  SettingsIcon, UserIcon,
 } from '@/components/FigmaIcons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, CenteredModal, CircleIconButton, Divider, EditableTitle, IconBadge, SectionLabel } from '@/components/design';
+import { Button, Card, CenteredModal, CircleIconButton, CurrencyPickerList, EditableTitle, IconBadge, SectionLabel } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { supabase } from '@/lib/supabase';
 import { uploadProfilePhoto } from '@/lib/accountPhotos';
 import { syncProfileIdentity } from '@/lib/sync';
 import { useSplitStore } from '@/store/useSplitStore';
-import { CURRENCIES, PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, getStorageItem, setStorageItem } from '@/app/settings';
+import { PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, getStorageItem, setStorageItem } from '@/app/settings';
 import { lightHaptic, selectionHaptic } from '@/utils/haptics';
 import { useInviteRats } from '@/utils/useInviteRats';
 import { Text } from '@/components/design/Text';
@@ -27,7 +27,7 @@ const SUPPORT_EMAIL = 'miss.lauramolano@gmail.com';
 // navigating THIS tab away: if the browser's popup blocker rejects the new-tab attempt, some
 // browsers fall back to same-tab navigation, and since mailto: isn't a real page, the resulting
 // cancelled/failed navigation can reset this single-page app back to its default route — which is
-// exactly the "ends up on Feed" bug this was reported as. A hidden iframe sidesteps that entirely:
+// exactly the "ends up on the wrong screen" bug this was reported as. A hidden iframe sidesteps that entirely:
 // setting its src to a mailto: URL still hands off to the OS mail client, but the attempt is
 // scoped to the isolated iframe's own browsing context, so it can never affect (or be blocked in
 // a way that falls back to) this tab's own location. Native doesn't have this problem; mailto:
@@ -64,7 +64,7 @@ function NavCard({ Icon, badgeBg, badgeFg, label, sub, onPress }: {
 
 export default function MeScreen() {
   const router = useRouter();
-  const { friends, groups, defaultCurrency, setDefaultCurrency } = useSplitStore();
+  const { friends, defaultCurrency, setDefaultCurrency } = useSplitStore();
   const { invite, copied } = useInviteRats();
   const scrollRef = useRef<ScrollView>(null);
   useFocusEffect(useCallback(() => { scrollRef.current?.scrollTo({ y: 0, animated: false }); }, []));
@@ -134,14 +134,7 @@ export default function MeScreen() {
             badgeBg={C.tripBg} badgeFg={C.tripFg}
             label="Rats"
             sub={friends.length > 0 ? `${friends.length} rat${friends.length !== 1 ? 's' : ''}` : 'Add rats'}
-            onPress={() => router.push('/friends')}
-          />
-          <NavCard
-            Icon={UserMultipleIcon}
-            badgeBg={C.tripBg} badgeFg={C.tripFg}
-            label="Groups"
-            sub={groups.length > 0 ? `${groups.length} group${groups.length !== 1 ? 's' : ''}` : 'Create a group'}
-            onPress={() => router.push('/groups')}
+            onPress={() => router.navigate('/rats' as any)}
           />
           <NavCard
             Icon={SendIcon}
@@ -212,27 +205,8 @@ export default function MeScreen() {
           <Text style={s.currencyHeaderTitle}>Currency</Text>
           <CircleIconButton variant="close" size={20} color={C.text} onPress={() => setCurrencyPickerVisible(false)} />
         </View>
-        <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>
-          {CURRENCIES.map((c, i) => (
-            <View key={c.code}>
-              {i > 0 && <Divider />}
-              <PressBtn
-                style={[s.currencyRow, defaultCurrency === c.code && s.currencyRowActive]}
-                onPress={() => { lightHaptic(); setDefaultCurrency(c.code); setCurrencyPickerVisible(false); }}
-                activeOpacity={0.7}
-              >
-                <Text style={s.currencySymbol}>{c.symbol}</Text>
-                <View style={{ flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
-                  <Text style={s.currencyCode}>{c.code}</Text>
-                  <Text style={s.currencyName} numberOfLines={1}>{c.name}</Text>
-                </View>
-                {defaultCurrency === c.code && (
-                  <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} />
-                )}
-              </PressBtn>
-            </View>
-          ))}
-        </ScrollView>
+        <CurrencyPickerList selected={[defaultCurrency ?? 'USD']}
+          onToggle={(code) => { lightHaptic(); setDefaultCurrency(code); setCurrencyPickerVisible(false); }} />
         </View>
       </CenteredModal>
     </SafeAreaView>
@@ -255,10 +229,5 @@ const s = StyleSheet.create({
 
   // Currency picker
   currencyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: C.border },
-  currencyHeaderTitle: { fontFamily: 'Poppins_900Black', fontSize: 20, color: C.text, lineHeight: 24 },
-  currencyRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 13 },
-  currencyRowActive: { backgroundColor: C.primaryDim },
-  currencySymbol: { width: 36, ...Type.pillLabel, color: C.primary, textAlign: 'center' },
-  currencyCode: { ...Type.pillLabel, color: C.text },
-  currencyName: { flex: 1, ...Type.cardDesc, color: C.textSub },
+  currencyHeaderTitle: { ...Type.h3, color: C.text, lineHeight: 26 },
 });

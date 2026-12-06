@@ -23,7 +23,7 @@ export function CenteredModal({
   title, onDismiss, children,
 }: {
   visible: boolean; onClose: () => void; maxWidth?: number; padding?: number; radius?: number;
-  /** Set false only when the content already has an equivalent dismiss control (e.g. DatePickerModal's Cancel/Done header). */
+  /** Set false only when the content already has an equivalent dismiss control (e.g. DateRangeCalendarModal's Cancel/Done header). */
   showClose?: boolean;
   /** Pass the modal's title element here (instead of as the first child) so it sits in a row with the
    * close button — flexbox guarantees they're vertically centered together no matter the title's font size. */

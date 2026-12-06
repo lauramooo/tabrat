@@ -26,13 +26,16 @@ function startOfDay(d: Date): Date {
 // earlier date than the current start just moves the start there (a receipt/trip is never planned
 // backwards, so "the earlier one is start" is always the right read of two taps).
 export function DateRangeCalendarModal({
-  visible, startDate, endDate, onConfirm, onClose,
+  visible, startDate, endDate, onConfirm, onClose, single = false, title,
 }: {
   visible: boolean;
   startDate: string;
   endDate?: string;
   onConfirm: (start: string, end: string) => void;
   onClose: () => void;
+  /** One date only (a bill's date) — every tap moves it, no ranges. */
+  single?: boolean;
+  title?: string;
 }) {
   const [draftStart, setDraftStart] = useState<Date | null>(null);
   const [draftEnd, setDraftEnd] = useState<Date | null>(null);
@@ -53,7 +56,7 @@ export function DateRangeCalendarModal({
   }, [visible, startDate, endDate]);
 
   const handleDayPress = (date: Date) => {
-    if (!draftStart || (draftStart && draftEnd)) {
+    if (single || !draftStart || draftEnd) {
       setDraftStart(date);
       setDraftEnd(null);
       return;
@@ -129,7 +132,7 @@ export function DateRangeCalendarModal({
         <PressBtn onPress={onClose}>
           <Text style={s.cancel}>Cancel</Text>
         </PressBtn>
-        <Text style={s.title}>Choose date(s)</Text>
+        <Text style={s.title}>{title ?? (single ? 'Choose date' : 'Choose date(s)')}</Text>
         <View style={{ width: 46 }} />
       </View>
 

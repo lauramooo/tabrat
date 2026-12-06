@@ -44,6 +44,15 @@ export async function saveTripPhoto(tripId: string, photo: { uri: string; base64
   if (url && useSplitStore.getState().trips.find((t) => t.id === tripId)?.photoUri === photo.uri) setTripPhoto(tripId, url);
 }
 
+// The same for a home's cover photo.
+export async function saveHomePhoto(homeId: string, photo: { uri: string; base64: string | null } | null) {
+  const { setHomePhoto } = useSplitStore.getState();
+  setHomePhoto(homeId, photo?.uri ?? null);
+  if (!photo?.base64) return;
+  const url = await uploadPhoto(photo.base64, `homes/${homeId}`);
+  if (url && useSplitStore.getState().homes.find((h) => h.id === homeId)?.photoUri === photo.uri) setHomePhoto(homeId, url);
+}
+
 // Fetches the current photos of the given linked accounts into the store's accountPhotos cache.
 export async function refreshAccountPhotos(ids: string[]) {
   const unique = [...new Set(ids)];

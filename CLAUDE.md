@@ -18,10 +18,22 @@ npx expo start --web    # start web only
 npm run android         # Android emulator
 npm run ios             # iOS simulator (macOS only)
 npm run lint            # expo lint
-npx tsc --noEmit        # type-check — a stable set of ~12 pre-existing errors is expected (module-resolution/implicit-any quirks in a few files); treat any NEW error as a real regression
+npx tsc --noEmit        # type-check — a stable set of ~6 pre-existing errors is expected (module-resolution/implicit-any quirks in a few files); treat any NEW error as a real regression
+./test/run.sh           # sync-layer tests — must stay green
 ```
 
-There is no test suite configured in this project.
+**Never add an entry to `package.json`'s `scripts`.** `packageJson:scripts` is one of the inputs to
+the `fingerprint` runtimeVersion policy, so adding even an unrelated script changes the runtime hash
+— and an `eas update` published under a new hash silently reaches **none** of the installed builds,
+forcing a new build and a new App Store review. That's why the test runner is `./test/run.sh` rather
+than `npm test`. Check with `npx expo-updates fingerprint:generate --platform ios` before shipping
+an update; it must match the runtime of the builds you're updating (`eas update:list`).
+
+`./test/run.sh` covers the sync layer only (`src/lib/outbox.ts` and the pull in `src/lib/authSync.ts`) —
+the one place where a bug quietly leaves two people with different numbers for the same bill. It
+runs on Node's own test runner with no extra dependencies; `test/resolve-hooks.mjs` resolves the
+`@/` alias and stubs the React-Native-only modules, so what's under test is the real code. See
+`test/README.md`. Everything outside the sync layer is still checked by hand.
 
 ### Shipping
 
@@ -37,16 +49,27 @@ npx eas-cli update --channel production --environment production --message "…"
 This is a receipt-splitting app with three parallel expense contexts, all sharing the same underlying split/calculation engine:
 
 - **Tabs** — a one-off bill split (`upload.tsx` → `review.tsx` → `people.tsx` → `assign.tsx` → `summary.tsx`), optionally scanned via AI OCR
-- **Trips** — a short-term, day-by-day group of expenses (`trip/new.tsx`, `trip/[id].tsx`, `trip/expenses.tsx`, `trip/expense.tsx`, `trip/manual-entry.tsx`)
-- **Homes** — a recurring, monthly-cycle group of expenses for housemates (`home/new.tsx`, `home/[id].tsx`, `home/expenses.tsx`)
+- **Trips** — a short-term, day-by-day group of expenses (`trip/new.tsx`, `trip/[id].tsx`, `trip/balance.tsx`; adding or editing an expense is `group-expense.tsx`, shared with Homes)
+- **Homes** — a recurring, monthly-cycle group of expenses for housemates (`home/new.tsx`, `home/[id].tsx`, `home/balance.tsx`)
+
+A trip or a home is **two tabs over one shared top** (`src/components/GroupPageTop.tsx` — cover, `GroupTabs`, and `GroupSummaryCard` under them (net position, your share, you paid)), rendered by both tab screens so the top stays put when switching:
+
+- **Expenses** is the base route (`trip/[id].tsx`, `home/[id].tsx`) and the landing tab: the total in view + the `RatDropdown` filter, the `SpendingPie` donut, the budget (trips), then the expense list by date. It owns adding (the Add button opens the `group-expense` page, laid out like a bill, with chips to choose expense, bill or link bill), the group's edit form and `ClaimRatModal`.
+- **Balance** (`trip/balance.tsx`, `home/balance.tsx`) is pushed on top of it, with `animation: 'none'`: `MissingPayerNotice`, `WhoOwesWho` (settle / part-settle, with PAID SO FAR under it) and `EveryoneRows` — the RATS section, a large bubble per rat with an owes / is owed / settled chip; tapping one opens their `PayModal` sheet (settle, or the statement — their receipt, shared as shown by the button under it).
+
+Tapping Expenses from Balance is `router.back()`, not a push — so a group is never more than two pages deep, and anything that leaves the group from Balance uses `router.dismiss(2)`. Because the edit form lives on the base route, Balance's ⋮ → Edit calls `requestGroupEdit(id)` then `router.back()` (`src/utils/pendingGroupEdit.ts`), and the Expenses tab opens it on focus. Scroll position is kept across the two tabs by `src/utils/useGroupScroll.ts`.
 
 **Trips and Homes are intentionally different temporal models** — trips are day-view/date-range based, homes are recurring-monthly-cycle based. Don't conflate or merge them; a feature built for one doesn't automatically belong on the other.
 
-The bottom tab bar (`app/(tabs)/_layout.tsx`) has four tabs — Feed (`index.tsx`), Trips (`trips.tsx`), Homes (`homes.tsx`), Account (`me.tsx`) — plus a center FAB that opens a sheet to start a new tab/trip/home. `friends.tsx`, `groups.tsx`, and `settings.tsx` are pushed from the Account tab.
+The bottom tab bar (`app/(tabs)/_layout.tsx`) has four tabs — Home (`index.tsx`), Tabs (`tabs.tsx` — bills and groups, filterable), Rats (`rats.tsx`), Account (`me.tsx`) — plus a center FAB that opens a sheet to start a new tab/trip/home. `settings.tsx` is pushed from the Account tab; `activity.tsx` from the bell on Home.
 
-**State** lives in a single Zustand store (`src/store/useSplitStore.ts`, ~700 lines) — no prop drilling. It holds the in-progress tab-being-built (items, people, tax/tip, extra charges) *and* the persisted collections (`history`, `trips`, `homes`, `groups`, `friends`, category lists, `defaultCurrency`). Persistence is via `zustand/middleware`'s `persist` + AsyncStorage under the key `split-history`, with an explicit `partialize` allow-list — new persisted fields must be added there or they won't survive a reload. `reset()` clears the in-progress-tab state (called on "Done" / "New Split"); it does not touch the persisted collections.
+**State** lives in a single Zustand store (`src/store/useSplitStore.ts`, ~700 lines) — no prop drilling. It holds the in-progress tab-being-built (items, people, tax/tip, extra charges) *and* the persisted collections (`history`, `trips`, `homes`, `friends`, category lists, `defaultCurrency`). Persistence is via `zustand/middleware`'s `persist` + AsyncStorage under the key `split-history`, with an explicit `partialize` allow-list — new persisted fields must be added there or they won't survive a reload. `reset()` clears the in-progress-tab state (called on "Done" / "New Split"); it does not touch the persisted collections.
 
-**Types** (`src/types/index.ts`) define `Trip`, `Home`, `Group`, `Person`, `SplitRecord` (a saved tab/trip-expense/home-expense — the one record shape all three contexts save into `history`), plus `Payer`/`PaymentStatus` for multi-payer and settle-up tracking. `SplitRecord.tripId`/`homeId` link an expense back to its trip or home; unset means it's a standalone tab.
+**Sync** is local-first but confirmed, never fire-and-forget. The store writes local state first, then calls a `syncX()` in `src/lib/sync.ts`, which describes the write declaratively and queues it in the **outbox** (`src/lib/outbox.ts`, persisted separately under `split-outbox`) — retried with backoff until the server acknowledges it, then marked failed after the attempt cap. Until a write lands it shows as pending (or failed) wherever the row appears: `useRowSyncStatus` on the row, `SyncNotice` above the figures on both balance screens. Repeat edits to one row collapse onto one entry, newest payload winning, and a row's own failure holds back only later writes to that same row.
+
+The pull (`pullRemoteStateAndReplace` in `src/lib/authSync.ts`) flushes the outbox first, then replaces local state with the server's — **except** rows the outbox still has queued, which `keepPending` protects (a queued write keeps the local copy; a queued delete stays deleted). Without that, remote-wins deletes work that simply hasn't uploaded yet. Pulls happen on auth change, on app foreground, on focus of the four group screens (`useServerRefresh`), and on a Supabase Realtime event (migration 0017) — all through one throttled `refreshFromServer`. **Any new `syncX()` must go through `queue()`, and anything that writes a new table must be added to the realtime publication** or other members won't see it live.
+
+**Types** (`src/types/index.ts`) define `Trip`, `Home`, `Person`, `SplitRecord` (a saved tab/trip-expense/home-expense — the one record shape all three contexts save into `history`), plus `Payer`/`PaymentStatus` for multi-payer and settle-up tracking. `SplitRecord.tripId`/`homeId` link an expense back to its trip or home; unset means it's a standalone tab.
 
 **Receipt parsing** (`src/utils/receiptParser.ts`) sends the image as base64 to Claude Haiku via the Anthropic Messages API with `fetch` (through the `scan-receipt` proxy in practice) (model: `claude-haiku-4-5-20251001`). No Anthropic SDK — raw fetch to avoid React Native compatibility issues.
 
@@ -54,19 +77,20 @@ The bottom tab bar (`app/(tabs)/_layout.tsx`) has four tabs — Feed (`index.tsx
 
 **Receipt scanning key**: during the TestFlight/friends-and-family phase every account scans via the `scan-receipt` Supabase Edge Function, which holds the owner's Anthropic key as a server secret (`profiles.uses_shared_key` defaults to true — migration 0008). The bring-your-own-key and invite-code UI was removed for now; it's planned to come back alongside a paid subscription. `src/app/settings.tsx` still exports generic `getStorageItem`/`setStorageItem` (profile username/photo, reused by `(tabs)/me.tsx`). The first scan shows a one-time consent prompt (App Store guideline 5.1.2(i)).
 
-**Currency is display-only** — `fmt(n, currency)` in `calculator.ts` just prefixes a currency symbol; there is no exchange-rate conversion. Multi-currency trips sum raw numbers under one symbol.
+**Currency**: `fmt(n, currency)` in `calculator.ts` only prefixes a symbol. A trip with expenses in several currencies converts them with exchange rates (`utils/currency.ts`, `useTripSettleUp`), and its `CurrencyDropdown` picks which one both tabs are shown in (`tripViewCurrency`, not saved); payments and budgets stay stored in the trip's own currency.
 
 ### Shared design system (`src/components/design/`)
 
-The app converged this design language from the Feed tab outward; new screens should build on these rather than styling ad hoc. Barrel-exported from `src/components/design/index.ts`:
+The app converged this design language from the Tabs tab outward; new screens should build on these rather than styling ad hoc. Barrel-exported from `src/components/design/index.ts`:
 
 - `Card` — plain `View` unless given `onPress` (then a gesture-handler `RectButton`); pass `pressBorderColor` to get a colored stroke on press (use the category/person's light "bg" palette token). This press-highlight-stroke card is the standard shape for every list row app-wide.
 - `IconBadge` — circular colored badge wrapping an icon, default size from `Badge.size`.
-- The **"Feed-card" list pattern**: each row is its own `<Card onPress pressBorderColor>` containing an `IconBadge` (colored from `AVATAR_PALETTE[index]`) + a bold title / muted subtitle text stack — not one bordered card with divider-separated rows.
+- The **"list-card" pattern**: each row is its own `<Card onPress pressBorderColor>` containing an `IconBadge` (colored from `AVATAR_PALETTE[index]`) + a bold title / muted subtitle text stack — not one bordered card with divider-separated rows.
 - `CircleIconButton` — the single canonical back-chevron/close-X button (black stroke, yellow fill on press). All back/close affordances app-wide must route through this rather than hand-rolled SVG buttons.
-- `CenteredModal` / `ConfirmModal` / `DatePickerModal` — modals are always centered with `animationType="fade"`, **never a bottom sheet**.
+- `CenteredModal` / `ConfirmModal` / `DateRangeCalendarModal` — modals are always centered with `animationType="fade"`, **never a bottom sheet**.
+- Every date field uses the app's own calendar: `DateRangeField` (add `single` for one date) or `DateRangeCalendarModal` — never the native date picker or a web `<input type="date">`.
 - `Button`, `Input`, `Dropdown`/`DropdownRow`, `EditableTitle`, `SectionLabel`/`FieldLabel`, `Divider`.
-- `RunningTotalsCard`, `SettlementRow`, `ClosedSettlementRow`, `PayModal` — shared between `trip/[id].tsx` and `home/[id].tsx` so the "who owes who" / settle-up UI stays identical across both contexts; a style change to one applies to both automatically.
+- `WhoOwesWho`, `EveryoneRows`, `PayModal`, `Statement`, `SpendingPie`, `ExpenseRowText`, `RatDropdown` — shared between the trip and home screens so the chart, expense rows, "who owes who" and settle-up UI stay identical across both contexts; a style change to one applies to both automatically. Each takes a `heading` render-prop where it needs a section heading, so it draws the one its own screen uses rather than inventing a new one.
 
 Design tokens: `src/constants/colors.ts` (`C`, `AVATAR_PALETTE`, `CHIP_PALETTE`, `PERSON_PALETTE`), `src/constants/spacing.ts` (`Spacing`, `Radius`, `Badge`, `InputMetrics`), `src/constants/typography.ts` (`Type`, semantic names). `src/constants/theme.ts` is an unused Expo-template leftover — don't extend it.
 

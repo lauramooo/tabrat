@@ -69,11 +69,11 @@ const styles = StyleSheet.create({
   // minHeight on the row, independent of the Text's own self-measurement, is what actually fixes
   // that rather than adjusting the text style further (already tried and confirmed not the cause).
   rowTall: { minHeight: 40 },
-  // Every non-compact usage of this component IS a modal's title (see usages) — Type.h2 matches
+  // Every non-compact usage of this component IS a modal's title (see usages) — Type.h3 matches
   // the size every other (non-editable) modal title in the app uses; this was previously
   // Type.cardTitle, sized for a card row rather than a modal header, which read as much too small.
-  text: { ...Type.h2, color: C.text, lineHeight: 32, flexShrink: 1 },
-  input: { flex: 1, ...Type.h2, color: C.text, lineHeight: 32, borderColor: C.text, height: 52, minHeight: 52 },
+  text: { ...Type.h3, color: C.text, lineHeight: 26, flexShrink: 1 },
+  input: { flex: 1, ...Type.h3, color: C.text, lineHeight: 26, borderColor: C.text, height: 52, minHeight: 52 },
   textCompact: { ...Type.cardTitle, color: C.text, flexShrink: 1 },
   inputCompact: {
     flex: 1, ...Type.cardTitle, color: C.text, borderColor: C.text,

@@ -34,8 +34,8 @@ export default function JoinScreen() {
         {error ? (
           <>
             <Text style={s.title}>{"Couldn't join"}</Text>
-            <Text style={s.body}>{`The code ${code} didn't work — it may have changed. Ask for a new link, or enter the code from the feed's "Join tab" button.`}</Text>
-            <Button variant="primary" size="big" label="Go to feed" onPress={() => router.replace('/')} style={{ alignSelf: 'stretch' }} />
+            <Text style={s.body}>{`The tab code ${code} didn't work — it may have changed. Ask for a new link, or enter the code from the "Join with tab code" button on the Tabs page.`}</Text>
+            <Button variant="primary" size="big" label="Go to tabs" onPress={() => router.replace('/tabs' as any)} style={{ alignSelf: 'stretch' }} />
           </>
         ) : (
           <Text style={s.body}>Joining…</Text>
@@ -48,6 +48,6 @@ export default function JoinScreen() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
-  title: { ...Type.h2, color: C.text },
+  title: { ...Type.h3, color: C.text },
   body: { ...Type.bodySmall, color: C.textSub, textAlign: 'center' },
 });

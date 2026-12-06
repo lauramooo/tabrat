@@ -5,9 +5,9 @@ import { useCallback, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AccountRows, findAccountByHandle, useAccountSearch, useAddAccount } from '@/components/AccountMatches';
+import { AccountRows, findAccountByHandle, useAccountSearch, useAddAccountAsking } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
-import { Button, Card, Dropdown, FieldLabel, IconBadge, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
+import { Button, Card, Dropdown, FieldLabel, IconBadge, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, CopiedToastHost, useShowCopied } from '@/components/design';
 import { CopiedIcon, CopyIcon, ScanIcon, SendIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
@@ -30,14 +30,16 @@ export default function MyCodeScreen() {
   const [view, setView] = useState<View_>('code');
   return (
     <SafeAreaView style={s.safe} edges={['bottom']}>
-      <Stack.Screen options={{ title: 'My code', headerTransparent: false, headerStyle: { backgroundColor: C.bg } }} />
-      <View style={s.chips}>
-        <Button variant="filter" size="small" active={view === 'code'} label="My code"
-          onPress={() => { selectionHaptic(); setView('code'); }} />
-        <Button variant="filter" size="small" active={view === 'scan'} label="Scan or add"
-          onPress={() => { selectionHaptic(); setView('scan'); }} />
-      </View>
-      {view === 'code' ? <MyCode /> : <ScanCode />}
+      <CopiedToastHost>
+        <Stack.Screen options={{ title: 'My code', headerTransparent: false, headerStyle: { backgroundColor: C.bg } }} />
+        <View style={s.chips}>
+          <Button variant="filter" size="small" active={view === 'code'} label="My code"
+            onPress={() => { selectionHaptic(); setView('code'); }} />
+          <Button variant="filter" size="small" active={view === 'scan'} label="Scan or add"
+            onPress={() => { selectionHaptic(); setView('scan'); }} />
+        </View>
+        {view === 'code' ? <MyCode /> : <ScanCode />}
+      </CopiedToastHost>
     </SafeAreaView>
   );
 }
@@ -45,10 +47,12 @@ export default function MyCodeScreen() {
 // Text with a copy icon beside it; the icon turns into a check for a moment once copied.
 function CopyableText({ text, copyValue, numberOfLines }: { text: string; copyValue: string; numberOfLines?: number }) {
   const [copied, setCopied] = useState(false);
+  const showCopied = useShowCopied();
   const copy = async () => {
     selectionHaptic();
     await Clipboard.setStringAsync(copyValue);
     setCopied(true);
+    showCopied();
     setTimeout(() => setCopied(false), 2000);
   };
   return (
@@ -97,7 +101,7 @@ function AddByUsername() {
   const [search, setSearch] = useState('');
   const [result, setResult] = useState<{ added: string } | { notFound: string } | null>(null);
   const accounts = useAccountSearch(search, []);
-  const addAccount = useAddAccount();
+  const asking = useAddAccountAsking();
 
   const added = (name: string) => { mediumHaptic(); setSearch(''); setResult({ added: name }); };
   const submit = async () => {
@@ -105,8 +109,7 @@ function AddByUsername() {
     if (!handle) return;
     const account = await findAccountByHandle(handle);
     if (!account) { setResult({ notFound: handle }); return; }
-    addAccount(account);
-    added(account.displayName);
+    asking.add(account, added);
   };
 
   return (
@@ -117,16 +120,17 @@ function AddByUsername() {
         onChangeText={(v) => { setSearch(v); setResult(null); }}
         onSubmitEditing={submit}
         returnKeyType="search"
-        placeholder="Username"
+        placeholder="@username to find new rats"
         placeholderTextColor={C.textDim}
         autoCapitalize="none"
         autoCorrect={false}
       />
       <Dropdown mode="inline" visible={accounts.length > 0} position={{ top: 4 }} onClose={() => setSearch('')}>
-        <AccountRows accounts={accounts} onPick={added} />
+        <AccountRows accounts={accounts} add={(a) => asking.add(a, added)} onPick={() => setSearch('')} />
       </Dropdown>
       {result && 'added' in result && <Text style={s.added}>{`Added ${result.added} to your rats.`}</Text>}
       {result && 'notFound' in result && <Text style={s.notFound}>{`No one has the username @${result.notFound}.`}</Text>}
+      {asking.modal}
     </View>
   );
 }

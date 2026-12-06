@@ -1,13 +1,14 @@
+import { Avatar } from '@/components/Avatar';
 import { PressBtn } from '@/components/PressBtn';
-import { ChevronDownCircleIcon, ChevronUpCircleIcon, MoneyIcon, PlusCircleIcon, TripTypeIcon, UserIcon, UserMultipleIcon } from '@/components/FigmaIcons';
+import { ChevronDownCircleIcon, ChevronUpCircleIcon, PlusCircleIcon, TripTypeIcon } from '@/components/FigmaIcons';
 import { Stack, useRouter } from 'expo-router';
-import { AccountRows, useAccountSearch } from '@/components/AccountMatches';
+import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useSubmitRat } from '@/components/AccountMatches';
 import { ScreenHeaderTitle } from '@/components/FlowSteps';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, CurrencyPickerList, DateRangeField, Divider, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
+import { Button, Card, CurrencyField, DateRangeField, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { CURRENCIES } from '@/constants/currencies';
@@ -24,16 +25,13 @@ import { Text, TextInput } from '@/components/design/Text';
 
 export default function NewTripScreen() {
   const router = useRouter();
-  const { addTrip, friends, groups, defaultCurrency } = useSplitStore();
+  const { addTrip, friends, defaultCurrency } = useSplitStore();
 
   const [name, setName] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [photo, setPhoto] = useState<PickedPhoto | null>(null);
   const [currencies, setCurrencies] = useState<string[]>([defaultCurrency ?? 'USD']);
-  const [currencyOpen, setCurrencyOpen] = useState(false);
-  const [currencyDropPos, setCurrencyDropPos] = useState<{ top: number; left: number; width: number } | null>(null);
-  const currencyBtnRef = useRef<View>(null);
   const [people, setPeople] = useState<string[]>([]);
   const [myName, setMyName] = useState('');
   const [friendSearch, setFriendSearch] = useState('');
@@ -70,25 +68,14 @@ export default function NewTripScreen() {
     setCurrencies((prev) => prev.includes(code) ? (prev.length > 1 ? prev.filter((c) => c !== code) : prev) : [...prev, code]);
   };
 
-  const addGroupMembers = (groupId: string) => {
-    const group = groups.find((g) => g.id === groupId);
-    if (!group) return;
-    selectionHaptic();
-    setPeople((prev) => {
-      const toAdd = group.members.filter((m) => !prev.includes(m));
-      return [...prev, ...toAdd];
-    });
-  };
-
   const q = friendSearch.toLowerCase().trim();
   const filteredFriends = friends.filter(
     (f) => !people.includes(f.name) && (q ? f.name.toLowerCase().includes(q) : true),
   );
-  const filteredGroups = q
-    ? groups.filter((g) => g.name.toLowerCase().includes(q))
-    : groups;
   const accounts = useAccountSearch(friendSearch, people);
-  const showDrop = friendDropOpen && (filteredFriends.length > 0 || filteredGroups.length > 0 || accounts.length > 0);
+  const guestName = useGuestName(friendSearch, people);
+  const { submit, notFound } = useSubmitRat(addPerson);
+  const showDrop = friendDropOpen && (filteredFriends.length > 0 || accounts.length > 0 || !!guestName);
   const currencySymbol = CURRENCIES.find((c) => c.code === currencies[0])?.symbol ?? '$';
 
   const handleCreate = () => {
@@ -171,15 +158,19 @@ export default function NewTripScreen() {
         <View style={{ position: 'relative', zIndex: showDrop ? 20 : 0, marginBottom: 20 }}>
           <SearchInput
             value={friendSearch}
-            onChangeText={setFriendSearch}
+            onChangeText={(t) => { setFriendSearch(t); setFriendDropOpen(true); }}
             onFocus={() => setFriendDropOpen(true)}
+            // Picking a row closes the list but leaves the field focused, so onFocus won't fire on the next tap.
+            onPressIn={() => setFriendDropOpen(true)}
             onBlur={() => setTimeout(() => setFriendDropOpen(false), 150)}
-            placeholder="Search rats or groups"
-            onSubmitEditing={() => addPerson()}
+            placeholder={RAT_SEARCH_PLACEHOLDER}
+            autoCapitalize={friendSearch.startsWith('@') ? 'none' : 'words'}
+            autoCorrect={false}
+            onSubmitEditing={() => submit(friendSearch)}
             returnKeyType="done"
             trailing={friendSearch.trim() ? (
               <PressBtn
-                onPress={() => addPerson()}
+                onPress={() => submit(friendSearch)}
                 onPressIn={() => setAddPressed(true)}
                 onPressOut={() => setAddPressed(false)}
                 hitSlop={8}
@@ -196,59 +187,22 @@ export default function NewTripScreen() {
             )}
           />
           <Dropdown mode="inline" visible={showDrop} position={{ top: 4 }} onClose={() => setFriendDropOpen(false)}>
-            {filteredFriends.map((f) => (
-              <DropdownRow key={f.id} icon={<UserIcon size={15} color={C.textSub} />} onPress={() => addPerson(f.name)}>
-                <Text style={s.friendDropName}>{f.name}</Text>
-              </DropdownRow>
-            ))}
-            {filteredGroups.map((g) => (
-              <DropdownRow
-                key={g.id}
-                icon={<UserMultipleIcon size={15} color={C.textSub} />}
-                onPress={() => addGroupMembers(g.id)}
-              >
-                <Text style={s.friendDropName}>{g.name}</Text>
-                <Text style={s.friendDropSub}>{g.members.length} members</Text>
+            {filteredFriends.map((f, i) => (
+              <DropdownRow key={f.id} icon={<Avatar name={f.name} index={i} size={24} />} onPress={() => addPerson(f.name)}>
+                <FriendLabel friend={f} />
               </DropdownRow>
             ))}
             <AccountRows accounts={accounts} onPick={addPerson} />
+            <GuestRow name={guestName} onPick={addPerson} />
           </Dropdown>
+          <RatSearchNote query={friendSearch} notFound={notFound} names={people} />
         </View>
 
         {/* -- Currency -- */}
         <FieldLabel>CURRENCY</FieldLabel>
-        <Card padding={0} row={false} radius={10} style={{ marginBottom: 16 }}>
-          <PressBtn
-            ref={currencyBtnRef}
-            style={s.editDateRow}
-            onPress={() => {
-              selectionHaptic();
-              if (currencyBtnRef.current) {
-                currencyBtnRef.current.measureInWindow((x, y, w, h) => {
-                  // The dropdown needs room for "$  USD · US Dollar", which is wider than the
-                  // compact currency button itself — using the button's own width made every row
-                  // wrap to two lines. Widen it (anchored to the button's right edge so it doesn't
-                  // run off-screen) rather than reusing that narrow measurement.
-                  const width = Math.max(w, 280);
-                  setCurrencyDropPos({ top: y + h + 4, left: Math.max(0, x + w - width), width });
-                  setCurrencyOpen(true);
-                });
-              } else {
-                setCurrencyOpen((o) => !o);
-              }
-            }}
-            activeOpacity={0.8}
-          >
-            <MoneyIcon size={15} color={C.primary} />
-            <Text style={s.editDateText}>{currencies.join(', ')}</Text>
-            {currencyOpen
-              ? <ChevronUpCircleIcon color={C.text} size={15} />
-              : <ChevronDownCircleIcon color={C.text} size={15} />}
-          </PressBtn>
-        </Card>
-        <Dropdown visible={currencyOpen} position={currencyDropPos} onClose={() => setCurrencyOpen(false)} scroll={false}>
-          <CurrencyPickerList selected={currencies} onToggle={toggleCurrency} />
-        </Dropdown>
+        <View style={{ marginBottom: 16 }}>
+          <CurrencyField selected={currencies} onToggle={toggleCurrency} />
+        </View>
 
         {/* -- My budget -- */}
         <FieldLabel>MY BUDGET</FieldLabel>
@@ -319,7 +273,6 @@ const s = StyleSheet.create({
   peopleChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
 
   friendDropName: { ...Type.labelMedium, color: C.text },
-  friendDropSub: { ...Type.cardDesc, color: C.textDim },
 
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 8 },
 

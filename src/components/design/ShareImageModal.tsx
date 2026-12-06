@@ -5,6 +5,7 @@ import { SendIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { lightHaptic, mediumHaptic } from '@/utils/haptics';
+import { waitForPhotos } from '@/utils/photoLoading';
 import { Button } from './Button';
 import { CircleIconButton } from './CircleIconButton';
 import { ModalBackdrop } from './ModalBackdrop';
@@ -26,7 +27,6 @@ const SHARE_CARD_WIDTH = 360;
 // The same goes for anything drawn inside a share card: no SVG icons, they won't show up.
 const ZIGZAG_TOP_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAAJCAYAAAAfOraeAAAAf0lEQVR42u3UsQ3AIAwEQO+/bAZIQaqUCByMFIl76UsOu3G0+2qqqvq/RurBm10D8fl8Pj95oHupHpzP5/P5iQM9yq7h+Xw+/3A/lvDVJfh8Pp+fPNBfUz04n8/nH+xHGT67BJ/P5/On/CjFR0vw+Xw+f9qPUrj3EZ/P5/PT/gP8O+OgLprLFQAAAABJRU5ErkJggg==';
 const ZIGZAG_BOTTOM_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAAJCAYAAAAfOraeAAAAgUlEQVR42u3UMQqAQAwEwPz/sz7A4sRGRDg9LxEsZiHt7FaJJiIiv0y0dflO320+n8/nT/lxlFQWnU0+n8/nT/lRXtIbz+fz+fxXfpSWPI3n8/l8/rAfJUWjw/l8Pp8/7Ee6ZHY8n8/n85MP+q4kO57P5/P5yQd9Laoazufz+fzubT0Y/8A34RJ9AAAAAElFTkSuQmCC';
-
 function ReceiptZigzagEdge({ flip = false }: { flip?: boolean }) {
   return (
     <Image
@@ -58,7 +58,7 @@ export function ShareCardHeader({ title, subtitle, code }: { title?: string; sub
     <View style={{ alignItems: 'center', marginBottom: 4 }}>
       {!!title && <Text style={shareCardStyles.title}>{title}</Text>}
       {!!subtitle && <Text style={shareCardStyles.date}>{subtitle}</Text>}
-      {!!code && <Text style={shareCardStyles.code}>Tab Rat share code: {code}</Text>}
+      {!!code && <Text style={shareCardStyles.code}>Tab code: {code}</Text>}
     </View>
   );
 }
@@ -100,7 +100,8 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 
 /** Snapshots a laid-out view as a PNG (tmp file URI). Throws if it can't. */
 export async function captureView(node: View): Promise<string> {
-  // Let the freshly laid-out card actually draw before snapshotting it.
+  // Let everyone's photo arrive and the freshly laid-out card actually draw before snapshotting it.
+  await waitForPhotos();
   await new Promise((r) => requestAnimationFrame(() => r(null)));
   // renderInContext: the default snapshot method silently fails (or comes back blank) on
   // large off-screen views — exactly the tall card a big group makes.
@@ -132,7 +133,7 @@ export async function shareImage(uri: string | null, fileName: string, text: str
  * sheet (or downloads it on web). One canonical version for every screen that exports an image —
  * bills (Short/Full) and trip/home settle-ups (Simple/Fewer payments).
  */
-export function ShareImageModal({ variants, initialKey, fileName, title = 'Share summary', extra, onClose }: {
+export function ShareImageModal({ variants, initialKey, fileName, title = 'Share summary', extra, actions, onClose }: {
   variants: ShareImageVariant[];
   initialKey?: string;
   /** Web download name, e.g. 'bill-summary.png' — or one per variant. */
@@ -140,6 +141,8 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
   title?: string;
   /** Rendered between the preview and the Share button (e.g. a share-code row). */
   extra?: ReactNode;
+  /** More buttons, beside the one that shares the image. */
+  actions?: ReactNode;
   onClose: () => void;
 }) {
   const [mode, setMode] = useState(initialKey ?? variants[0].key);
@@ -179,14 +182,7 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
 
   const current = variants.find((v) => v.key === mode) ?? variants[0];
   const previewUri = shots[mode];
-  const size = cardSize[mode];
-  const imgRatio = size ? size.w / size.h : 1.4;
-  // The preview gets a definite height — the image's own, capped to about half the screen — so a
-  // tall receipt scrolls inside it. Sized by flex alone it grew to the whole image and got clipped
-  // by the card, leaving nothing to scroll.
   const { height: windowH } = useWindowDimensions();
-  const [previewW, setPreviewW] = useState(0);
-  const previewH = previewUri && previewW ? Math.min(previewW / imgRatio, windowH * 0.55) : 280;
 
   const doShare = async () => {
     mediumHaptic();
@@ -220,42 +216,28 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
             </View>
           )}
 
-          {/* Scrollable image preview — right-click on web copies the image. The inner View claims
-              touches so a drag scrolls the preview instead of going to the card's Pressable. */}
-          <ScrollView
-            style={{ height: previewH, flexGrow: 0, flexShrink: 1 }}
-            onLayout={(e) => setPreviewW(e.nativeEvent.layout.width)}
-            nestedScrollEnabled
-            showsVerticalScrollIndicator
-          >
-            {previewUri ? (
-              <View onStartShouldSetResponder={() => true}>
-                <Image
-                  source={{ uri: previewUri }}
-                  style={{ width: '100%', aspectRatio: imgRatio, borderRadius: 12 }}
-                  resizeMode="contain"
-                />
-              </View>
-            ) : (
-              <View style={{ padding: 40, alignItems: 'center', justifyContent: 'center', height: 280 }}>
-                <Text style={{ color: C.textSub, fontFamily: 'Poppins_400Regular', textAlign: 'center' }}>
-                  {failed[mode] ? "Couldn't make the image — Share will send it as text instead." : 'Generating preview…'}
-                </Text>
-              </View>
-            )}
+          {/* The preview is the card itself, live, so its text stays sharp — a scaled-down snapshot of it
+              came out blurry. The inner View claims touches so a drag scrolls the preview instead of
+              going to the card's Pressable. */}
+          <ScrollView style={[{ flexGrow: 0, flexShrink: 1 }, variants.length > 1 ? { height: windowH * 0.48 } : { maxHeight: windowH * 0.55 }]} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+            <View onStartShouldSetResponder={() => true}>
+              <ReceiptFrame fluid>{current.content}</ReceiptFrame>
+            </View>
           </ScrollView>
 
           {extra}
 
-          <Button
-            variant="primary"
-            size="small"
-            label={failed[mode] && !previewUri ? 'Share as text' : 'Share image'}
-            icon={<SendIcon color={C.text} size={17} />}
-            onPress={doShare}
-            disabled={!previewUri && !failed[mode]}
-            style={{ alignSelf: 'flex-end' }}
-          />
+          <View style={s.footer}>
+            {actions}
+            <Button
+              variant="primary"
+              size="small"
+              label={failed[mode] && !previewUri ? 'Share as text' : 'Share receipt'}
+              icon={<SendIcon color={C.text} size={13} />}
+              onPress={doShare}
+              disabled={!previewUri && !failed[mode]}
+            />
+          </View>
         </Pressable>
       </ModalBackdrop>
     </Modal>
@@ -265,7 +247,8 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
 const s = StyleSheet.create({
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', padding: 32 },
   modalCard: { flexShrink: 1, backgroundColor: C.bg, borderRadius: 20, width: '100%', padding: 20, gap: 14, maxHeight: '85%' },
-  modalTitle: { ...Type.h2, color: C.text, lineHeight: 26 },
-  modeToggle: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  modalTitle: { ...Type.h3, color: C.text, lineHeight: 26 },
+  modeToggle: { flexDirection: 'row', justifyContent: 'center', gap: 8, flexWrap: 'wrap' },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 },
   shareCard: { backgroundColor: '#fff', padding: 20, gap: 10 },
 });

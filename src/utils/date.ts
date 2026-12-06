@@ -82,6 +82,21 @@ export function displayDateToISO(d: string): string {
   return `${m[3]}-${months[m[1]] ?? '01'}-${m[2].padStart(2, '0')}`;
 }
 
+/**
+ * How long ago a moment (ms) was, in the shortest useful form: "just now", "4m ago", "2h ago",
+ * "3d ago". Used to say how fresh a figure read off the server is, so a stale balance reads as
+ * stale rather than as wrong.
+ */
+export function timeAgo(ms: number): string {
+  const secs = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (secs < 45) return 'just now';
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
 /** The day an expense counts toward (YYYY-MM-DD): its receipt date, else the day it was saved. */
 export function expenseISODate(r: { date: string; receiptDate?: string }): string {
   if (r.receiptDate) {

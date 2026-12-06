@@ -17,9 +17,11 @@ import { Text } from './Text';
  * the picks, so a hidden section never changes the split. Shared by trip expenses and itemized
  * bills so both pick gifts the same way.
  */
-export function GiftPicker({ people, colorIndex, covered, coveredBy, onChange, defaultCoverer, preview, currency, style }: {
+export function GiftPicker({ people, coverers = people, colorIndex, covered, coveredBy, onChange, defaultCoverer, preview, currency, style }: {
   /** Everyone on the expense, by name. */
   people: string[];
+  /** Everyone who could cover them — the whole group, on the expense or not. */
+  coverers?: string[];
   /** Palette index for a person's chip / avatar. */
   colorIndex: (name: string) => number;
   covered: string[];
@@ -41,7 +43,7 @@ export function GiftPicker({ people, colorIndex, covered, coveredBy, onChange, d
     const next = covered.includes(name) ? covered.filter((p) => p !== name) : [...covered, name];
     const stillCovering = coveredBy.filter((p) => !next.includes(p));
     // First person treated: start with whoever paid as the one covering, if they can be.
-    if (next.length > 0 && stillCovering.length === 0 && defaultCoverer && people.includes(defaultCoverer) && !next.includes(defaultCoverer)) {
+    if (next.length > 0 && stillCovering.length === 0 && defaultCoverer && coverers.includes(defaultCoverer) && !next.includes(defaultCoverer)) {
       onChange(next, [defaultCoverer]);
     } else {
       onChange(next, stillCovering);
@@ -53,7 +55,7 @@ export function GiftPicker({ people, colorIndex, covered, coveredBy, onChange, d
     onChange(covered, coveredBy.includes(name) ? coveredBy.filter((p) => p !== name) : [...coveredBy, name]);
   };
 
-  if (people.length < 2) return null;
+  if (people.length === 0 || coverers.length < 2) return null;
   return (
     <View style={style}>
       <PressBtn style={s.toggle} onPress={() => { selectionHaptic(); if (open) onChange([], []); setOpen(!open); }} activeOpacity={0.7} noShadow>
@@ -73,13 +75,13 @@ export function GiftPicker({ people, colorIndex, covered, coveredBy, onChange, d
             <>
               <FieldLabel style={{ marginTop: 16 }}>{"WHO'S COVERING THEM?"}</FieldLabel>
               <View style={s.chips}>
-                {people.filter((name) => !covered.includes(name)).map((name) => (
+                {coverers.filter((name) => !covered.includes(name)).map((name) => (
                   <PersonChip key={name} name={name} index={colorIndex(name)} selected={coveredBy.includes(name)} onPress={() => toggleCoveredBy(name)} />
                 ))}
               </View>
               {!!preview?.length && coveredBy.length > 0 && (
                 <>
-                  <FieldLabel style={{ marginTop: 16 }}>WHAT EVERYONE PAYS</FieldLabel>
+                  <FieldLabel style={{ marginTop: 16 }}>WHAT EVERYONE OWES</FieldLabel>
                   <View style={s.list}>
                     {preview.map(({ name, amount }) => (
                       <View key={name} style={s.row}>

@@ -193,9 +193,8 @@ const s = StyleSheet.create({
   dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 20, marginBottom: 10 },
   dividerLine: { flex: 1 },
   dividerText: { ...Type.caption, color: C.textSub },
-  // Matches trip/expenses.tsx's day-picker circles (dayBadgeCircle/dayStripAllPill) — transparent
-  // by default, filled solid only while active. Yellow here instead of that screen's trip-pink,
-  // and "active" means "this provider's sign-in is in flight" rather than "selected."
+  // Transparent by default, filled solid only while active — yellow, and "active" means "this
+  // provider's sign-in is in flight" rather than "selected."
   oauthRow: { flexDirection: 'row', justifyContent: 'center', gap: 16 },
   oauthCircleWrap: { alignItems: 'center', justifyContent: 'center' },
   oauthCircle: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },

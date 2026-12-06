@@ -21,6 +21,7 @@ import { AuthGate } from '@/components/AuthGate';
 import { OnboardingScreen } from '@/components/OnboardingScreen';
 import { WelcomeScreen } from '@/components/WelcomeScreen';
 import { C } from '@/constants/colors';
+import { Type } from '@/constants/typography';
 import { bootstrapAuthSync } from '@/lib/authSync';
 import { supabase } from '@/lib/supabase';
 import { getStorageItem, setStorageItem } from '@/app/settings';
@@ -93,7 +94,7 @@ export default function RootLayout() {
   const [welcomeSeen, setWelcomeSeen] = useState<boolean | undefined>(undefined);
   const justSignedIn = useRef(false);
   // A tap-to-join link (tabrat://join/<code>) opened while signed out: remembered here so the
-  // join happens right after sign-in/onboarding instead of being dropped for the Feed.
+  // join happens right after sign-in/onboarding instead of being dropped for the home screen.
   const pendingJoinCode = useRef<string | null>(null);
   const openedUrl = Linking.useURL();
   useEffect(() => {
@@ -125,8 +126,8 @@ export default function RootLayout() {
       if (event === 'SIGNED_IN') justSignedIn.current = true;
       setSession(s);
     });
-    bootstrapAuthSync();
-    return () => sub.subscription.unsubscribe();
+    const stopSync = bootstrapAuthSync();
+    return () => { sub.subscription.unsubscribe(); stopSync(); };
   }, []);
 
   // Whenever a session exists, check whether this account has finished onboarding (has a
@@ -143,7 +144,7 @@ export default function RootLayout() {
   // Swapping from AuthGate/onboarding to the real <Stack> doesn't touch the router — on web
   // especially, whatever URL happened to already be in the address bar (stale from a previous
   // session, or wherever an OAuth redirect landed) is what the Stack renders once it mounts.
-  // Force a fresh sign-in back to the Feed instead of wherever that URL happens to point — wait
+  // Force a fresh sign-in back to the home screen instead of wherever that URL happens to point — wait
   // for onboarding to actually finish first so this doesn't fire while it's still showing.
   useEffect(() => {
     if (session && needsOnboarding === false && justSignedIn.current) {
@@ -199,7 +200,8 @@ export default function RootLayout() {
             headerStyle: { backgroundColor: 'transparent' },
             headerTransparent: true,
             headerTintColor: C.text,
-            headerTitleStyle: { fontFamily: 'Poppins_900Black', fontSize: 20, color: C.text },
+            headerTitleStyle: { ...Type.h3, color: C.text },
+            headerTitleAlign: 'center',
             contentStyle: { backgroundColor: 'transparent' },
             headerShadowVisible: false,
             headerLeft: () => (
@@ -214,17 +216,13 @@ export default function RootLayout() {
           <Stack.Screen name="people" options={{ title: 'Add rats' }} />
           <Stack.Screen name="assign" options={{ title: 'Assign items' }} />
           <Stack.Screen name="summary" options={{ title: 'Summary' }} />
-          <Stack.Screen name="groups" options={{ title: 'Groups' }} />
-          <Stack.Screen name="tabs" options={{ title: 'Split history' }} />
-          <Stack.Screen name="friends" options={{ title: 'Rats' }} />
+          <Stack.Screen name="activity" options={{ title: 'Activity' }} />
           <Stack.Screen name="trip/new" options={{ title: 'New trip' }} />
           <Stack.Screen name="trip/[id]" options={{ title: 'Trips', headerBackTitle: 'Trips' }} />
-          {/* The Expenses tab of a trip/home — switching tabs is instant, not a slide to a new page. */}
-          <Stack.Screen name="trip/expenses" options={{ animation: 'none' }} />
-          <Stack.Screen name="home/expenses" options={{ animation: 'none' }} />
-          <Stack.Screen name="trip/expense" options={{ title: 'Add expense' }} />
-          {/* Shown as a centered pop-up over the trip (fade, see-through backdrop) rather than a page. */}
-          <Stack.Screen name="trip/manual-entry" options={{ presentation: 'transparentModal', animation: 'fade', headerShown: false }} />
+          {/* The Balance tab of a trip/home — switching tabs is instant, not a slide to a new page. */}
+          <Stack.Screen name="trip/balance" options={{ animation: 'none' }} />
+          <Stack.Screen name="home/balance" options={{ animation: 'none' }} />
+          <Stack.Screen name="group-expense" options={{ headerShown: false }} />
           <Stack.Screen name="trip/edit-categories" options={{ title: 'Edit categories' }} />
           <Stack.Screen name="expense-entry" options={{ title: 'New expense' }} />
           <Stack.Screen name="home/new" options={{ title: 'New home' }} />

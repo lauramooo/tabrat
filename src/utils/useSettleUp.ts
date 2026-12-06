@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { useSplitStore } from '@/store/useSplitStore';
-import { calculateTripSettlement, toSettlementTabs, type Settlement } from '@/utils/calculator';
+import { calculateTripSettlement, fmt, toSettlementTabs, type Settlement } from '@/utils/calculator';
 import { convertToBase, useExchangeRates } from '@/utils/currency';
 import { expenseISODate } from '@/utils/date';
 import { sameName } from '@/utils/sortPeople';
-import type { SettlePayment } from '@/types';
+import type { SettlePayment, SplitRecord } from '@/types';
 
 // Everything "who owes who" is built from, for one trip or one home month — shared by the
 // dashboards and the receipts page so they always show the same numbers.
@@ -14,10 +14,58 @@ function paymentTabs(payments: { from: string; to: string; amount: number }[]) {
   return payments.map((p) => ({ paidByName: p.from, personAmounts: [{ name: p.to, amount: p.amount }] }));
 }
 
+/** True when a trip's expenses span more than one currency, so totals need converting first. */
+export function tripNeedsConversion(tabs: SplitRecord[], currency: string) {
+  return new Set(tabs.map((t) => t.currency ?? currency)).size > 1;
+}
+
+/** A trip's expenses converted into `currency`; unchanged when there are no rates. `own` is what an
+ *  expense without a currency of its own is in. */
+export function convertTripTabs(tabs: SplitRecord[], currency: string, rates: Record<string, number> | null, own = currency): SplitRecord[] {
+  if (!rates) return tabs;
+  return tabs.map((t) => {
+    const from = t.currency ?? own;
+    if (from === currency) return t;
+    return {
+      ...t,
+      currency,
+      total: convertToBase(t.total, from, currency, rates),
+      payers: t.payers?.map((p) => ({ ...p, amount: convertToBase(p.amount, from, currency, rates) })),
+      personAmounts: t.personAmounts?.map((pa) => ({ ...pa, amount: convertToBase(pa.amount, from, currency, rates) })),
+    };
+  });
+}
+
+/** Who owes who after recorded payments — the same numbers every dashboard shows. */
+export function settleUp(records: SplitRecord[], payments: { from: string; to: string; amount: number }[]) {
+  return calculateTripSettlement([...toSettlementTabs(records), ...paymentTabs(payments)]);
+}
+
+export function expenseInMonth(r: SplitRecord, year: number, month: number) {
+  const [y, mo] = expenseISODate(r).split('-').map(Number);
+  return y === year && mo - 1 === month;
+}
+
+export function paymentInMonth(p: { date: string }, year: number, month: number) {
+  const d = new Date(p.date);
+  return d.getFullYear() === year && d.getMonth() === month;
+}
+
+/** What `me` owes and is owed in a settlement. */
+export function myBalance(settlement: Settlement[], me: string) {
+  let owe = 0, owed = 0;
+  if (!me) return { owe, owed };
+  for (const t of settlement) {
+    if (sameName(t.from, me)) owe += t.amount;
+    if (sameName(t.to, me)) owed += t.amount;
+  }
+  return { owe, owed };
+}
+
 export function useTripSettleUp(tripId: string | undefined) {
-  const { trips, history, tripPayments } = useSplitStore();
+  const { trips, history, tripPayments, tripViewCurrency, setTripViewCurrency } = useSplitStore();
   const trip = trips.find((t) => t.id === tripId);
-  const currency = trip?.currency ?? 'USD';
+  const own = trip?.currency ?? 'USD';
 
   // Newest first, the order the dashboard lists them in.
   const tabs = useMemo(() => history
@@ -25,32 +73,46 @@ export function useTripSettleUp(tripId: string | undefined) {
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
   [history, tripId]);
 
-  const payments = useMemo(() => (tripPayments ?? []).filter((p) => p.tripId === tripId), [tripPayments, tripId]);
+  const ownPayments = useMemo(() => (tripPayments ?? []).filter((p) => p.tripId === tripId), [tripPayments, tripId]);
+
+  // The currencies this trip deals in, and the one it's being shown in.
+  const currencyOptions = useMemo(
+    () => [...new Set([own, ...(trip?.currencies ?? []), ...tabs.map((t) => t.currency ?? own)])],
+    [own, trip?.currencies, tabs],
+  );
+  const picked = tripViewCurrency[tripId ?? ''];
+  const wanted = picked && currencyOptions.includes(picked) ? picked : own;
 
   // Multi-currency conversion — every trip-level total (settlement, per-person totals, category
   // breakdown, budget tracking) needs expenses converted into one common currency before summing,
-  // not just labeled with the trip's symbol after the fact. Only fetches rates (and only converts)
-  // when this trip's expenses actually span more than one currency — the common single-currency
-  // case never touches the network.
-  const needsConversion = useMemo(() => new Set(tabs.map((t) => t.currency ?? currency)).size > 1, [tabs, currency]);
-  const exchangeRates = useExchangeRates(currency, needsConversion);
-  const convertedTabs = useMemo(() => {
-    if (!needsConversion) return tabs;
-    return tabs.map((t) => {
-      const from = t.currency ?? currency;
-      if (from === currency) return t;
-      return {
-        ...t,
-        total: convertToBase(t.total, from, currency, exchangeRates),
-        personAmounts: t.personAmounts?.map((pa) => ({ ...pa, amount: convertToBase(pa.amount, from, currency, exchangeRates) })),
-      };
-    });
-  }, [tabs, needsConversion, exchangeRates, currency]);
+  // not just labeled with its symbol after the fact. Only fetches rates when something actually
+  // needs converting — the common single-currency case never touches the network. One table (the
+  // trip's own currency) serves every view, so switching views never shifts what's been settled.
+  const mixed = useMemo(() => tripNeedsConversion(tabs, own) || tabs.some((t) => (t.currency ?? own) !== own), [tabs, own]);
+  const ownRates = useExchangeRates(own, mixed || wanted !== own);
+  // Without rates, stay in the trip's own currency rather than put another's symbol on its numbers.
+  const currency = wanted !== own && ownRates?.[wanted] ? wanted : own;
+  const rates = useMemo(() => {
+    if (!ownRates || currency === own) return ownRates;
+    return Object.fromEntries(Object.entries(ownRates).map(([code, r]) => [code, r / ownRates[currency]]));
+  }, [ownRates, currency, own]);
+  const needsConversion = tabs.some((t) => (t.currency ?? own) !== currency);
+
+  const convertedTabs = useMemo(() => convertTripTabs(tabs, currency, needsConversion ? rates : null, own), [tabs, needsConversion, rates, currency, own]);
+  const payments = useMemo(() => (currency === own ? ownPayments
+    : ownPayments.map((p) => ({ ...p, amount: convertToBase(p.amount, own, currency, rates) }))), [ownPayments, rates, currency, own]);
 
   const settlementInput = useMemo(() => [...toSettlementTabs(convertedTabs), ...paymentTabs(payments)], [convertedTabs, payments]);
   const settlement = useMemo(() => calculateTripSettlement(settlementInput), [settlementInput]);
 
-  return { trip, currency, tabs, convertedTabs, needsConversion, payments, settlementInput, settlement };
+  // Payments are stored, and budgets set, in the trip's own currency.
+  const toOwn = (amount: number) => convertToBase(amount, currency, own, ownRates);
+  const fromOwn = (amount: number) => convertToBase(amount, own, currency, rates);
+
+  return {
+    trip, currency, currencyOptions, setCurrency: (code: string) => setTripViewCurrency(tripId!, code), toOwn, fromOwn,
+    tabs, convertedTabs, needsConversion, payments, settlementInput, settlement,
+  };
 }
 
 /** One month (0-based `month`) of a home — its expenses and the payments recorded that month. */
@@ -63,16 +125,9 @@ export function useHomeSettleUp(homeId: string | undefined, year: number, month:
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
   [history, homeId]);
 
-  const monthExpenses = useMemo(() => homeExpenses.filter((r) => {
-    const [y, mo] = expenseISODate(r).split('-').map(Number);
-    return y === year && mo - 1 === month;
-  }), [homeExpenses, year, month]);
+  const monthExpenses = useMemo(() => homeExpenses.filter((r) => expenseInMonth(r, year, month)), [homeExpenses, year, month]);
 
-  const payments = useMemo(() => (homePayments ?? []).filter((p) => {
-    if (p.homeId !== homeId) return false;
-    const d = new Date(p.date);
-    return d.getFullYear() === year && d.getMonth() === month;
-  }), [homePayments, homeId, year, month]);
+  const payments = useMemo(() => (homePayments ?? []).filter((p) => p.homeId === homeId && paymentInMonth(p, year, month)), [homePayments, homeId, year, month]);
 
   const settlementInput = useMemo(() => [...toSettlementTabs(monthExpenses), ...paymentTabs(payments)], [monthExpenses, payments]);
   const settlement = useMemo(() => calculateTripSettlement(settlementInput), [settlementInput]);
@@ -90,25 +145,11 @@ export function canUndoPayment(p: SettlePayment, myName: string) {
   return !p.recordedBy || isMe(p.to) || isMe(p.recordedBy);
 }
 
-/**
- * Debts that confirmed payments fully cover and that are no longer active in the (payment-netted)
- * `settlement` — the PAID list. Measured against the payment-less `base` settlement so a pair's
- * "original amount owed" stays stable. A debt waiting on a confirmation is in neither list.
- * `locked` = only the person who was paid (or whoever marked it for them) can reopen it.
- */
-export function closedDebts(base: Settlement[], settlement: Settlement[], payments: SettlePayment[], myName: string) {
-  const activeKeys = new Set(settlement.map((t) => `${t.from}→${t.to}`));
-  return base
-    .map((t) => {
-      const pair = payments.filter((p) => p.from === t.from && p.to === t.to && p.confirmed !== false);
-      return {
-        ...t,
-        paid: pair.reduce((sum, p) => sum + p.amount, 0),
-        locked: pair.some((p) => !canUndoPayment(p, myName)),
-      };
-    })
-    .filter((t) => t.paid >= t.amount - 0.005 && !activeKeys.has(`${t.from}→${t.to}`));
-}
-
 /** Payments the payer marked that the person being paid hasn't confirmed yet. */
 export const pendingPayments = <P extends SettlePayment>(payments: P[]) => payments.filter((p) => p.confirmed === false);
+
+/** The text for nudging everyone who still owes `me` something in this group. */
+export function remindMessage(settlement: Settlement[], me: string, groupName: string, currency: string) {
+  const lines = settlement.filter((t) => sameName(t.to, me)).map((t) => `${t.from} owes ${me} ${fmt(t.amount, currency)}`);
+  return `Reminder for ${groupName} on Tab Rat:\n${lines.join('\n')}`;
+}

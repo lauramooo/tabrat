@@ -1,0 +1,40 @@
+# Tests
+
+`./test/run.sh`
+
+Not `npm test`: `packageJson:scripts` is a fingerprint input, so adding any npm script changes the
+app's `runtimeVersion` and orphans OTA updates from every installed build. See `run.sh`.
+
+Covers the sync layer only — the code where a bug silently gives two people different numbers for
+the same shared bill, which is the one place in this app where being quietly wrong costs money.
+Everything else is still checked by hand.
+
+## No test framework
+
+These run on Node's own test runner (`node:test`) with no new dependencies. Node 24 strips
+TypeScript types natively, so the real `src/**/*.ts` modules load directly.
+
+`resolve-hooks.mjs` makes that work:
+
+- resolves the `@/` alias to `src/`, the way `tsconfig.json` does
+- swaps the few React-Native-only modules for the fakes in `stubs/` — `react-native`,
+  AsyncStorage, the Supabase client, `src/app/settings.tsx` (a screen, imported only for its
+  storage helpers), and the two fire-and-forget extras a pull triggers
+
+Nothing else is stubbed. The outbox, the pull, and the Zustand store under test are the real ones.
+
+Tests are `.mjs` on purpose: `tsconfig.json` includes `**/*.ts`, so writing them in TypeScript
+would type-check the fakes against the real module signatures and fail.
+
+## Files
+
+| | |
+|---|---|
+| `outbox.test.mjs` | the queue in `src/lib/outbox.ts` — a write is queued until the server takes it, repeat edits collapse to the newest, one row's failure can't stall another, and a row still queued is never overwritten by a pull |
+| `pull.test.mjs` | `pullRemoteStateAndReplace` against the real store — the server replaces local state, *except* for work this device hasn't uploaded yet |
+
+## The stubs
+
+`stubs/supabase.mjs` records every query built, so a test can assert what would have gone over the
+wire, and `respondWith` decides what comes back — including failing, which is the case the real
+client makes hard to provoke and the case that used to lose data.

@@ -9,7 +9,7 @@ import { TextInput } from './Text';
 const BORDER_WIDTH = 1.5;
 
 /**
- * The "search / search-and-add" pill used on Feed, Trips, Homes, and every friend/group picker —
+ * The "search / search-and-add" pill used on Tabs, Rats, and every friend/group picker —
  * one place for the black focus stroke every other Input gets, since this used to be a bare
  * TextInput with no focus affordance at all, duplicated (and un-styled) in six-plus screens.
  * `trailing` is caller-supplied (a clear "X", a "+" add button, or a dropdown chevron) since that

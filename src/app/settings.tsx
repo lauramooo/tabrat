@@ -12,6 +12,7 @@ import { AlertIcon, TrashIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { supabase } from '@/lib/supabase';
+import { setSyncUserName } from '@/lib/sync';
 import { useSplitStore } from '@/store/useSplitStore';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { notifyProfileChange } from '@/utils/sortPeople';
@@ -41,11 +42,13 @@ export async function getStorageItem(key: string): Promise<string | null> {
 export async function setStorageItem(key: string, value: string): Promise<void> {
   if (Platform.OS === 'web') localStorage.setItem(key, value);
   else await AsyncStorage.setItem(key, value);
+  if (key === PROFILE_USERNAME_KEY) setSyncUserName(value);
   notifyProfileChange(key);
 }
 async function removeStorageItem(key: string): Promise<void> {
   if (Platform.OS === 'web') localStorage.removeItem(key);
   else await AsyncStorage.removeItem(key);
+  if (key === PROFILE_USERNAME_KEY) setSyncUserName(null);
   notifyProfileChange(key);
 }
 
@@ -116,7 +119,7 @@ export default function SettingsScreen() {
         onClose={() => setDeleteConfirmVisible(false)}
         onConfirm={handleDeleteAccount}
         title="Delete account?"
-        body="This permanently deletes your account, history, trips, groups, rats, and synced data, then signs you out. This cannot be undone."
+        body="This permanently deletes your account, history, trips, homes, rats, and synced data, then signs you out. This cannot be undone."
         icon={
           <View style={{ alignItems: 'center', paddingBottom: 4 }}>
             <AlertIcon size={40} color={C.error} />

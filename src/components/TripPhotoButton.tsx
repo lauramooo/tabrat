@@ -21,7 +21,7 @@ export function TripPhotoButton({ photoUri, size = 46, onChange }: {
           <TripTypeIcon color={C.tripFg} size={Math.round(size * 0.42)} />
         </IconBadge>
       </ProfilePhotoButton>
-      <PhotoSourceModal visible={sheetVisible} title="Trip photo" onClose={() => setSheetVisible(false)}
+      <PhotoSourceModal shape="cover" visible={sheetVisible} title="Trip photo" onClose={() => setSheetVisible(false)}
         onPicked={onChange} onRemove={photoUri ? () => onChange(null) : undefined} />
     </>
   );

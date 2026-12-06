@@ -312,7 +312,6 @@ function ItemModal({ visible, editItem, onClose }: { visible: boolean; editItem:
               label={isEdit ? 'Save' : 'Add'}
               onPress={submit}
               disabled={!name.trim() || parsedUnit < 0}
-              style={{ flex: 1 }}
             />
           </View>
           {extras.length > 0 && (
@@ -438,7 +437,7 @@ function ChargeModal({ visible, initialIsDiscount = false, subtotal, onClose }: 
         </View>
       </View>
       <View style={s.modalBtns}>
-        <Button variant="primary" size="small" label="Add" onPress={submit} disabled={parsedAmount <= 0} style={{ flex: 1 }} />
+        <Button variant="primary" size="small" label="Add" onPress={submit} disabled={parsedAmount <= 0} />
       </View>
     </CenteredModal>
   );
@@ -576,7 +575,6 @@ export default function ReviewScreen() {
                   variant="filterWide" size="small" label="Add charge"
                   icon={<PlusCircleIcon color={C.text} size={14} />}
                   onPress={() => { lightHaptic(); setChargeModalDiscount(false); setChargeModalVisible(true); }}
-                  style={{ width: '100%' }}
                 />
               </View>
               <View style={s.ttCol2}>
@@ -584,7 +582,6 @@ export default function ReviewScreen() {
                   variant="filterWide" size="small" label="Add discount"
                   icon={<MinusCircleIcon color={C.text} size={14} />}
                   onPress={() => { lightHaptic(); setChargeModalDiscount(true); setChargeModalVisible(true); }}
-                  style={{ width: '100%' }}
                 />
               </View>
             </View>
@@ -742,7 +739,7 @@ const s = StyleSheet.create({
   // Modals
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   modalCard: { backgroundColor: C.bg, borderRadius: 20, padding: 24, width: '100%', maxWidth: 400, gap: 12 },
-  modalTitle: { color: C.text, ...Type.h2, letterSpacing: 0.5 },
+  modalTitle: { color: C.text, ...Type.h3, letterSpacing: 0.5 },
   modalLabel: { color: C.textSub, fontSize: 11, fontFamily: 'Poppins_500Medium', marginBottom: 6 },
   modalInput: {},
   modalInputFocused: { borderColor: C.primary },

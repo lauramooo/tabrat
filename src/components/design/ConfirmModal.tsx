@@ -15,7 +15,7 @@ export function ConfirmModal({
   cancelLabel?: string; confirmLabel: string; confirmVariant?: 'primary' | 'destructive'; confirmIcon?: React.ReactNode;
 }) {
   return (
-    <CenteredModal visible={visible} onClose={onClose} title={<Text style={{ ...Type.h1, color: C.text }}>{title}</Text>}>
+    <CenteredModal visible={visible} onClose={onClose} title={<Text style={{ ...Type.h3, color: C.text }}>{title}</Text>}>
       {icon}
       <Text style={{ ...Type.body, color: C.textSub }}>{body}</Text>
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 4, justifyContent: 'flex-end' }}>

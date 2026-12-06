@@ -11,13 +11,16 @@ import { Text } from './Text';
 
 // The single combined "when" field (trip dates, trip/home expense dates): one box reading
 // "Oct. 14, 2026" or "Oct. 14-17, 2026", opening the blue-to-pink range calendar on tap.
-// An empty endDate means a single day.
+// An empty endDate means a single day. With `single`, it is the field for one date (a bill's).
 export function DateRangeField({
-  startDate, endDate, onChange, placeholder = 'Choose date(s)', clearable = true, style,
+  startDate, endDate, onChange, single, title, placeholder = single ? 'Set date' : 'Choose date(s)', clearable = true, style,
 }: {
   startDate: string;
   endDate?: string;
   onChange: (start: string, end: string) => void;
+  /** One date instead of a range; `endDate` stays empty. */
+  single?: boolean;
+  title?: string;
   placeholder?: string;
   clearable?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -38,6 +41,8 @@ export function DateRangeField({
       </PressBtn>
       <DateRangeCalendarModal
         visible={open}
+        single={single}
+        title={title}
         startDate={startDate}
         endDate={endDate}
         onConfirm={(st, en) => { onChange(st, en); setOpen(false); }}

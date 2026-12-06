@@ -4,8 +4,9 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { BillTypeIcon, FeedIcon, HomeTypeIcon, PlusIcon, ProfileIcon, TripTypeIcon } from '@/components/FigmaIcons';
-import { Card, CenteredModal, IconBadge } from '@/components/design';
+import { BillTypeIcon, EmptyStateIcon, GroupsIcon, HomeTypeIcon, PlusIcon, ProfileIcon, RatIcon } from '@/components/FigmaIcons';
+import { Card, CenteredModal, Divider, IconBadge } from '@/components/design';
+import { JoinCodeForm } from '@/components/JoinCodeModal';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -15,11 +16,23 @@ import { Text } from '@/components/design/Text';
 // -- Tab bar icons — each tab maps straight to its shared FigmaIcons component,
 // so changing an icon there updates the tab bar automatically. --------------
 
-const TAB_ICONS = { feed: FeedIcon, trips: TripTypeIcon, homes: HomeTypeIcon, account: ProfileIcon };
+const TAB_ICONS = { home: HomeTypeIcon, groups: GroupsIcon, rats: RatIcon, account: ProfileIcon };
 
-function TabIcon({ name, color, size = 22 }: { name: keyof typeof TAB_ICONS; color: string; size?: number }) {
+// Every icon's longest side, in its own artboard units (home 15x14, groups 16x14, rats 18x13,
+// account 15x15). Scaling them all by the same factor keeps their line weight and visual size
+// matched; sizing each to the same longest side would shrink the wide rat.
+const TAB_ICON_ARTBOARD = { home: 15, groups: 16, rats: 18, account: 15 };
+const TAB_ICON_SCALE = 1.5;
+// A fixed box so every icon is centered the same way and the labels below stay on one line.
+const TAB_ICON_BOX = { width: 30, height: 24 };
+
+function TabIcon({ name, color }: { name: keyof typeof TAB_ICONS; color: string }) {
   const Icon = TAB_ICONS[name];
-  return <Icon color={color} size={size} />;
+  return (
+    <View style={[TAB_ICON_BOX, { alignItems: 'center', justifyContent: 'center' }]}>
+      <Icon color={color} size={TAB_ICON_ARTBOARD[name] * TAB_ICON_SCALE} />
+    </View>
+  );
 }
 
 // -- FAB action sheet ----------------------------------------------------------
@@ -37,18 +50,12 @@ function FabSheet({ visible, onClose }: { visible: boolean; onClose: () => void 
       onPress: () => { onClose(); mediumHaptic(); reset(); router.push('/upload'); },
     },
     {
-      key: 'trip', label: 'New trip',
-      desc: 'Track shared expenses across a trip',
+      key: 'group', label: 'Create a group',
+      desc: 'Track shared expenses with a group',
       badgeBg: C.tripBg, iconColor: C.tripFg,
-      Icon: TripTypeIcon,
+      // The smiley notepad is the group's icon; it is drawn larger by default, so scale it to badge size.
+      Icon: ({ color }: { color?: string }) => <EmptyStateIcon color={color} size={16} />,
       onPress: () => { onClose(); selectionHaptic(); router.push('/trip/new' as any); },
-    },
-    {
-      key: 'home', label: 'New home',
-      desc: 'Split recurring costs with housemates',
-      badgeBg: C.homeBg, iconColor: C.homeFg,
-      Icon: HomeTypeIcon,
-      onPress: () => { onClose(); selectionHaptic(); router.push('/home/new' as any); },
     },
   ];
 
@@ -67,6 +74,8 @@ function FabSheet({ visible, onClose }: { visible: boolean; onClose: () => void 
           </Card>
         ))}
       </View>
+      <Divider style={{ marginVertical: 14 }} />
+      <JoinCodeForm compact onDone={onClose} />
     </CenteredModal>
   );
 }
@@ -74,13 +83,13 @@ function FabSheet({ visible, onClose }: { visible: boolean; onClose: () => void 
 // -- Custom tab bar ------------------------------------------------------------
 
 const TABS = [
-  { name: 'index',  label: 'Feed',    figmaIcon: 'feed'    as const },
-  { name: 'trips',  label: 'Trips',   figmaIcon: 'trips'   as const },
-  { name: 'homes',  label: 'Homes',   figmaIcon: 'homes'   as const },
+  { name: 'index',  label: 'Home',    figmaIcon: 'home'    as const },
+  { name: 'tabs',      label: 'Tabs',    figmaIcon: 'groups'  as const },
+  { name: 'rats',   label: 'Rats',    figmaIcon: 'rats'    as const },
   { name: 'me',     label: 'Account', figmaIcon: 'account' as const },
 ] as const;
 
-// Slot order: Feed(0) | Trips(1) | FAB | Homes(2) | Me(3)
+// Slot order: Home(0) | Tabs(1) | FAB | Rats(2) | Me(3)
 const SLOTS: Array<number | null> = [0, 1, null, 2, 3];
 
 function CustomTabBar({ state, navigation, onFabPress }: BottomTabBarProps & { onFabPress: (activeIndex: number) => void }) {
@@ -113,7 +122,7 @@ function CustomTabBar({ state, navigation, onFabPress }: BottomTabBarProps & { o
               }}
             >
               <View style={s.tabBtnInner}>
-                <TabIcon name={tab.figmaIcon} color={focused ? C.text : C.textDim} size={22} />
+                <TabIcon name={tab.figmaIcon} color={focused ? C.text : C.textDim} />
                 <Text style={[s.tabLabel, focused && s.tabLabelActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{tab.label}</Text>
                 {focused && <View style={s.tabIndicator} />}
               </View>
@@ -128,28 +137,20 @@ function CustomTabBar({ state, navigation, onFabPress }: BottomTabBarProps & { o
 // -- Layout export -------------------------------------------------------------
 
 export default function TabsLayout() {
-  const router = useRouter();
   const [fabVisible, setFabVisible] = useState(false);
   const tabBar = useCallback(
     (props: BottomTabBarProps) => (
-      <CustomTabBar {...props} onFabPress={(activeIndex: number) => {
-        if (activeIndex === 2) {
-          selectionHaptic();
-          router.push('/home/new' as any);
-        } else {
-          setFabVisible(true);
-        }
-      }} />
+      <CustomTabBar {...props} onFabPress={() => setFabVisible(true)} />
     ),
     [],
   );
 
   return (
     <>
-      <Tabs tabBar={tabBar} screenOptions={{ headerShown: false }}>
+      <Tabs tabBar={tabBar} screenOptions={{ headerShown: false }} initialRouteName="index">
         <Tabs.Screen name="index" />
-        <Tabs.Screen name="trips" />
-        <Tabs.Screen name="homes" />
+        <Tabs.Screen name="tabs" />
+        <Tabs.Screen name="rats" />
         <Tabs.Screen name="me" />
       </Tabs>
       <FabSheet visible={fabVisible} onClose={() => setFabVisible(false)} />
@@ -158,7 +159,7 @@ export default function TabsLayout() {
 }
 
 const s = StyleSheet.create({
-  sheetTitle: { ...Type.h2, color: C.text },
+  sheetTitle: { ...Type.h3, color: C.text },
   actionRow: {
     gap: 14, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 14,
   },

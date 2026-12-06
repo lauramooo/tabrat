@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Avatar } from '@/components/Avatar';
 import { CheckCircleIcon, ProgressIcon } from '@/components/FigmaIcons';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
@@ -10,6 +9,7 @@ import { sameName } from '@/utils/sortPeople';
 import { Button } from './Button';
 import { Card } from './Card';
 import { CenteredModal } from './CenteredModal';
+import { DebtBubbles } from './DebtBubbles';
 import { Text } from './Text';
 
 /**
@@ -34,24 +34,23 @@ export function PendingPaymentRows({ payments, people, myName, currency, onConfi
 
   return (
     <>
-      {payments.map((p, i) => {
-        const idx = people.indexOf(p.from);
-        const avatarIdx = idx >= 0 ? idx : i;
+      {payments.map((p) => {
+        const avatarIdx = Math.max(people.indexOf(p.from), 0);
         const canAct = isMe(p.to) || isMe(p.from);
         return (
           <Card key={p.id}
             onPress={canAct ? () => setOpen(p) : undefined}
             pressBorderColor={AVATAR_PALETTE[avatarIdx % AVATAR_PALETTE.length].bg}>
-            <Avatar name={p.from} index={avatarIdx} size={36} />
+            <DebtBubbles from={p.from} to={p.to} people={people} />
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={s.title} numberOfLines={1}>{isMe(p.from) ? 'You' : p.from} paid {label(p.to)}</Text>
+              <Text style={s.title} numberOfLines={1}>{isMe(p.from) ? 'You' : p.from} settled with {label(p.to)}</Text>
               <Text style={[s.desc, isMe(p.to) && s.action]} numberOfLines={1}>
-                {isMe(p.to) ? 'Confirm payment received' : `Waiting for ${label(p.to)} to confirm`}
+                {isMe(p.to) ? 'Confirm it’s settled' : `Waiting for ${label(p.to)} to confirm`}
               </Text>
             </View>
             <View style={s.amountRow}>
               <ProgressIcon color={C.textSub} size={12} />
-              <Text style={s.title}>{fmt(p.amount, currency)}</Text>
+              <Text style={s.amount}>{fmt(p.amount, currency)}</Text>
             </View>
           </Card>
         );
@@ -59,17 +58,17 @@ export function PendingPaymentRows({ payments, people, myName, currency, onConfi
 
       {open && (
         <CenteredModal visible onClose={() => setOpen(null)}
-          title={<Text style={s.modalTitle}>{isMe(open.to) ? 'Payment received?' : 'Take back payment?'}</Text>}>
+          title={<Text style={s.modalTitle}>{isMe(open.to) ? 'Settled?' : 'Take it back?'}</Text>}>
           <Text style={s.body}>
             {isMe(open.to)
-              ? `${open.from} marked ${fmt(open.amount, currency)} as paid to you. Once you confirm, it's settled.`
-              : `${open.to} hasn't confirmed your ${fmt(open.amount, currency)} payment yet. Taking it back puts it back in who owes who.`}
+              ? `${open.from} marked ${fmt(open.amount, currency)} as settled with you. Confirm if you got it.`
+              : `${open.to} hasn't confirmed your ${fmt(open.amount, currency)} yet. Taking it back puts it back in who owes who.`}
           </Text>
           <View style={s.buttons}>
-            <Button variant="secondary" size="small" label={isMe(open.to) ? 'Not received' : 'Take back'}
+            <Button variant="secondary" size="small" label={isMe(open.to) ? 'Not settled' : 'Take back'}
               onPress={() => { onReject(open.id); setOpen(null); }} />
             {isMe(open.to) && (
-              <Button variant="primary" size="small" label="Confirm received" icon={<CheckCircleIcon color={C.text} size={13} />}
+              <Button variant="primary" size="small" label="Confirm settled" icon={<CheckCircleIcon color={C.text} size={13} />}
                 onPress={() => { onConfirm(open.id); setOpen(null); }} />
             )}
           </View>
@@ -80,11 +79,12 @@ export function PendingPaymentRows({ payments, people, myName, currency, onConfi
 }
 
 const s = StyleSheet.create({
-  title: { ...Type.cardTitle, color: C.text },
+  title: { ...Type.pillLabel, color: C.text },
+  amount: { ...Type.cardTitle, color: C.text },
   desc: { ...Type.cardDesc, color: C.textSub },
   action: { color: C.success },
   amountRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  modalTitle: { ...Type.h1, color: C.text },
-  body: { ...Type.body, color: C.textSub },
+  modalTitle: { ...Type.h3, color: C.text },
+  body: { ...Type.cardDesc, color: C.textSub },
   buttons: { flexDirection: 'row', gap: 10, marginTop: 4, justifyContent: 'flex-end' },
 });

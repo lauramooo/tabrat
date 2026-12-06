@@ -1,19 +1,22 @@
 import { Platform, Share } from 'react-native';
 
-// Native: hands off to the OS share sheet, which is its own confirmation. Web: no share sheet
-// exists, so copy to the clipboard instead — the true return value tells the caller to show its
-// own "Copied!" feedback, which the native path doesn't need.
+/** Whether there's a system share sheet to open (some desktop browsers have none). */
+export const hasShareSheet = () => Platform.OS !== 'web' || typeof navigator.share === 'function';
+
+// Opens the system share sheet, which is its own confirmation. A browser without one copies to the
+// clipboard instead — the true return value tells the caller to show its own "Copied!" feedback.
 export async function shareText(message: string): Promise<boolean> {
-  if (Platform.OS === 'web') {
+  if (hasShareSheet()) {
     try {
-      await navigator.clipboard.writeText(message);
-      return true;
-    } catch {
-      return false;
-    }
+      if (Platform.OS === 'web') await navigator.share({ text: message });
+      else await Share.share({ message });
+    } catch {}
+    return false;
   }
   try {
-    await Share.share({ message });
-  } catch {}
-  return false;
+    await navigator.clipboard.writeText(message);
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -1,962 +1,312 @@
-import { PressBtn } from '@/components/PressBtn';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Modal, Platform, Pressable, ScrollView,
-  StyleSheet, View,
-} from 'react-native';
-import { ActionPill } from '@/components/ActionPill';
-import { AvatarStrip } from '@/components/AvatarStrip';
-import { Avatar } from '@/components/Avatar';
-import { BillTypeIcon, CalendarIcon, CheckCircleIcon, CircleIcon, CloseCircleIcon, EmptyStateIcon, HomeTypeIcon, PlusIcon, ProgressIcon, ReopenIcon, TrashIcon, TripTypeIcon } from '@/components/FigmaIcons';
-import { Button, Card, CircleIconButton, ConfirmModal, DatePickerModal, DateRangeCalendarModal, EditableTitle, FieldLabel, IconBadge, SearchInput, SectionLabel, ModalBackdrop } from '@/components/design';
-import { JoinCodeModal } from '@/components/JoinCodeModal';
-import { Swipeable } from 'react-native-gesture-handler';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Image, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BorderlessButton } from 'react-native-gesture-handler';
+import Animated, { LinearTransition } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { C } from '@/constants/colors';
-import { Badge, InputMetrics, Radius } from '@/constants/spacing';
-import { Type } from '@/constants/typography';
-import { useSplitStore } from '@/store/useSplitStore';
-import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
-import { fmt } from '@/utils/calculator';
-import { fmtDate, fmtDateRange, fmtMonthYear, parseLocalDate } from '@/utils/date';
-import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
-import type { SplitRecord, Trip } from '@/types';
+import { AvatarStrip } from '@/components/AvatarStrip';
+import { PressBtn } from '@/components/PressBtn';
+import { BillCard } from '@/components/BillCard';
+import { BellButton } from '@/components/BellButton';
+import { Stat } from '@/components/GroupSummaryCard';
+import { RemindModal } from '@/components/RemindModal';
+import { SettleDebtsModal } from '@/components/SettleDebtsModal';
+import { EmptyStateIcon, HandCoinIcon, HomeTypeIcon, PinIcon, SortIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { Button, Card, Divider, SectionLabel } from '@/components/design';
 import { Text } from '@/components/design/Text';
+import { C } from '@/constants/colors';
+import { Radius, Spacing } from '@/constants/spacing';
+import { Type } from '@/constants/typography';
+import { pullReminders } from '@/lib/reminders';
+import { useSplitStore } from '@/store/useSplitStore';
+import { fmt } from '@/utils/calculator';
+import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
+import { useActivity } from '@/utils/useActivity';
+import { usePinnedFirst } from '@/utils/usePinnedFirst';
+import { useMyName } from '@/utils/sortPeople';
+import { useMyDebts } from '@/utils/useMyDebts';
+import { balanceText, useMyBalances, type Balance, type ItemBalance } from '@/utils/useMyBalances';
 
-let DateTimePicker: any = null;
-if (Platform.OS !== 'web') {
-  DateTimePicker = require('@react-native-community/datetimepicker').default;
-}
+// Card width once there are more than two, so the next one peeks in from the edge.
+const COVER_CARD_WIDTH = 220;
+// The cover on top, and under it just enough for the amount over the bubbles.
+const COVER_HEIGHT = 92;
+const COVER_BODY_HEIGHT = 62;
+// Bills are list rows rather than a carousel; this many show before "see all".
+const BILLS_SHOWN = 3;
+const CAROUSEL_GAP = 12;
+// Bubbles a trip card shows before the last becomes "+N" — keeps them clear of the balance label.
+const COVER_MAX_BUBBLES = 5;
+// How a card slides into its new spot when pinning reorders a section.
+const REORDER = LinearTransition.duration(300);
 
-function toInputDate(str: string): string {
-  const d = parseLocalDate(str);
-  if (isNaN(d.getTime())) return '';
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-function fromInputDate(val: string): string {
-  const formatted = fmtDate(val + 'T00:00:00');
-  return formatted || val;
-}
-// -- Quick-edit modal ----------------------------------------------------------
-
-function PersonPaidRow({ name, index, paid, amount, onToggle }: {
-  name: string; index: number; paid: boolean; amount: number; onToggle: () => void;
-}) {
-  const swipeRef = useRef<Swipeable>(null);
+// The tinted card up top: everything the user owes and is owed across their open trips, homes
+// and bills. Only shown when one of the two isn't zero, and a side that is zero is left out.
+// What they're owed comes with a reminder button, what they owe with a settle button.
+function BalanceCard({ owe, owed, currency, onRemind, onSettle }: Balance & { onRemind: () => void; onSettle: () => void }) {
+  const sides = [
+    { label: 'You owe', amount: owe, action: 'Settle', onPress: onSettle },
+    { label: "You're owed", amount: owed, action: 'Remind', onPress: onRemind },
+  ].filter((side) => side.amount > 0.005);
   return (
-    <Swipeable
-      ref={swipeRef}
-      overshootRight={false}
-      renderRightActions={(p) => (
-        paid ? (
-          <ActionPill progress={p} iconNode={(c) => <ReopenIcon color={c} size={15} />} label="Reopen" color={C.pillInfo}
-            onPress={() => { lightHaptic(); swipeRef.current?.close(); onToggle(); }} />
-        ) : (
-          <ActionPill progress={p} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Paid" color={C.pillPaid}
-            onPress={() => { lightHaptic(); swipeRef.current?.close(); onToggle(); }} />
-        )
-      )}
-    >
-      <View style={qst.personRow}>
-        <Avatar name={name} index={index} size={Badge.avatarSize} />
-        <Text style={[qst.personName, paid && st.closedTitle]} numberOfLines={1}>{name}</Text>
-        {paid ? (
-          <View style={st.paidAmountRow}>
-            <CheckCircleIcon color={C.success} size={13} />
-            <Text style={st.paidAmountText}>{fmt(amount)}</Text>
+    <View style={s.balanceCard}>
+      {sides.map((side, i) => (
+        <Fragment key={side.label}>
+          {i > 0 && <Divider />}
+          <View style={s.balanceRow}>
+            <Stat large Icon={HandCoinIcon} label={side.label} value={side.amount} currency={currency} />
+            <Button variant="primary" size="small" label={side.action} onPress={() => { selectionHaptic(); side.onPress(); }} />
           </View>
-        ) : (
-          <Text style={qst.personAmt}>{fmt(amount)}</Text>
-        )}
+        </Fragment>
+      ))}
+    </View>
+  );
+}
+
+// A gesture-handler button, so tapping the pin doesn't also open the card it sits on.
+function PinButton({ color, pinned, onToggle, style }: {
+  color: string; pinned: boolean; onToggle: () => void; style?: React.ComponentProps<typeof BorderlessButton>['style'];
+}) {
+  return (
+    <BorderlessButton style={style} hitSlop={10} onPress={() => { selectionHaptic(); onToggle(); }}>
+      <PinIcon color={color} size={15} filled={pinned} />
+    </BorderlessButton>
+  );
+}
+
+// A group carousel card (a trip or a home): cover photo, or the type's color, across the top half with
+// a trip/home chip and a pin in its corners and the icon and name over it; then who's in it and where the user stands.
+function CoverCard({ title, kind, photoUri, bg, fg, Icon, names, balance, width, pinned, onTogglePin, onPress }: {
+  title: string;
+  /** Trip or home — shown in a chip in the cover's corner, since both share one carousel. */
+  kind: string;
+  photoUri?: string | null; bg: string; fg: string;
+  Icon: (p: { color?: string; size?: number }) => React.ReactNode;
+  names: string[]; balance: ItemBalance; width: number;
+  pinned: boolean; onTogglePin: () => void; onPress: () => void;
+}) {
+  // Remembers a photo that failed to load (a stale web blob: URI after reload) — falls back to the color.
+  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+  const showPhoto = !!photoUri && photoUri !== failedPhoto;
+  const { label, amount } = balanceText(balance);
+  const ink = showPhoto ? C.bg : fg;
+
+  return (
+    // The pin is a sibling of the card, not a child: on web both render as <button>, and buttons can't nest.
+    <View style={{ width }}>
+    <Card row={false} padding={0} radius={Radius.lg} strokeOver style={s.coverCard} onPress={onPress} pressBorderColor={bg}>
+      <View style={[s.cover, { backgroundColor: bg }]}>
+        {showPhoto ? (
+          <>
+            <Image source={{ uri: photoUri! }} style={StyleSheet.absoluteFill} onError={() => setFailedPhoto(photoUri!)} />
+            <LinearGradient colors={['transparent', C.scrim]} style={StyleSheet.absoluteFill} />
+          </>
+        ) : null}
+        <View style={[s.chip, s.kindChip]}><Text style={[s.meta, { color: fg }]}>{kind}</Text></View>
+        <View style={s.titleRow}>
+          {!showPhoto && <Icon color={fg} size={16} />}
+          <Text style={[s.name, { color: ink }]} numberOfLines={1}>{title}</Text>
+        </View>
       </View>
-    </Swipeable>
-  );
-}
-
-function QuickEditModal({ item, onClose }: { item: SplitRecord; onClose: () => void }) {
-  const { updateRecord, setPersonPaid, history } = useSplitStore();
-
-  // Always read live record so payment toggles reflect immediately
-  const live = history.find((r) => r.id === item.id) ?? item;
-
-  const [name, setName] = useState(live.restaurantName ?? '');
-  const [date, setDate] = useState(live.receiptDate ? (fmtDate(live.receiptDate) || live.receiptDate) : '');
-  const [showDatePicker, setShowDatePicker] = useState(false);
-  const [savedFlash, setSavedFlash] = useState(false);
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const parsedDate = (() => { const d = new Date(date); return isNaN(d.getTime()) ? new Date() : d; })();
-
-  const flash = () => {
-    setSavedFlash(true);
-    if (savedTimer.current) clearTimeout(savedTimer.current);
-    savedTimer.current = setTimeout(() => setSavedFlash(false), 1600);
-  };
-  useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
-
-  const commitName = (v: string) => { setName(v); updateRecord(item.id, { restaurantName: v }); flash(); };
-  const commitDate = (v: string) => { setDate(v); updateRecord(item.id, { receiptDate: v }); flash(); };
-
-  const myName = useMyName();
-  const people = sortWithMeFirst(live.fullPeople ?? [], myName);
-  const amounts = live.personAmounts ?? [];
-  const statuses = live.paymentStatuses ?? [];
-  const paidById = live.paidById;
-
-  return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <ModalBackdrop style={qst.backdrop} onPress={onClose}>
-        <Pressable style={qst.card} onPress={() => {}}>
-          <View style={qst.topRow}>
-            <EditableTitle value={name} onChangeText={commitName} placeholder="Bill title" fallback="Receipt" />
-            <CircleIconButton variant="close" size={20} color={C.text} onPress={onClose} />
-          </View>
-
-          {/* Date */}
-          <View>
-            <FieldLabel>DATE</FieldLabel>
-            {Platform.OS === 'web' ? (
-              <View style={[qst.datePillWrap, { position: 'relative' }]}>
-                <CalendarIcon size={15} color={C.text} />
-                <Text style={[qst.datePillText, !date && { color: C.textDim }]}>{(date && (fmtDate(date) || date)) || 'Set date'}</Text>
-                {createElement('input', {
-                  type: 'date',
-                  value: toInputDate(date),
-                  onChange: (e: any) => commitDate(fromInputDate(e.target.value)),
-                  style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, cursor: 'pointer', border: 'none', outline: 'none' } as any,
-                })}
-              </View>
-            ) : (
-              <PressBtn style={qst.datePillWrap} onPress={() => setShowDatePicker(true)} activeOpacity={0.8}>
-                <CalendarIcon size={15} color={C.text} />
-                <Text style={[qst.datePillText, !date && { color: C.textDim }]}>{date || 'Set date'}</Text>
-              </PressBtn>
-            )}
-          </View>
-
-          {/* Per-person payment — the payer themselves is shown too (as a plain "paid the bill"
-              row, not a toggle) so the list always reflects everyone, not just who still owes. */}
-          {people.length > 0 && (
-            <View>
-              <FieldLabel style={{ marginTop: 2 }}>WHO'S PAID</FieldLabel>
-              <View style={{ gap: 12 }}>
-                {people.map((person, i) => {
-                  if (person.id === paidById) {
-                    return (
-                      <View key={person.id} style={qst.personRow}>
-                        <Avatar name={person.name} index={i} size={Badge.avatarSize} />
-                        <Text style={qst.personName} numberOfLines={1}>{person.name}</Text>
-                        <View style={st.paidAmountRow}>
-                          <CheckCircleIcon color={C.success} size={13} />
-                          <Text style={st.paidAmountText}>Paid the bill</Text>
-                        </View>
-                      </View>
-                    );
-                  }
-                  const status = statuses.find((s) => s.personId === person.id);
-                  const paid = status?.paid ?? false;
-                  const amount = amounts.find((a) => a.name === person.name)?.amount ?? 0;
-                  return (
-                    <PersonPaidRow
-                      key={person.id}
-                      name={person.name}
-                      index={i}
-                      paid={paid}
-                      amount={amount}
-                      onToggle={() => { setPersonPaid(item.id, person.id, !paid, paid ? 0 : amount); flash(); }}
-                    />
-                  );
-                })}
-              </View>
-            </View>
-          )}
-
-          {/* Saved flash */}
-          <View style={qst.savedRow}>
-            {savedFlash && (
-              <>
-                <CheckCircleIcon color={C.success} size={13} />
-                <Text style={qst.savedText}>Saved</Text>
-              </>
-            )}
-          </View>
-
-          {!!DateTimePicker && (
-            <DatePickerModal
-              visible={showDatePicker}
-              value={parsedDate}
-              onChange={(d) => commitDate(fmtDate(d))}
-              onClose={() => setShowDatePicker(false)}
-              title="Set date"
-            />
-          )}
-        </Pressable>
-      </ModalBackdrop>
-    </Modal>
-  );
-}
-
-function TabPaidRow({ label, paid, amount, onToggle }: {
-  label: string; paid: boolean; amount: number; onToggle: () => void;
-}) {
-  const swipeRef = useRef<Swipeable>(null);
-  return (
-    <Swipeable
-      ref={swipeRef}
-      overshootRight={false}
-      renderRightActions={(p) => (
-        paid ? (
-          <ActionPill progress={p} iconNode={(c) => <ReopenIcon color={c} size={15} />} label="Reopen" color={C.pillInfo}
-            onPress={() => { lightHaptic(); swipeRef.current?.close(); onToggle(); }} />
-        ) : (
-          <ActionPill progress={p} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Paid" color={C.pillPaid}
-            onPress={() => { lightHaptic(); swipeRef.current?.close(); onToggle(); }} />
-        )
-      )}
-    >
-      <View style={qst.personRow}>
-        <IconBadge size={Badge.avatarSize} bg={paid ? '#E8F5ED' : C.billBg}>
-          <BillTypeIcon color={paid ? C.success : C.billFg} size={14} />
-        </IconBadge>
-        <Text style={[qst.personName, paid && st.closedTitle]} numberOfLines={1}>{label}</Text>
-        {paid ? (
-          <View style={st.paidAmountRow}>
-            <CheckCircleIcon color={C.success} size={13} />
-            <Text style={st.paidAmountText}>{fmt(amount)}</Text>
-          </View>
-        ) : (
-          <Text style={qst.personAmt}>{fmt(amount)}</Text>
-        )}
+      <View style={s.coverBody}>
+        {amount != null && <Text style={[s.coverAmount, s.alignEnd]} numberOfLines={1}>{fmt(amount, balance.currency)}</Text>}
+        {/* The bubbles share a line with the label — capped so they never run into it. */}
+        <View style={s.coverBalanceRow}>
+          <AvatarStrip names={names} size={22} align="left" ringColor={C.card} max={COVER_MAX_BUBBLES} style={s.inlineBubbles} />
+          <Text style={s.meta}>{label}</Text>
+        </View>
       </View>
-    </Swipeable>
+    </Card>
+    <PinButton color={ink} pinned={pinned} onToggle={onTogglePin} style={s.pin} />
+    </View>
   );
 }
 
-function TripQuickModal({ trip, onClose }: { trip: Trip; onClose: () => void }) {
-  const { trips, history, updateTrip, closeTab, reopenTab } = useSplitStore();
-  const live = trips.find((t) => t.id === trip.id) ?? trip;
-  const tabs = history.filter((r) => r.tripId === trip.id);
-
-  const [name, setName] = useState(live.name);
-  const [dateModalOpen, setDateModalOpen] = useState(false);
-  const [savedFlash, setSavedFlash] = useState(false);
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const flash = () => {
-    setSavedFlash(true);
-    if (savedTimer.current) clearTimeout(savedTimer.current);
-    savedTimer.current = setTimeout(() => setSavedFlash(false), 1600);
-  };
-  useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
-
-  const commitName = (v: string) => {
-    setName(v);
-    updateTrip(trip.id, v, live.emoji, live.startDate, live.endDate, live.people, live.currency, live.currencies, live.budget, live.groupBudget);
-    flash();
-  };
-  const commitDates = (start: string, end: string) => {
-    updateTrip(trip.id, name, live.emoji, start, end, live.people, live.currency, live.currencies, live.budget, live.groupBudget);
-    flash();
-  };
-
+// A section's label with "see all" on the right, which opens that section's own tab.
+function SectionHeader({ label, onSeeMore }: { label: string; onSeeMore: () => void }) {
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <ModalBackdrop style={qst.backdrop} onPress={onClose}>
-        <Pressable style={qst.card} onPress={() => {}}>
-          <View style={qst.topRow}>
-            <EditableTitle value={name} onChangeText={commitName} placeholder="Trip name" fallback="Trip" />
-            <CircleIconButton variant="close" size={20} color={C.text} onPress={onClose} />
-          </View>
-
-          <View>
-            <FieldLabel>DATES</FieldLabel>
-            <PressBtn style={qst.datePillWrap} onPress={() => setDateModalOpen(true)} activeOpacity={0.8}>
-              <CalendarIcon size={15} color={C.text} />
-              <Text style={[qst.datePillText, !live.startDate && { color: C.textDim }]} numberOfLines={1}>
-                {live.startDate ? fmtDateRange(live.startDate, live.endDate) : 'Choose date(s)'}
-              </Text>
-            </PressBtn>
-          </View>
-
-          {tabs.length > 0 && (
-            <View>
-              <FieldLabel style={{ marginTop: 2 }}>TABS</FieldLabel>
-              <View style={{ gap: 12 }}>
-                {tabs.map((tab) => {
-                  const paid = tab.status === 'closed';
-                  return (
-                    <TabPaidRow
-                      key={tab.id}
-                      label={tab.restaurantName || 'Bill'}
-                      paid={paid}
-                      amount={tab.total}
-                      onToggle={() => { if (paid) reopenTab(tab.id); else closeTab(tab.id); flash(); }}
-                    />
-                  );
-                })}
-              </View>
-            </View>
-          )}
-
-          <View style={qst.savedRow}>
-            {savedFlash && (
-              <>
-                <CheckCircleIcon color={C.success} size={13} />
-                <Text style={qst.savedText}>Saved</Text>
-              </>
-            )}
-          </View>
-
-          <DateRangeCalendarModal
-            visible={dateModalOpen}
-            startDate={live.startDate}
-            endDate={live.endDate}
-            onConfirm={(s, e) => { commitDates(s, e); setDateModalOpen(false); }}
-            onClose={() => setDateModalOpen(false)}
-          />
-        </Pressable>
-      </ModalBackdrop>
-    </Modal>
+    <View style={s.sectionHeader}>
+      <SectionLabel style={s.sectionTitle}>{label}</SectionLabel>
+      <PressBtn onPress={() => { selectionHaptic(); onSeeMore(); }} hitSlop={8} activeOpacity={0.7} style={s.seeMore}>
+        <Text style={s.seeMoreText}>see all</Text>
+        {/* The who-pays-who arrow: SortIcon turned to point right. */}
+        <View style={{ transform: [{ rotate: '90deg' }] }}>
+          <SortIcon size={12} color={C.textDim} />
+        </View>
+      </PressBtn>
+    </View>
   );
 }
 
-function FeedTypeIcon({ type, color }: { type: 'bill' | 'trip' | 'home'; color: string }) {
-  if (type === 'bill') return <BillTypeIcon color={color} size={16} />;
-  if (type === 'trip') return <TripTypeIcon color={color} size={16} />;
-  return <HomeTypeIcon color={color} size={16} />;
-}
-
-function isManualExpense(r: SplitRecord): boolean {
-  if (r.source === 'manual') return true;
-  if (r.source === 'scan') return false;
-  return !!r.tripId && !r.imageUri && (r.items?.length ?? 0) <= 1;
-}
-
-type Filter = 'all' | 'bills' | 'trips' | 'homes';
-
-const FILTERS: Array<{ id: Filter; label: string }> = [
-  { id: 'all',   label: 'All' },
-  { id: 'bills', label: 'Bills' },
-  { id: 'trips', label: 'Trips' },
-  { id: 'homes', label: 'Homes' },
-];
-
-function displayDate(tab: SplitRecord): string {
-  if (tab.receiptDate) return tab.receiptDate;
-  return fmtDate(tab.date);
-}
-
-
-// -- Tab (bill) feed item ------------------------------------------------------
-
-function TabFeedItem({ item, onDeleteRequest, onMarkPaid, onReopen, onEdit, onQuickEdit, isClosed }: {
-  item: SplitRecord;
-  onDeleteRequest: () => void;
-  onMarkPaid: () => void;
-  onReopen?: () => void;
-  onEdit: () => void;
-  onQuickEdit: () => void;
-  isClosed?: boolean;
+// One card fills the row and two split it; with more, cards keep a fixed width so the next one
+// peeks in from the edge, showing there's more to swipe to.
+function Carousel({ label, count, frontKey, onSeeMore, children }: {
+  label: string; count: number;
+  /** The first card's id — when pinning brings a different card to the front, scroll back to show it. */
+  frontKey?: string;
+  onSeeMore: () => void; children: (cardWidth: number) => React.ReactNode;
 }) {
-  const swipeRef = useRef<Swipeable>(null);
-  const title = item.restaurantName || 'Receipt';
-  const subtitle = displayDate(item);
-  const people = item.fullPeople ?? [];
-  const statuses = item.paymentStatuses ?? [];
-  const paidById = item.paidById;
-  const nonPayerStatuses = paidById ? statuses.filter((s) => s.personId !== paidById) : statuses;
-  const paidCount = nonPayerStatuses.filter((s) => s.paid).length;
-  const totalCount = paidById ? people.filter((p) => p.id !== paidById).length : people.length;
-
-  return (
-    <Swipeable ref={swipeRef} overshootLeft={false} overshootRight={false}
-      renderRightActions={(p) => (
-        <View style={{ flexDirection: 'row' }}>
-          {isClosed ? (
-            <ActionPill progress={p} iconNode={(c) => <ReopenIcon color={c} size={15} />} label="Reopen" color={C.pillInfo}
-              onPress={() => { lightHaptic(); swipeRef.current?.close(); onReopen?.(); }} />
-          ) : (
-            <ActionPill progress={p} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Paid" color={C.pillPaid}
-              onPress={() => { lightHaptic(); swipeRef.current?.close(); onMarkPaid(); }} />
-          )}
-          <ActionPill progress={p} iconNode={(c) => <TrashIcon color={c} size={15} />} label="Delete" color={C.error}
-            onPress={() => { lightHaptic(); swipeRef.current?.close(); onDeleteRequest(); }} />
-        </View>
-      )}
-    >
-      <Card
-        style={isClosed && st.feedCardClosed}
-        onPress={() => onEdit()}
-        onLongPress={() => { lightHaptic(); onQuickEdit(); }}
-        pressBorderColor={C.billBg}
-      >
-        <IconBadge bg={C.billBg}>
-          <FeedTypeIcon type="bill" color={C.billFg} />
-        </IconBadge>
-        <View style={{ flex: 1, gap: 2 }}>
-          <View style={st.titleRow}>
-            <Text style={[st.feedTitle, isClosed && st.closedTitle, { flex: 1 }]} numberOfLines={1}>{title}</Text>
-            {isClosed ? (
-              <View style={st.paidAmountRow}>
-                <CheckCircleIcon color={C.success} size={13} />
-                <Text style={st.paidAmountText}>{fmt(item.total)}</Text>
-              </View>
-            ) : (
-              <Text style={st.feedTotal}>{fmt(item.total)}</Text>
-            )}
-          </View>
-          {!!subtitle && <Text style={st.feedDesc} numberOfLines={1}>{subtitle}</Text>}
-          {!isClosed && totalCount > 0 && (
-            <View style={st.payLine}>
-              {paidCount === totalCount ? (
-                <CheckCircleIcon size={12} color={C.success} />
-              ) : paidCount > 0 ? (
-                <ProgressIcon color={C.textDim} size={12} />
-              ) : (
-                <CircleIcon color={C.textDim} size={12} />
-              )}
-              <Text style={[st.payLineText, paidCount === totalCount && { color: C.success }]}>
-                {paidCount === totalCount ? 'All paid' : `${paidCount} of ${totalCount} paid`}
-              </Text>
-            </View>
-          )}
-        </View>
-      </Card>
-    </Swipeable>
-  );
-}
-
-// -- Trip feed item ------------------------------------------------------------
-
-function TripFeedItem({ trip, onDeleteRequest, onMarkPaid, onReopen, onQuickEdit, isClosed }: {
-  trip: Trip;
-  onDeleteRequest: () => void;
-  onMarkPaid: () => void;
-  onReopen?: () => void;
-  onQuickEdit: () => void;
-  isClosed?: boolean;
-}) {
-  const router = useRouter();
-  const { history } = useSplitStore();
-  const swipeRef = useRef<Swipeable>(null);
-  const tabs = history.filter((r) => r.tripId === trip.id);
-  const total = tabs.reduce((s, r) => s + r.total, 0);
-  return (
-    <Swipeable ref={swipeRef} overshootLeft={false} overshootRight={false}
-      renderRightActions={(p) => (
-        <View style={{ flexDirection: 'row' }}>
-          {isClosed ? (
-            <ActionPill progress={p} iconNode={(c) => <ReopenIcon color={c} size={15} />} label="Reopen" color={C.pillInfo}
-              onPress={() => { lightHaptic(); swipeRef.current?.close(); onReopen?.(); }} />
-          ) : (
-            <ActionPill progress={p} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Paid" color={C.pillPaid}
-              onPress={() => { lightHaptic(); swipeRef.current?.close(); onMarkPaid(); }} />
-          )}
-          <ActionPill progress={p} iconNode={(c) => <TrashIcon color={c} size={15} />} label="Delete" color={C.error}
-            onPress={() => { lightHaptic(); swipeRef.current?.close(); onDeleteRequest(); }} />
-        </View>
-      )}
-    >
-      <Card
-        style={isClosed && st.feedCardClosed}
-        onPress={() => { selectionHaptic(); router.push({ pathname: '/trip/[id]', params: { id: trip.id } }); }}
-        onLongPress={() => { lightHaptic(); onQuickEdit(); }}
-        pressBorderColor={C.tripBg}
-      >
-        <IconBadge bg={C.tripBg} photoUri={trip.photoUri}>
-          <FeedTypeIcon type="trip" color={C.tripFg} />
-        </IconBadge>
-        <View style={{ flex: 1, gap: 2 }}>
-          <View style={st.titleRow}>
-            <Text style={[st.feedTitle, isClosed && st.closedTitle, { flex: 1 }]} numberOfLines={1}>{trip.name}</Text>
-            {isClosed ? (
-              <View style={st.paidAmountRow}>
-                <CheckCircleIcon color={C.success} size={13} />
-                <Text style={st.paidAmountText}>{fmt(total)}</Text>
-              </View>
-            ) : (
-              <Text style={st.feedTotal}>{fmt(total)}</Text>
-            )}
-          </View>
-          {!!trip.startDate && <Text style={st.feedDesc} numberOfLines={1}>{trip.startDate}</Text>}
-          <AvatarStrip names={trip.people ?? []} size={22} align="left" ringColor={C.card} />
-        </View>
-      </Card>
-    </Swipeable>
-  );
-}
-
-// -- Home feed item ------------------------------------------------------------
-
-type HomeItem = ReturnType<typeof useSplitStore>['homes'][number];
-
-function HomeFeedItem({ home, onDeleteRequest, onMarkPaid, onReopen, isClosed }: {
-  home: HomeItem;
-  onDeleteRequest: () => void;
-  onMarkPaid: () => void;
-  onReopen?: () => void;
-  isClosed?: boolean;
-}) {
-  const router = useRouter();
-  const { history } = useSplitStore();
-  const swipeRef = useRef<Swipeable>(null);
-  const now = new Date();
-  const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const monthTotal = history
-    .filter((r) => {
-      if (r.homeId !== home.id) return false;
-      const d = new Date(r.date);
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === monthKey;
-    })
-    .reduce((s, r) => s + r.total, 0);
-
-  return (
-    <Swipeable ref={swipeRef} overshootLeft={false} overshootRight={false}
-      renderRightActions={(p) => (
-        <View style={{ flexDirection: 'row' }}>
-          {isClosed ? (
-            <ActionPill progress={p} iconNode={(c) => <ReopenIcon color={c} size={15} />} label="Reopen" color={C.pillInfo}
-              onPress={() => { lightHaptic(); swipeRef.current?.close(); onReopen?.(); }} />
-          ) : (
-            <ActionPill progress={p} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Paid" color={C.pillPaid}
-              onPress={() => { lightHaptic(); swipeRef.current?.close(); onMarkPaid(); }} />
-          )}
-          <ActionPill progress={p} iconNode={(c) => <TrashIcon color={c} size={15} />} label="Delete" color={C.error}
-            onPress={() => { lightHaptic(); swipeRef.current?.close(); onDeleteRequest(); }} />
-        </View>
-      )}
-    >
-      <Card
-        style={isClosed && st.feedCardClosed}
-        onPress={() => { selectionHaptic(); router.push({ pathname: '/home/[id]', params: { id: home.id } } as any); }}
-        pressBorderColor={C.homeBg}
-      >
-        <IconBadge bg={C.homeBg}>
-          <FeedTypeIcon type="home" color={C.homeFg} />
-        </IconBadge>
-        <View style={{ flex: 1, gap: 2 }}>
-          <View style={st.titleRow}>
-            <Text style={[st.feedTitle, isClosed && st.closedTitle, { flex: 1 }]} numberOfLines={1}>{home.name}</Text>
-            {isClosed ? (
-              <View style={st.paidAmountRow}>
-                <CheckCircleIcon color={C.success} size={13} />
-                <Text style={st.paidAmountText}>{fmt(monthTotal)}</Text>
-              </View>
-            ) : (
-              <Text style={st.feedTotal}>{fmt(monthTotal)}</Text>
-            )}
-          </View>
-          <Text style={st.feedDesc} numberOfLines={1}>
-            {home.members.length > 0 ? home.members.slice(0, 3).join(', ') : 'No members'}
-          </Text>
-        </View>
-      </Card>
-    </Swipeable>
-  );
-}
-
-// -- Main screen ---------------------------------------------------------------
-
-type ConfirmPayload = { id: string; kind: 'tab' | 'trip' | 'home' } | null;
-
-export default function FeedScreen() {
-  const router = useRouter();
-  const {
-    history, deleteHistory, deleteTrip, deleteHome,
-    closeTab, reopenTab, closeTrip, reopenTrip, closeHome, reopenHome,
-    loadSplit, trips, homes,
-  } = useSplitStore();
-  const [confirmDelete, setConfirmDelete] = useState<ConfirmPayload>(null);
-  const [confirmPaid, setConfirmPaid] = useState<ConfirmPayload>(null);
-  const [confirmReopen, setConfirmReopen] = useState<ConfirmPayload>(null);
-  const [quickEdit, setQuickEdit] = useState<SplitRecord | null>(null);
-  const [quickEditTrip, setQuickEditTrip] = useState<Trip | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState<Filter>('all');
-  const [joinVisible, setJoinVisible] = useState(false);
+  const { width: screenWidth } = useWindowDimensions();
   const scrollRef = useRef<ScrollView>(null);
-
-  useFocusEffect(useCallback(() => {
-    scrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, []));
-
-  const handleEditTab = (item: SplitRecord) => {
-    if (!item.items || !item.fullPeople) return;
-    mediumHaptic(); loadSplit(item, true); router.push('/summary');
-  };
-
-  const openTabs = useMemo(() =>
-    history
-      .filter((r) => !r.tripId && !r.homeId && r.status !== 'closed')
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
-    [history],
-  );
-
-  const openTrips = useMemo(() =>
-    trips
-      .filter((t) => t.status !== 'closed')
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
-    [trips],
-  );
-
-  const openHomes = useMemo(() =>
-    homes.filter((h) => h.status !== 'closed'),
-    [homes],
-  );
-
-  const closedItems = useMemo(() => {
-    const closedTabs = history
-      .filter((r) => !r.tripId && !r.homeId && r.status === 'closed')
-      .map(r => ({ kind: 'tab' as const, date: r.date, item: r }));
-    const closedTrips = trips
-      .filter((t) => t.status === 'closed')
-      .map(t => ({ kind: 'trip' as const, date: t.createdAt, item: t }));
-    const closedHomes = homes
-      .filter((h) => h.status === 'closed')
-      .map(h => ({ kind: 'home' as const, date: h.createdAt, item: h }));
-    return [...closedTabs, ...closedTrips, ...closedHomes]
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-      .slice(0, 6);
-  }, [history, trips, homes]);
-
-  const q = searchQuery.toLowerCase().trim();
-
-  const filteredTabs = useMemo(() => {
-    if (activeFilter === 'trips' || activeFilter === 'homes') return [];
-    if (!q) return openTabs;
-    return openTabs.filter((r) =>
-      (r.restaurantName || '').toLowerCase().includes(q) ||
-      r.people.some((p) => p.toLowerCase().includes(q))
-    );
-  }, [openTabs, q, activeFilter]);
-
-  const filteredTrips = useMemo(() => {
-    if (activeFilter === 'bills' || activeFilter === 'homes') return [];
-    if (!q) return openTrips;
-    return openTrips.filter((t) => t.name.toLowerCase().includes(q));
-  }, [openTrips, q, activeFilter]);
-
-  const filteredHomes = useMemo(() => {
-    if (activeFilter === 'bills' || activeFilter === 'trips') return [];
-    if (!q) return openHomes;
-    return openHomes.filter((h) =>
-      h.name.toLowerCase().includes(q) ||
-      h.members.some((m) => m.toLowerCase().includes(q))
-    );
-  }, [openHomes, q, activeFilter]);
-
-  // Unified "open" list — bills, trips, and homes are all just "unpaid/active" here, so they
-  // share one chronological list sectioned by month, instead of being split into separate
-  // type-based blocks (which made recency misleading: a stale trip could sit above a
-  // this-month bill just because trips rendered first, regardless of date).
-  const groupedOpenItems = useMemo(() => {
-    const dateOf = (e: { kind: 'tab' | 'trip' | 'home'; item: any }) => {
-      if (e.kind === 'tab') return e.item.receiptDate || e.item.date || '';
-      if (e.kind === 'trip') return e.item.startDate || e.item.createdAt || '';
-      return e.item.createdAt || '';
-    };
-    const entries = [
-      ...filteredTabs.map((item) => ({ kind: 'tab' as const, item })),
-      ...filteredTrips.map((item) => ({ kind: 'trip' as const, item })),
-      ...filteredHomes.map((item) => ({ kind: 'home' as const, item })),
-    ];
-    if (entries.length === 0) return [];
-    const map = new Map<string, typeof entries>();
-    for (const e of entries) {
-      const d = parseLocalDate(dateOf(e));
-      const key = !isNaN(d.getTime())
-        ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-        : 'unknown';
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(e);
-    }
-    return [...map.entries()]
-      .sort(([a], [b]) => b.localeCompare(a))
-      .map(([key, items]) => ({
-        iso: key,
-        label: key === 'unknown' ? '' : fmtMonthYear(`${key}-01`),
-        items: items.sort((a, b) => parseLocalDate(dateOf(b)).getTime() - parseLocalDate(dateOf(a)).getTime()),
-      }));
-  }, [filteredTabs, filteredTrips, filteredHomes]);
-
-  const hasActive = filteredTabs.length > 0 || filteredTrips.length > 0 || filteredHomes.length > 0;
-  const hasAnything = openTabs.length > 0 || openTrips.length > 0 || openHomes.length > 0 || closedItems.length > 0;
-  const isSearching = q.length > 0;
-
-  const doPaid = () => {
-    if (!confirmPaid) return;
-    if (confirmPaid.kind === 'tab') closeTab(confirmPaid.id);
-    else if (confirmPaid.kind === 'trip') closeTrip(confirmPaid.id);
-    else closeHome(confirmPaid.id);
-    setConfirmPaid(null);
-  };
-
-  const doReopen = () => {
-    if (!confirmReopen) return;
-    if (confirmReopen.kind === 'tab') reopenTab(confirmReopen.id);
-    else if (confirmReopen.kind === 'trip') reopenTrip(confirmReopen.id);
-    else reopenHome(confirmReopen.id);
-    setConfirmReopen(null);
-  };
-
+  useEffect(() => { scrollRef.current?.scrollTo({ x: 0, animated: true }); }, [frontKey]);
+  const row = screenWidth - 32;
+  const cardWidth = count === 1 ? row : count === 2 ? (row - CAROUSEL_GAP) / 2 : COVER_CARD_WIDTH;
   return (
-    <SafeAreaView style={st.safe} edges={['top']}>
-
-      {/* Fixed header */}
-      <View style={st.header}>
-        <View style={st.headerRow}>
-          <Text style={st.headerTitle}>Feed</Text>
-          <Button
-            variant="secondary" size="small"
-            icon={<PlusIcon color={C.text} size={14} />}
-            label="Join tab"
-            onPress={() => { selectionHaptic(); setJoinVisible(true); }}
-          />
-        </View>
-      </View>
-      <View style={st.searchRow}>
-        <SearchInput
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          placeholder="Search"
-          trailing={searchQuery.length > 0 && (
-            <PressBtn onPress={() => setSearchQuery('')} hitSlop={8} style={{ paddingHorizontal: 6 }}>
-              <CloseCircleIcon size={15} color={C.textDim} />
-            </PressBtn>
-          )}
-        />
-      </View>
-
-      {/* Filter pills — nothing to filter on an empty list */}
-      {hasAnything && (
-        <View style={st.filterRow}>
-          {FILTERS.map((f) => (
-            <Button
-              key={f.id}
-              variant="filter"
-              size="small"
-              active={activeFilter === f.id}
-              label={f.label}
-              onPress={() => { selectionHaptic(); setActiveFilter(f.id); }}
-            />
-          ))}
-        </View>
-      )}
-
-      {/* Empty state is a plain flex:1-centered sibling, not nested inside the ScrollView below
-          — matching Trips' structure exactly. Trying to reserve/compensate for the ScrollView's
-          other siblings (filter row, trailing spacer) with matching invisible spacers turned into
-          an unstable game of whack-a-mole, since flex centering redistributes any height change
-          non-obviously (removing space from one side shifts the center the OPPOSITE way you'd
-          expect). Isolating it outside the ScrollView entirely sidesteps that class of bug. */}
-      {!hasAnything ? (
-        <View style={st.empty}>
-          <EmptyStateIcon size={52} />
-          <Text style={st.emptyTitle}>Nothing here yet</Text>
-          <Text style={st.emptyText}>Tap + to split a bill, start a trip, or set up a home</Text>
-        </View>
-      ) : (
+    <View style={s.section}>
+      <SectionHeader label={label} onSeeMore={onSeeMore} />
       <ScrollView
         ref={scrollRef}
-        style={st.scroll}
-        contentContainerStyle={st.scrollContent}
-        showsVerticalScrollIndicator={false}
+        horizontal
+        scrollEnabled={count > 2}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={s.carousel}
+        snapToInterval={cardWidth + CAROUSEL_GAP}
+        decelerationRate="fast"
       >
-        {/* Open section */}
-        {hasAnything && (
-          <View style={st.section}>
-            <SectionLabel style={{ marginBottom: 10 }}>OPEN</SectionLabel>
-            <View style={st.feedList}>
-              {groupedOpenItems.map(({ iso, label, items }) => (
-                <View key={iso} style={{ gap: 8 }}>
-                  {!!label && <Text style={st.dateGroupLabel}>{label}</Text>}
-                  {items.map((e) => {
-                    if (e.kind === 'trip') return (
-                      <TripFeedItem key={e.item.id} trip={e.item}
-                        onDeleteRequest={() => setConfirmDelete({ id: e.item.id, kind: 'trip' })}
-                        onMarkPaid={() => setConfirmPaid({ id: e.item.id, kind: 'trip' })}
-                        onQuickEdit={() => setQuickEditTrip(e.item)} />
-                    );
-                    if (e.kind === 'home') return (
-                      <HomeFeedItem key={e.item.id} home={e.item}
-                        onDeleteRequest={() => setConfirmDelete({ id: e.item.id, kind: 'home' })}
-                        onMarkPaid={() => setConfirmPaid({ id: e.item.id, kind: 'home' })} />
-                    );
-                    return (
-                      <TabFeedItem key={e.item.id} item={e.item}
-                        onDeleteRequest={() => setConfirmDelete({ id: e.item.id, kind: 'tab' })}
-                        onMarkPaid={() => setConfirmPaid({ id: e.item.id, kind: 'tab' })}
-                        onEdit={() => handleEditTab(e.item)}
-                        onQuickEdit={() => setQuickEdit(e.item)} />
-                    );
-                  })}
-                </View>
-              ))}
-              {!hasActive && (
-                <Text style={st.noResults}>
-                  {isSearching ? `No results for "${searchQuery}"` : `No ${activeFilter === 'all' ? 'active items' : activeFilter} yet`}
-                </Text>
-              )}
-            </View>
-          </View>
-        )}
-
-        {/* Closed section */}
-        {closedItems.length > 0 && !isSearching && activeFilter === 'all' && (
-          <View style={st.section}>
-            <SectionLabel style={{ marginBottom: 10 }}>PAID</SectionLabel>
-            <View style={st.feedList}>
-              {closedItems.map((entry) => {
-                if (entry.kind === 'tab') return (
-                  <TabFeedItem key={`ctab-${entry.item.id}`} item={entry.item as SplitRecord} isClosed
-                    onDeleteRequest={() => setConfirmDelete({ id: entry.item.id, kind: 'tab' })}
-                    onMarkPaid={() => {}}
-                    onReopen={() => setConfirmReopen({ id: entry.item.id, kind: 'tab' })}
-                    onEdit={() => handleEditTab(entry.item as SplitRecord)}
-                    onQuickEdit={() => setQuickEdit(entry.item as SplitRecord)} />
-                );
-                if (entry.kind === 'trip') return (
-                  <TripFeedItem key={`ctrip-${entry.item.id}`} trip={entry.item as Trip} isClosed
-                    onDeleteRequest={() => setConfirmDelete({ id: entry.item.id, kind: 'trip' })}
-                    onMarkPaid={() => {}}
-                    onReopen={() => setConfirmReopen({ id: entry.item.id, kind: 'trip' })}
-                    onQuickEdit={() => setQuickEditTrip(entry.item as Trip)} />
-                );
-                return (
-                  <HomeFeedItem key={`chome-${entry.item.id}`} home={entry.item as HomeItem} isClosed
-                    onDeleteRequest={() => setConfirmDelete({ id: entry.item.id, kind: 'home' })}
-                    onMarkPaid={() => {}}
-                    onReopen={() => setConfirmReopen({ id: entry.item.id, kind: 'home' })} />
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        {/* Bottom breathing room below the last list item */}
-        <View style={{ height: 24 }} />
+        {children(cardWidth)}
       </ScrollView>
+    </View>
+  );
+}
+
+// The Home tab — the app opens here: where the user stands overall, then their open trips, bills and homes.
+export default function HomeTab() {
+  const router = useRouter();
+  const { loadSplit, togglePin } = useSplitStore();
+  // Opens the Tabs tab already filtered; `t` makes every link a fresh arrival so the filter re-applies.
+  const seeAll = (filter: 'bills' | 'groups') => router.navigate({ pathname: '/tabs', params: { filter, t: String(Date.now()) } } as any);
+  const pinned = useSplitStore((st) => st.pinned) ?? {};
+  const pinnedFirst = usePinnedFirst();
+  const { badge, dot } = useActivity();
+  const balances = useMyBalances();
+  const { trips, bills, homes, total } = balances;
+  const { owedToMe, iOwe } = useMyDebts(balances);
+  const [sheet, setSheet] = useState<'remind' | 'settle' | null>(null);
+  // Reminders other people sent show up on the bell without waiting for a restart.
+  useFocusEffect(useCallback(() => { pullReminders(); }, []));
+  const myName = useMyName();
+  const hasBalance = total.owe > 0.005 || total.owed > 0.005;
+  const isEmpty = trips.length === 0 && bills.length === 0 && homes.length === 0;
+  // Homes and trips share the Groups carousel — homes first, as before, until pinning reorders them.
+  const groups = pinnedFirst([
+    ...homes.map(({ home, ...balance }) => ({
+      id: home.id, kind: 'Home', title: home.name, photoUri: undefined, names: home.members, balance,
+      bg: C.homeBg, fg: C.homeFg, Icon: HomeTypeIcon,
+      onPress: () => router.push({ pathname: '/home/[id]', params: { id: home.id } } as any),
+    })),
+    ...trips.map(({ trip, ...balance }) => ({
+      id: trip.id, kind: 'Trip', title: trip.name, photoUri: trip.photoUri, names: trip.people ?? [], balance,
+      bg: C.tripBg, fg: C.tripFg, Icon: TripTypeIcon,
+      onPress: () => router.push({ pathname: '/trip/[id]', params: { id: trip.id } }),
+    })),
+  ], (g) => g.id);
+
+  return (
+    <SafeAreaView style={s.safe} edges={['top']}>
+      <View style={s.header}>
+        <View style={s.headerRow}>
+          <Text style={s.headerTitle} numberOfLines={1}>{myName ? `Hi ${myName}` : 'Hi'}</Text>
+          <BellButton count={badge} dot={dot} onPress={() => { selectionHaptic(); router.push('/activity' as any); }} />
+        </View>
+      </View>
+
+      {isEmpty ? (
+        <View style={s.empty}>
+          <EmptyStateIcon size={52} />
+          <Text style={s.emptyTitle}>Nothing open</Text>
+          <Text style={s.emptyDesc}>Split a bill, start a trip, or set up a home to see it here.</Text>
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+          {hasBalance && <View style={s.balanceWrap}><BalanceCard {...total} onRemind={() => setSheet('remind')} onSettle={() => setSheet('settle')} /></View>}
+
+          {groups.length > 0 && (
+            <Carousel label="GROUPS" count={groups.length} frontKey={groups[0].id} onSeeMore={() => seeAll('groups')}>
+              {(width) => groups.map(({ id, onPress, ...group }) => (
+                <Animated.View key={id} layout={REORDER}>
+                  <CoverCard
+                    {...group}
+                    width={width}
+                    pinned={!!pinned[id]}
+                    onTogglePin={() => togglePin(id)}
+                    onPress={() => { selectionHaptic(); onPress(); }}
+                  />
+                </Animated.View>
+              ))}
+            </Carousel>
+          )}
+
+          {bills.length > 0 && (
+            <View style={s.section}>
+              <SectionHeader label="BILLS" onSeeMore={() => seeAll('bills')} />
+              <View style={s.list}>
+                {bills.slice(0, BILLS_SHOWN).map(({ bill, ...balance }) => (
+                  <BillCard
+                    key={bill.id}
+                    bill={bill}
+                    balance={balance}
+                    onPress={() => {
+                      if (!bill.items || !bill.fullPeople) return;
+                      mediumHaptic(); loadSplit(bill, true); router.push('/summary');
+                    }}
+                  />
+                ))}
+              </View>
+            </View>
+          )}
+
+        </ScrollView>
       )}
 
-      {/* Delete confirmation */}
-      <ConfirmModal
-        visible={!!confirmDelete}
-        onClose={() => setConfirmDelete(null)}
-        title={`Remove ${confirmDelete?.kind === 'home' ? 'home' : confirmDelete?.kind === 'trip' ? 'trip' : 'bill'}?`}
-        body={
-          confirmDelete?.kind === 'home'
-            ? 'This will remove the home and all its expenses.'
-            : confirmDelete?.kind === 'trip'
-            ? 'This will remove the trip and all its tabs.'
-            : 'This will remove the tab from your history.'
-        }
-        confirmLabel="Delete"
-        confirmVariant="destructive"
-        onConfirm={() => {
-          if (!confirmDelete) return;
-          if (confirmDelete.kind === 'tab') deleteHistory(confirmDelete.id);
-          else if (confirmDelete.kind === 'trip') deleteTrip(confirmDelete.id);
-          else deleteHome(confirmDelete.id);
-          setConfirmDelete(null);
-        }}
-      />
-
-      {/* Mark as Paid confirmation */}
-      <ConfirmModal
-        visible={!!confirmPaid}
-        onClose={() => setConfirmPaid(null)}
-        title="Mark as paid?"
-        body={
-          confirmPaid?.kind === 'home'
-            ? 'This will mark the home as paid and move it to Paid.'
-            : confirmPaid?.kind === 'trip'
-            ? 'This will mark the trip as paid and move it to Paid.'
-            : 'This will mark the tab as paid. You can still view it there.'
-        }
-        confirmLabel="Mark Paid"
-        confirmIcon={<CheckCircleIcon color={C.text} size={16} />}
-        onConfirm={doPaid}
-      />
-
-      {/* Reopen confirmation */}
-      <ConfirmModal
-        visible={!!confirmReopen}
-        onClose={() => setConfirmReopen(null)}
-        title="Reopen?"
-        body="This will move it back to your open tabs so you can continue tracking."
-        confirmLabel="Reopen"
-        confirmIcon={<ReopenIcon size={16} color={C.text} />}
-        onConfirm={doReopen}
-      />
-
-      {quickEdit && <QuickEditModal item={quickEdit} onClose={() => setQuickEdit(null)} />}
-      {quickEditTrip && <TripQuickModal trip={quickEditTrip} onClose={() => setQuickEditTrip(null)} />}
-
-      <JoinCodeModal visible={joinVisible} onClose={() => setJoinVisible(false)} />
+      {sheet === 'remind' && <RemindModal debts={owedToMe} onClose={() => setSheet(null)} />}
+      {sheet === 'settle' && <SettleDebtsModal debts={iOwe} onClose={() => setSheet(null)} />}
     </SafeAreaView>
   );
 }
 
-
-const qst = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 },
-  card: { flexShrink: 1, backgroundColor: C.bg, borderRadius: 20, padding: 20, width: '100%', maxWidth: 420, gap: 12 },
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2, gap: 8 },
-  datePillWrap: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: C.primaryDim, borderRadius: InputMetrics.radius, height: InputMetrics.height, paddingHorizontal: 12,
-  },
-  datePillText: { ...Type.labelMedium, color: C.text },
-  personRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    paddingVertical: 9, paddingHorizontal: 12, borderRadius: 12,
-    backgroundColor: C.card, borderWidth: 1, borderColor: C.border,
-  },
-  personName: { flex: 1, ...Type.labelMedium, color: C.text },
-  personAmt: { ...Type.cardTitle, color: C.text },
-  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 18 },
-  savedText: { ...Type.labelMedium, color: C.success },
-});
-
-const st = StyleSheet.create({
+const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg, paddingBottom: 90 },
-
-  header: { backgroundColor: 'transparent', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10 },
-  searchRow: { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: 'transparent' },
+  header: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerTitle: { ...Type.display, color: '#000000' },
+  headerTitle: { ...Type.display, color: C.text, flexShrink: 1, marginRight: Spacing.md },
 
-  filterRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: 'transparent' },
+  content: { paddingTop: 12, paddingBottom: 16 },
 
-  scroll: { flex: 1 },
-  scrollContent: { paddingTop: 16, paddingBottom: 32, flexGrow: 1 },
+  balanceWrap: { paddingHorizontal: 16, marginBottom: Spacing.xxxl },
+  balanceCard: { backgroundColor: C.card, borderRadius: Radius.lg, paddingVertical: Spacing.md, paddingHorizontal: Spacing.lg, gap: Spacing.md },
+  balanceRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
 
-  section: { paddingHorizontal: 16, paddingBottom: 16 },
+  section: { marginBottom: Spacing.xxxl + Spacing.sm },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, marginHorizontal: 16 },
+  // Home's section headings are the one bold, black exception.
+  sectionTitle: { ...Type.h3, fontSize: 17, color: C.text, letterSpacing: 0 },
+  seeMore: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  seeMoreText: { ...Type.pillLabel, color: C.textDim },
+  carousel: { paddingHorizontal: 16, gap: CAROUSEL_GAP },
 
-  dateGroupLabel: { ...Type.sectionLabel, color: C.textSub, marginBottom: 6, marginTop: 4 },
-  feedList: { gap: 8 },
-  feedCardClosed: { opacity: 0.5 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  feedTitle: { ...Type.cardTitle, color: C.text },
-  closedTitle: { color: C.textDim },
-  feedDesc: { ...Type.cardDesc, color: C.textSub, marginTop: -2 },
-  feedTotal: { ...Type.cardTitle, color: C.text },
+  list: { gap: 8, paddingHorizontal: 16 },
 
-  paidAmountRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  paidAmountText: { ...Type.cardTitle, color: C.textSub, textDecorationLine: 'line-through' },
+  coverCard: { height: COVER_HEIGHT + COVER_BODY_HEIGHT, overflow: 'hidden' },
+  pin: { position: 'absolute', top: Spacing.md, right: Spacing.md, zIndex: 1 },
+  kindChip: { position: 'absolute', top: Spacing.sm, left: Spacing.md },
+  chip: { backgroundColor: C.bg, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 2 },
+  cover: { height: COVER_HEIGHT, justifyContent: 'flex-end', paddingHorizontal: Spacing.md, paddingBottom: Spacing.sm },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  coverBody: { flex: 1, paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, justifyContent: 'flex-end' },
+  coverBalanceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },
+  // Tight lineHeight: Poppins' default line box leaves a big gap above the label under it.
+  coverAmount: { ...Type.h3, color: C.text, lineHeight: 24 },
+  alignEnd: { alignSelf: 'flex-end' },
+  // The bubble strip's own top margin would push it off-center next to a line of text.
+  inlineBubbles: { marginTop: 0 },
 
-  payLine: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  payLineText: { ...Type.cardDesc, color: C.textDim },
+  // Shared by every card on this page so they read as one set: names (colored per card) …
+  name: { ...Type.pillLabel, flexShrink: 1 },
+  // … and the small print — balance labels, bill dates, the trip/home chip.
+  meta: { ...Type.caption, color: C.textDim },
 
-  noResults: { textAlign: 'center', paddingVertical: 20, ...Type.bodySmall, color: C.textDim },
-
-  // Matches Trips'/Homes' empty state exactly — relies on scrollContent's flexGrow: 1 above so
-  // it can center within the full screen height, not just the ScrollView's content height.
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40, gap: 12 },
   emptyTitle: { ...Type.emptyTitle, color: C.text },
-  // minHeight reserves space for the longest of the three tabs' empty-state copy (Homes', 3
-  // lines) so a shorter description here doesn't shrink the centered block and shift the icon
-  // up relative to Trips'/Homes' — same fixed height on all three keeps the icon's Y identical.
-  emptyText: { ...Type.bodySmall, color: C.textSub, textAlign: 'center', lineHeight: 24, minHeight: 66 },
+  emptyDesc: { ...Type.bodySmall, color: C.textSub, textAlign: 'center', lineHeight: 24, minHeight: 66 },
 });

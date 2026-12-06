@@ -2,21 +2,27 @@ import { PressBtn } from '@/components/PressBtn';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { ActionSheetIOS, Alert, Platform, Pressable } from 'react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { ActionSheetIOS, Alert, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
-import { Button, Card, CenteredModal, CircleIconButton, DateRangeField, Dropdown, DropdownRow, FieldLabel, GiftPicker, Input, KeyboardAwareScrollView } from '@/components/design';
-import { CameraIcon, CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, CloseCircleIcon, PencilIcon, PlusCircleIcon, SearchIcon, TrashIcon, XMarkIcon } from '@/components/FigmaIcons';
+import { Button, Card, CenteredModal, ConfirmModal, DateRangeField, Dropdown, DropdownRow, FieldLabel, GiftPicker, Input, KeyboardAwareScrollView } from '@/components/design';
+import { BillTypeIcon, ExpenseIcon, LinkIcon, ReceiptIcon, CameraIcon, CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, CloseCircleIcon, PencilIcon, PlusCircleIcon, SearchIcon, TrashIcon, XMarkIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
+import { TitleBar } from '@/components/FlowSteps';
+import { BillCard } from '@/components/BillCard';
 import { PersonChip } from '@/components/PersonChip';
-import { InputMetrics, Radius } from '@/constants/spacing';
+import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
-import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
-import { fmt, getCurrencySymbol, sanitizeNumberInput, splitWithGifts } from '@/utils/calculator';
+import { useMyName, sortWithMeFirst, billFitsGroup } from '@/utils/sortPeople';
+import { fmt, currencyLabel, getCurrencySymbol, sanitizeNumberInput, splitWithGifts } from '@/utils/calculator';
 import { fmtDate, parseLocalDate } from '@/utils/date';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
+import { convertToBase, getExchangeRates } from '@/utils/currency';
+import type { SplitRecord } from '@/types';
+import { useMyBalances } from '@/utils/useMyBalances';
 import { applyTextShortcuts } from '@/utils/text';
 import { Text, TextInput } from '@/components/design/Text';
 
@@ -63,21 +69,48 @@ function CategoryRenameModal({ cat, onClose }: { cat: string | null; onClose: ()
 
 // -- Main screen ---------------------------------------------------------------
 
-export default function ManualEntryScreen() {
-  const { tripId, expenseId, direct } = useLocalSearchParams<{ tripId: string; expenseId?: string; direct?: string }>();
+type Mode = 'expense' | 'bill' | 'link';
+const MODES = [
+  { key: 'expense', label: 'Expense', Icon: ExpenseIcon, size: 13 },
+  { key: 'bill', label: 'Bill', Icon: BillTypeIcon, size: 13 },
+  { key: 'link', label: 'Link bill', Icon: LinkIcon, size: 13 },
+] as const;
+
+// Adding to a trip or a home: a page laid out like a bill, with the ways to add across the top — a
+// single expense (this form), a bill to scan, or one already split to link. A trip's expenses are
+// also edited here.
+export default function GroupExpenseScreen() {
+  const { tripId, homeId, expenseId } = useLocalSearchParams<{ tripId?: string; homeId?: string; expenseId?: string }>();
   const router = useRouter();
   const {
-    trips, history, saveTripExpenseDirectly, deleteHistory,
-    expenseCategories, addExpenseCategory, removeExpenseCategory, defaultCurrency,
+    trips, homes, history, saveTripExpenseDirectly, saveHomeExpenseDirectly, deleteHistory, startTripEntry, startHomeEntry,
+    linkTabToTrip, linkTabToHome, tripViewCurrency, defaultCurrency,
+    expenseCategories: tripCategories, addExpenseCategory: addTripCategory, removeExpenseCategory: removeTripCategory,
+    homeExpenseCategories, addHomeExpenseCategory, removeHomeExpenseCategory,
   } = useSplitStore();
+  const expenseCategories = homeId ? homeExpenseCategories : tripCategories;
+  const addExpenseCategory = homeId ? addHomeExpenseCategory : addTripCategory;
+  const removeExpenseCategory = homeId ? removeHomeExpenseCategory : removeTripCategory;
+  const { bills: billBalances } = useMyBalances();
+  const [mode, setMode] = useState<Mode>('expense');
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const myName = useMyName();
   const trip = trips.find((t) => t.id === tripId);
-  const tripPeople = sortWithMeFirst(trip?.people ?? [], myName);
-  const tripCurrencies = trip?.currencies ?? (trip?.currency ? [trip.currency] : [defaultCurrency]);
+  const home = homes.find((h) => h.id === homeId);
+  const tripPeople = sortWithMeFirst(trip?.people ?? home?.members ?? [], myName);
+  const tripCurrencies = home ? [home.currency ?? 'USD']
+    : trip?.currencies ?? (trip?.currency ? [trip.currency] : [defaultCurrency]);
 
-  // Default to user's preferred currency if it's in the trip's list, otherwise first trip currency
-  const initialCurrency = tripCurrencies.includes(defaultCurrency) ? defaultCurrency : (tripCurrencies[0] ?? defaultCurrency);
+  // The currency the trip is being viewed in, else the user's own if the trip has it, else its first.
+  const initialCurrency = [tripViewCurrency[tripId ?? ''], defaultCurrency].find((c) => tripCurrencies.includes(c))
+    ?? tripCurrencies[0] ?? defaultCurrency;
+
+  // Standalone bills that can be linked in. For a trip, only those where everyone on the bill is on
+  // it — anyone else would show up in who owes who as a stranger to the trip.
+  const linkable = history
+    .filter((r) => (home ? !r.homeId && !r.tripId : billFitsGroup(r, trip?.people ?? [])))
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   const today = fmtDate(new Date());
 
@@ -88,7 +121,8 @@ export default function ManualEntryScreen() {
   const [catOpen, setCatOpen] = useState(false);
   const [catFilter, setCatFilter] = useState('');
   const [catFilterFocused, setCatFilterFocused] = useState(false);
-  const [catDropY, setCatDropY] = useState(0);
+  // Where the category list opens: right under the category row, as wide as it, so it stays inside the modal.
+  const [catDropPos, setCatDropPos] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 0 });
   const [renamingCat, setRenamingCat] = useState<string | null>(null);
   const catCardRef = useRef<View>(null);
   const [expenseCurrency, setExpenseCurrency] = useState<string>(initialCurrency);
@@ -104,23 +138,6 @@ export default function ManualEntryScreen() {
   const [coveredBy, setCoveredBy] = useState<string[]>([]);
   const [receiptUri, setReceiptUri] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
-
-  // Reset form when navigating to a new expense (guards against stale state from previous visit)
-  useFocusEffect(useCallback(() => {
-    if (!expenseId) {
-      setExpenseName('');
-      setAmountText('');
-      setCategory(null);
-      setStartDate(fmtDate(new Date()));
-      setEndDate('');
-      setParticipants(tripPeople);
-      setPaidByName(tripPeople[0] ?? null);
-      setCovered([]);
-      setCoveredBy([]);
-      setExpenseCurrency(initialCurrency);
-      setReceiptUri(undefined);
-    }
-  }, [expenseId]));
 
   useEffect(() => {
     if (!expenseId) return;
@@ -205,21 +222,34 @@ export default function ManualEntryScreen() {
     // splitting the cost themselves, so removing them as a participant shouldn't clear them
     // as the payer.
     setParticipants((prev) => (prev.includes(name) ? prev.filter((p) => p !== name) : [...prev, name]));
-    // Someone no longer on the expense can't be treated or be treating anyone on it.
+    // Someone no longer on the expense can't be treated on it (they can still cover someone).
     setCovered((prev) => prev.filter((p) => p !== name));
-    setCoveredBy((prev) => prev.filter((p) => p !== name));
   };
 
-  // Deliberately always lands on the trip's home page rather than popping back to whatever
-  // pushed this screen (the expenses list, a specific expense, trip detail's quick-add) — the
-  // desired behavior here is "leaving this screen always returns to the trip," not "retrace my
-  // steps." replace (not push) so it doesn't grow the stack every time this screen is used.
-  // Every entry point pushes this screen, so pop back to wherever it was opened from (the trip's
-  // Dashboard or Expenses tab) — a replace slid a new copy of the dashboard in like a forward
-  // navigation. The replace is only a fallback if there's no history (e.g. a cold deep link).
+  // Back to the trip or home this was opened from; the replace is only for a cold deep link.
   const goBack = () => {
     if (router.canGoBack()) router.back();
-    else router.replace({ pathname: '/trip/[id]', params: { id: tripId! } } as any);
+    else router.replace({ pathname: homeId ? '/home/[id]' : '/trip/[id]', params: { id: homeId ?? tripId! } } as any);
+  };
+
+  const pickMode = (next: Mode) => {
+    selectionHaptic();
+    if (next !== 'bill') { setMode(next); return; }
+    if (homeId) startHomeEntry(homeId); else startTripEntry(tripId!);
+    // Pushed, so back from the bill lands here again with whatever was typed still in the form.
+    router.push('/upload');
+  };
+
+  const link = async (bill: SplitRecord) => {
+    lightHaptic();
+    if (homeId) linkTabToHome(bill.id, homeId);
+    else {
+      const from = bill.currency ?? 'USD';
+      const base = trip?.currency ?? 'USD';
+      const rates = from !== base ? await getExchangeRates(base) : null;
+      linkTabToTrip(bill.id, tripId!, (amount) => convertToBase(amount, from, base, rates));
+    }
+    goBack();
   };
 
   const handleSave = () => {
@@ -229,6 +259,14 @@ export default function ManualEntryScreen() {
     if (covered.length > 0 && coveredBy.length === 0) { setError("Pick who's covering the people being treated."); return; }
     setError(null);
     mediumHaptic();
+    if (homeId) {
+      saveHomeExpenseDirectly({
+        name: expenseName.trim(), receiptDate: startDate, receiptEndDate: endDate || undefined, category,
+        amount, participants, paidByName, homeId,
+      });
+      goBack();
+      return;
+    }
     if (expenseId) deleteHistory(expenseId);
     saveTripExpenseDirectly({
       name: expenseName.trim(),
@@ -248,18 +286,46 @@ export default function ManualEntryScreen() {
   };
 
   return (
-    // A centered pop-up (same look as CenteredModal) rather than a full page: this route is a
-    // transparentModal, so the trip stays visible behind the backdrop. Tapping the backdrop closes it.
-    <View style={s.backdrop}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={goBack} />
-      <View style={s.card}>
-      <View style={s.cardHeader}>
-        <Text style={s.cardTitle} numberOfLines={1}>{expenseId ? (expenseName || 'Expense') : 'Add expense'}</Text>
-        <CircleIconButton variant="close" size={22} color={C.text} onPress={goBack} />
-      </View>
+    <SafeAreaView style={s.safe} edges={['bottom']}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <TitleBar
+        title={expenseName || (expenseId ? 'Expense' : 'New expense')}
+        date={startDate}
+        right={!!expenseId && (
+          <PressBtn onPress={() => setConfirmDelete(true)} activeOpacity={0.5} hitSlop={12} accessibilityLabel="Delete expense">
+            <TrashIcon color={C.text} size={20} />
+          </PressBtn>
+        )} />
+      {/* Three different ways to add, not steps — so labelled choices, unlike a bill's step bar. */}
+      {!expenseId && (
+        <View style={s.modes}>
+          {MODES.map(({ key, label, Icon, size }) => (
+            <Button key={key} variant="filter" size="small" active={mode === key} label={label}
+              icon={<Icon color={mode === key ? C.bg : C.text} size={size} />}
+              onPress={() => { if (mode !== key) pickMode(key); }} />
+          ))}
+        </View>
+      )}
 
-      <View style={{ flexShrink: 1 }}>
-        <View style={{ flexShrink: 1, position: 'relative' }}>
+      {mode === 'link' ? (
+        <ScrollView style={s.scroll} contentContainerStyle={s.linkList} showsVerticalScrollIndicator={false}>
+          <Text style={s.linkHint}>
+            {home ? 'Bills you have already split.' : 'Bills where all rats are on this trip. Anyone already marked settled stays settled.'}
+          </Text>
+          {linkable.length === 0 && (
+            <View style={s.linkEmpty}>
+              <ReceiptIcon size={40} color={C.textDim} />
+              <Text style={s.linkMeta}>{home ? 'No standalone bills to link' : 'No bills with only this trip’s rats'}</Text>
+            </View>
+          )}
+          {linkable.map((bill) => (
+            <BillCard key={bill.id} bill={bill} balance={billBalances.find((b) => b.bill.id === bill.id)}
+              closed={bill.status === 'closed'} onPress={() => link(bill)} />
+          ))}
+        </ScrollView>
+      ) : (
+      <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, position: 'relative' }}>
         <KeyboardAwareScrollView style={s.scroll} contentContainerStyle={s.content}
           keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
 
@@ -286,8 +352,8 @@ export default function ManualEntryScreen() {
                 if (catOpen) { setCatOpen(false); setCatFilter(''); return; }
                 setCatFilter('');
                 if (catCardRef.current) {
-                  catCardRef.current.measureInWindow((_x, y, _w, h) => {
-                    setCatDropY(y + h + 4);
+                  catCardRef.current.measureInWindow((x, y, w, h) => {
+                    setCatDropPos({ top: y + h + 4, left: x, width: w });
                     setCatOpen(true);
                   });
                 } else {
@@ -323,7 +389,7 @@ export default function ManualEntryScreen() {
               </View>
             </Card>
             {tripCurrencies.length > 1 && (
-              <Card padding={0} row={false} radius={10} style={{ width: 92 }}>
+              <Card padding={0} row={false} radius={10} style={{ width: 128 }}>
                 <PressBtn
                   ref={expCurrencyBtnRef}
                   style={[s.amountRow, { paddingHorizontal: 10 }]}
@@ -331,10 +397,7 @@ export default function ManualEntryScreen() {
                     selectionHaptic();
                     if (expCurrencyBtnRef.current) {
                       expCurrencyBtnRef.current.measureInWindow((x, y, w, h) => {
-                        // This button is only 92px wide (just enough for "USD"), but the dropdown
-                        // rows show a symbol + code ("$ USD") — reusing the button's own width
-                        // wrapped every row onto two lines. Widen it, anchored to the button's
-                        // right edge so it doesn't run off-screen.
+                        // At least wide enough for a "CHF CHF" row, anchored to the button's right edge.
                         const width = Math.max(w, 160);
                         setExpCurrencyDropPos({ top: y + h + 4, left: Math.max(0, x + w - width), width });
                         setExpCurrencyOpen(true);
@@ -345,7 +408,7 @@ export default function ManualEntryScreen() {
                   }}
                   activeOpacity={0.7}
                 >
-                  <Text style={[s.detailText, { flex: 1 }]} numberOfLines={1}>{expenseCurrency}</Text>
+                  <Text style={[s.detailText, { flex: 1 }]} numberOfLines={1}>{currencyLabel(expenseCurrency)}</Text>
                   {expCurrencyOpen
                     ? <ChevronUpCircleIcon color={C.text} size={13} />
                     : <ChevronDownCircleIcon color={C.text} size={13} />}
@@ -361,7 +424,7 @@ export default function ManualEntryScreen() {
                 divider={i > 0}
                 trailing={expenseCurrency === code ? <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} /> : undefined}
               >
-                <Text style={s.detailText}>{getCurrencySymbol(code)} {code}</Text>
+                <Text style={s.detailText}>{currencyLabel(code)}</Text>
               </DropdownRow>
             ))}
           </Dropdown>
@@ -424,9 +487,10 @@ export default function ManualEntryScreen() {
           )}
 
           {/* -- Gifts -- */}
-          <GiftPicker
+          {!homeId && <GiftPicker
             style={{ marginTop: 16 }}
             people={participants}
+            coverers={tripPeople}
             colorIndex={(name) => tripPeople.indexOf(name)}
             covered={covered}
             coveredBy={coveredBy}
@@ -434,17 +498,17 @@ export default function ManualEntryScreen() {
             defaultCoverer={paidByName}
             preview={amount > 0 ? splitWithGifts(amount, participants, covered, coveredBy) : undefined}
             currency={expenseCurrency}
-          />
+          />}
 
           {tripPeople.length === 0 && (
             <View style={s.noParticipantsNote}>
               <MaterialCommunityIcons name="information-outline" size={14} color={C.textDim} />
-              <Text style={s.noParticipantsText}>Add rats to this trip to track who paid for each expense.</Text>
+              <Text style={s.noParticipantsText}>Add rats to track who paid for each expense.</Text>
             </View>
           )}
 
           {/* -- Receipt attachment -- */}
-          {receiptUri ? (
+          {homeId ? null : receiptUri ? (
             <View style={{ marginTop: 20 }}>
               <PressBtn onPress={handleAttachReceipt} activeOpacity={0.85}>
                 <Image source={{ uri: receiptUri }} style={s.receiptThumb} resizeMode="cover" />
@@ -466,36 +530,36 @@ export default function ManualEntryScreen() {
         <LinearGradient colors={[`${C.bg}00`, C.bg]} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 28, pointerEvents: 'none' }} />
         </View>
 
-        {error && <Text style={s.errorText}>{error}</Text>}
+        {!!error && <Text style={s.errorText}>{error}</Text>}
 
         <View style={s.footer}>
-          {expenseId && (
-            <Button
-              variant="destructive"
-              size="big"
-              style={{ flex: 1 }}
-              label="Delete"
-              icon={<TrashIcon size={18} color={C.text} />}
-              onPress={() => { mediumHaptic(); deleteHistory(expenseId); goBack(); }}
-            />
-          )}
           <Button
             variant="primary"
             size="big"
-            style={{ flex: 1 }}
             label={expenseId ? 'Update expense' : 'Save expense'}
             icon={<CheckCircleIcon size={18} color={C.text} />}
             onPress={handleSave}
           />
         </View>
       </View>
+      )}
+
+      <ConfirmModal
+        visible={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title="Delete expense?"
+        body="This will remove it from the trip."
+        confirmLabel="Delete"
+        confirmVariant="destructive"
+        onConfirm={() => { mediumHaptic(); setConfirmDelete(false); deleteHistory(expenseId!); goBack(); }}
+      />
 
       <CategoryRenameModal cat={renamingCat} onClose={() => setRenamingCat(null)} />
 
       {/* Category dropdown — anchored below category card */}
       <Dropdown
         visible={catOpen}
-        position={{ top: catDropY, left: 16, right: 16 }}
+        position={catDropPos}
         onClose={() => { setCatOpen(false); setCatFilter(''); }}
         scroll={false}
         style={{ paddingHorizontal: 14, paddingBottom: 6 }}
@@ -551,18 +615,22 @@ export default function ManualEntryScreen() {
           )}
         </ScrollView>
       </Dropdown>
-      </View>
-    </View>
+    </SafeAreaView>
   );
 }
 
 const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 },
-  card: { backgroundColor: C.bg, width: '100%', maxWidth: 420, maxHeight: '88%', borderRadius: Radius.xl, overflow: 'hidden' },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 4 },
-  cardTitle: { ...Type.h2, color: C.text, flex: 1, lineHeight: 30 },
-  scroll: { flexGrow: 0 },
-  content: { paddingHorizontal: 20, paddingTop: 8 },
+  safe: { flex: 1, backgroundColor: C.bg },
+  scroll: { flex: 1 },
+  content: { paddingHorizontal: 16, paddingTop: 12 },
+
+  modes: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
+
+  // Link a bill
+  linkList: { padding: 16, gap: 8 },
+  linkHint: { ...Type.cardDesc, color: C.textSub },
+  linkEmpty: { alignItems: 'center', paddingTop: 60, gap: 12 },
+  linkMeta: { ...Type.cardDesc, color: C.textSub },
 
   // Receipt attachment
   receiptDropZone: {
@@ -633,10 +701,10 @@ const s = StyleSheet.create({
 
   // Footer
   errorText: { color: C.error, textAlign: 'center', ...Type.cardDesc, paddingHorizontal: 16, paddingBottom: 4 },
-  footer: { paddingHorizontal: 20, paddingBottom: 20, paddingTop: 8, flexDirection: 'row', gap: 10 },
+  footer: { padding: 16, paddingTop: 8 },
 
   // Category rename modal
-  modalTitle: { ...Type.cardTitle, color: C.text },
+  modalTitle: { ...Type.h3, color: C.text },
   catEditRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 11, paddingHorizontal: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
   catEditText: { ...Type.bodySmall, color: C.text, flex: 1 },
   catEditInput: { ...Type.bodySmall },

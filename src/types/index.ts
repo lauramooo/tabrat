@@ -73,13 +73,6 @@ export interface PersonSplit {
   total: number;
 }
 
-export interface Group {
-  id: string;
-  name: string;
-  icon: string;
-  members: string[];
-}
-
 export interface Trip {
   id: string;
   name: string;
@@ -96,6 +89,7 @@ export interface Trip {
   joinCode?: string;           // lets someone else join as a full collaborator
   personLinks?: Record<string, string>; // person name → account id; names not in here are guests
   photoUri?: string | null;    // shown on the trip's card in place of the plane; null = removed
+  ownerId?: string;            // account that created it (from the server); unset = made on this device
 }
 
 export interface Home {
@@ -109,6 +103,8 @@ export interface Home {
   status?: 'open' | 'closed';
   joinCode?: string;           // lets someone else join as a full collaborator
   personLinks?: Record<string, string>; // member name → account id; names not in here are guests
+  photoUri?: string | null;    // cover photo on its page; null = removed
+  ownerId?: string;            // account that created it (from the server); unset = made on this device
 }
 
 export interface SplitRecord {
@@ -146,4 +142,19 @@ export interface SplitRecord {
   // Only set for a standalone bill (no tripId/homeId) — lets someone else join as a full
   // collaborator. Trip/home expenses are shared via their trip's/home's own joinCode instead.
   joinCode?: string;
+  ownerId?: string;                // account that created it (from the server); unset = made on this device
+}
+
+// One line in the Activity page (behind Home's bell). `involves` = somebody else did something
+// that touches you (shows a dot on the bell); `self` = you did it (never shows on the bell). Things
+// that need you to act, like a payment waiting for you to confirm, aren't stored: they're worked out
+// live from payments so they clear themselves the moment you act on them.
+export type ActivityKind = 'rat' | 'trip' | 'home' | 'bill' | 'payment' | 'expense';
+export interface ActivityItem {
+  id: string;
+  at: number;                       // ms since epoch
+  kind: ActivityKind;
+  tier: 'involves' | 'self';
+  text: string;
+  target?: { type: 'trip' | 'home' | 'rats'; id?: string };
 }

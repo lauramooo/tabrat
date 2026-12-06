@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, ImageStyle, StyleProp, View, ViewStyle } from 'react-native';
 import { usePersonLinks } from '@/components/PersonLinks';
 import { AVATAR_PALETTE } from '@/constants/colors';
 import { useSplitStore } from '@/store/useSplitStore';
+import { trackPhoto } from '@/utils/photoLoading';
 import { useMyName, useMyPhoto } from '@/utils/sortPeople';
 import { Text } from '@/components/design/Text';
 
@@ -19,7 +20,7 @@ function getInitials(name: string, twoLetter: boolean): string {
 // Use this wherever a person/friend gets a colored initial badge so the palette never drifts out of sync again.
 // A real person's photo renders instead of the colored initials whenever there is one, so their picture
 // follows them everywhere they're represented: your own (when `name` matches your profile name), or a
-// linked rat's uploaded photo — linked via the screen's PersonLinksProvider (a trip/home/bill), else
+// linked rat's uploaded photo — linked via the screen's PersonLinksProvider (a trip/home/bill), or
 // via your rat list. Guests and people without a photo keep the initials.
 export function Avatar({ name, index, size = 36, fontSize, twoLetter = false, photoUri, style }: {
   name: string;
@@ -39,19 +40,26 @@ export function Avatar({ name, index, size = 36, fontSize, twoLetter = false, ph
   const accountPhotos = useSplitStore((s) => s.accountPhotos);
 
   const isMe = !!myName && name.trim().toLowerCase() === myName.trim().toLowerCase();
-  const linkedId = links
-    ? links[name]
-    : friends.find((f) => f.name.toLowerCase() === name.trim().toLowerCase())?.userId;
+  // A guest on the trip/home who's linked in your rat list still gets their photo.
+  const linkedId = links?.[name]
+    ?? friends.find((f) => f.name.toLowerCase() === name.trim().toLowerCase())?.userId;
   const photo = photoUri ?? (isMe ? myPhoto : linkedId ? accountPhotos[linkedId] : null);
 
   // Remembers which photo failed to load, so a new one gets a fresh try.
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+
+  const [loadedPhoto, setLoadedPhoto] = useState<string | null>(null);
+  useEffect(() => {
+    if (!photo || photo === loadedPhoto || photo === failedPhoto) return;
+    return trackPhoto();
+  }, [photo, loadedPhoto, failedPhoto]);
 
   if (photo && photo !== failedPhoto) {
     return (
       <Image
         source={{ uri: photo }}
         style={[{ width: size, height: size, borderRadius: size / 2 }, style] as StyleProp<ImageStyle>}
+        onLoad={() => setLoadedPhoto(photo)}
         onError={() => setFailedPhoto(photo)}
       />
     );

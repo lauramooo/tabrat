@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, CenteredModal, CircleIconButton, Divider, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
-import { CheckCircleIcon, MoneyIcon } from '@/components/FigmaIcons';
+import { Button, CenteredModal, CircleIconButton, CurrencyPickerList, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
+import { MoneyIcon } from '@/components/FigmaIcons';
 import { PhotoSourceModal } from '@/components/PhotoSourceModal';
 import { PressBtn } from '@/components/PressBtn';
 import { ProfilePhotoButton } from '@/components/ProfilePhotoButton';
@@ -157,25 +157,8 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
             <Text style={s.currencyHeaderTitle}>Currency</Text>
             <CircleIconButton variant="close" size={20} color={C.text} onPress={() => setCurrencyPickerVisible(false)} />
           </View>
-          <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>
-            {CURRENCIES.map((c, i) => (
-              <View key={c.code}>
-                {i > 0 && <Divider />}
-                <PressBtn
-                  style={[s.currencyPickerRow, currency === c.code && s.currencyPickerRowActive]}
-                  onPress={() => { lightHaptic(); setCurrency(c.code); setCurrencyPickerVisible(false); }}
-                  activeOpacity={0.7}
-                >
-                  <Text style={s.currencySymbol}>{c.symbol}</Text>
-                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
-                    <Text style={s.currencyCode}>{c.code}</Text>
-                    <Text style={s.currencyName} numberOfLines={1}>{c.name}</Text>
-                  </View>
-                  {currency === c.code && <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} />}
-                </PressBtn>
-              </View>
-            ))}
-          </ScrollView>
+          <CurrencyPickerList selected={[currency]}
+          onToggle={(code) => { lightHaptic(); setCurrency(code); setCurrencyPickerVisible(false); }} />
         </View>
       </CenteredModal>
     </SafeAreaView>
@@ -185,7 +168,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   flex: { flex: 1 },
-  // paddingHorizontal matches trip/expenses.tsx's own body content padding (its `section` style)
+  // paddingHorizontal matches trip/[id].tsx's own body content padding (its `section` style)
   // exactly, so the back button — which has no separate native header to sit in here — lines up
   // with the same left edge as everything else on the screen, not an approximated inset.
   content: { paddingHorizontal: 16, paddingTop: 24, paddingBottom: 24 },
@@ -208,10 +191,5 @@ const s = StyleSheet.create({
 
 
   currencyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: C.border },
-  currencyHeaderTitle: { fontFamily: 'Poppins_900Black', fontSize: 20, color: C.text, lineHeight: 24 },
-  currencyPickerRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 13 },
-  currencyPickerRowActive: { backgroundColor: C.primaryDim },
-  currencySymbol: { width: 36, ...Type.pillLabel, color: C.primary, textAlign: 'center' },
-  currencyCode: { ...Type.pillLabel, color: C.text },
-  currencyName: { flex: 1, ...Type.cardDesc, color: C.textSub },
+  currencyHeaderTitle: { ...Type.h3, color: C.text, lineHeight: 26 },
 });

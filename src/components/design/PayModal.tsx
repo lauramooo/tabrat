@@ -1,39 +1,49 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { CheckCircleIcon, TrashIcon } from '@/components/FigmaIcons';
-import { PressBtn } from '@/components/PressBtn';
+import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
+import { SendIcon, TrashIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { InputMetrics } from '@/constants/spacing';
-import { fmt, getCurrencySymbol, sanitizeNumberInput, type LedgerLine, type Settlement } from '@/utils/calculator';
-import { fmtMonthDay } from '@/utils/date';
-import { lightHaptic, selectionHaptic } from '@/utils/haptics';
+import { getCurrencySymbol, sanitizeNumberInput, type LedgerLine, type PersonReceipt, type Settlement } from '@/utils/calculator';
+import { lightHaptic, mediumHaptic } from '@/utils/haptics';
+import { sameName, useMyName } from '@/utils/sortPeople';
 import { Button } from './Button';
 import { CenteredModal } from './CenteredModal';
-import { Divider } from './Divider';
-import { ReceiptFrame } from './ShareImageModal';
+import { PersonReceiptContent, personReceiptText } from './Receipts';
+import { captureView, ReceiptFrame, shareImage } from './ShareImageModal';
 import { Text, TextInput } from './Text';
+import { PaidCard, SettleForm } from './WhoOwesWho';
 
-type Tab = 'expenses' | 'summary' | 'settle';
+type Tab = 'statement' | 'settle';
 const TABS: { key: Tab; label: string }[] = [
-  { key: 'expenses', label: 'Expenses' },
-  { key: 'summary', label: 'Summary' },
+  { key: 'statement', label: 'Statement' },
   { key: 'settle', label: 'Settle' },
 ];
 
 /**
- * Modal shown when tapping a WHO OWES WHO card, in three tabs: Expenses (their statement, payments
- * included, under their balance), Summary (share, what they paid, what they owe or get back, and
- * the payments already made) and Settle (each payment still to make, fully or partly) — one canonical version
- * (trip/[id].tsx is the reference) so every screen that settles up looks and behaves the same.
+ * One person's sheet — opened by tapping their row anywhere a trip or home lists its rats. Two tabs:
+ * Statement (every expense and payment, payments included, under their balance) and Settle (each
+ * payment still to make, fully or partly). The statement is their receipt, and the button under it
+ * shares exactly that as an image.
+ * One canonical version, so every screen that settles up looks and behaves the same.
  */
-export function PayModal({ person, payments, currency, ledger, onOpenExpense, canEditPayment, onEditPayment, onRemovePayment, onClose, onConfirm }: {
+export function PayModal({ person, index, people, payments, currency, ledger, receipt, title, subtitle, onOpenExpense, canEditPayment, onEditPayment, onRemovePayment, onClose, onConfirm }: {
   person: string;
+  /** Their place in the group's avatar-color order. */
+  index: number;
+  /** Everyone in the group, in avatar-color order. */
+  people: string[];
   /** Each payment still to be made that they send or get. */
   payments: Settlement[];
   currency?: string;
   /** Their whole statement, adding up to what they owe overall (negative = they get money back). */
   ledger: LedgerLine[];
+  /** Their receipt — the header and payments to make around the statement. */
+  receipt: PersonReceipt;
+  /** The trip or home's name, and its dates or month — the heading on the shared image. */
+  title: string;
+  subtitle?: string;
   /** Tapping an expense line opens that expense (by record id). */
   onOpenExpense?: (id: string) => void;
   /** Whether a recorded payment (by id) may be changed here — tapping it then opens an editor. */
@@ -43,40 +53,47 @@ export function PayModal({ person, payments, currency, ledger, onOpenExpense, ca
   onClose: () => void;
   onConfirm: (payment: Settlement, amount: number) => void;
 }) {
-  const [tab, setTab] = useState<Tab>('expenses');
-  const [partial, setPartial] = useState<Record<string, string>>({});
+  const [tab, setTab] = useState<Tab>('statement');
+  const myName = useMyName();
+  const [sharing, setSharing] = useState(false);
+  const receiptRef = useRef<View>(null);
   // The payment line being edited (amount field + delete / save under it), and its typed amount.
   const [editing, setEditing] = useState<{ id: string; amount: string } | null>(null);
   const editedAmount = parseFloat(editing?.amount ?? '');
   const sym = getCurrencySymbol(currency ?? 'USD');
-  const balance = payments.reduce((sum, p) => sum + (p.from === person ? p.amount : -p.amount), 0);
-  const key = (p: Settlement) => `${p.from}→${p.to}`;
-  // Statement style: their share of an expense is a charge (positive); a bill they paid for others
-  // and a payment they make are negative. The running balance is what they owe — negative means
-  // they're owed. Payments (money actually changing hands) read green.
-  const signed = (n: number) => (n < -0.005 ? `−${fmt(-n, currency)}` : fmt(Math.max(0, n), currency));
-  // One fixed height for every tab, so switching tabs never makes the modal jump.
+  const openSwipe = useRef<Swipeable | null>(null);
+  const handleSwipeOpen = (ref: Swipeable) => {
+    if (openSwipe.current && openSwipe.current !== ref) openSwipe.current.close();
+    openSwipe.current = ref;
+  };
+  // Payments already made, newest first.
+  const paid = ledger.filter((l) => l.payment && !l.pending).reverse();
+  // The height under the tabs.
   const { height: windowH } = useWindowDimensions();
   const bodyH = Math.min(440, Math.round(windowH * 0.55));
-  // Bank-statement style: each line shows the balance after it.
-  const running = ledger.reduce<number[]>((acc, l) => [...acc, (acc[acc.length - 1] ?? 0) + l.amount], []);
-  const sum = (f: (l: LedgerLine) => number) => ledger.reduce((t, l) => t + f(l), 0);
-  const shareTotal = sum((l) => l.share);
-  const paidTotal = sum((l) => l.paid);
-  const total = (l: LedgerLine) => (l.total != null ? ` · ${fmt(l.total, currency)} total` : '');
-  // What the expenses alone come to, before any payments.
-  const expenseNet = shareTotal - paidTotal;
-  const balanceLabel = balance > 0.005 ? 'Owes' : balance < -0.005 ? 'Gets back' : 'All square';
-  // Each payment already made, one line apiece: when and between who, sent in red, received in green.
-  const paidLines = ledger.filter((l) => l.payment);
-  const summaryStat = (label: string, value: string, tint?: 'green' | 'red', key?: number) => (
-    <View key={key} style={s.ledgerRow}>
-      <Text style={[s.statLabel, { flex: 1 }]} numberOfLines={1}>{label}</Text>
-      <Text style={[s.statAmt, tint === 'green' && s.payment, tint === 'red' && s.red]}>{value}</Text>
-    </View>
-  );
+
+  // Snapshots the receipt already on screen; falls back to text if the image can't be made.
+  const share = async () => {
+    mediumHaptic();
+    setSharing(true);
+    // Close any payment editor first, so it isn't in the picture.
+    setEditing(null);
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    let uri: string | null = null;
+    try {
+      if (receiptRef.current) uri = await captureView(receiptRef.current);
+    } catch (e) {
+      console.log('[PayModal] captureRef failed:', e);
+    }
+    try {
+      await shareImage(uri, `${person}-receipt.png`, personReceiptText(person, receipt, ledger, currency, title, subtitle));
+    } finally {
+      setSharing(false);
+    }
+  };
+
   return (
-    <CenteredModal visible onClose={onClose} title={<Text style={s.title}>{person}</Text>}>
+    <CenteredModal visible onClose={onClose} title={<Text style={s.title} numberOfLines={1}>{person}</Text>}>
       <View style={s.tabs}>
         {TABS.map((t) => (
           <Button key={t.key} variant="filter" size="small" active={tab === t.key} label={t.label}
@@ -84,148 +101,72 @@ export function PayModal({ person, payments, currency, ledger, onOpenExpense, ca
         ))}
       </View>
 
-      <View style={{ height: bodyH }}>
-        {tab === 'expenses' && (
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 8 }}>
-            <ReceiptFrame fluid>
-              <View style={s.totalRow}>
-                <Text style={s.totalLabel}>{balanceLabel}</Text>
-                <Text style={s.totalAmt}>{fmt(Math.abs(balance), currency)}</Text>
-              </View>
-              {ledger.length > 0 && <Divider style={s.divider} />}
-              {ledger.length === 0 && <Text style={s.ledgerSub}>No expenses yet</Text>}
-              {ledger.length > 0 && (
-                <View>
-                  {ledger.map((l, j) => {
-                    const sub = l.payment
-                      ? `${l.paidBy[0]} paid ${l.paidTo}${l.pending ? ' · waiting to confirm' : ''}`
-                      : `${l.paidBy.join(' & ')} paid${total(l)}`;
-                    const editable = !!l.paymentId && !!canEditPayment?.(l.paymentId);
-                    return (
-                      <View key={j}>
-                        {j > 0 && <Divider style={s.divider} />}
-                        <PressBtn
-                          style={s.ledgerLine}
-                          disabled={!(l.id && onOpenExpense) && !editable}
-                          onPress={() => {
-                            selectionHaptic();
-                            if (l.id && onOpenExpense) onOpenExpense(l.id);
-                            else if (editable) setEditing((e) => (e?.id === l.paymentId ? null : { id: l.paymentId!, amount: Math.abs(l.amount).toFixed(2) }));
-                          }}
-                          activeOpacity={0.6}
-                          noShadow
-                        >
-                          <Text style={s.ledgerSub}>{fmtMonthDay(l.date)}</Text>
-                          <View style={s.ledgerRow}>
-                            <Text style={[s.ledgerName, { flex: 1 }]} numberOfLines={1}>{l.name}</Text>
-                            <Text style={[s.ledgerName, l.payment && (l.amount > 0 ? s.payment : s.red)]}>{l.payment && l.amount > 0 ? `+${fmt(l.amount, currency)}` : signed(l.amount)}</Text>
-                          </View>
-                          <View style={s.ledgerRow}>
-                            <Text style={[s.ledgerSub, { flex: 1 }]} numberOfLines={1}>{sub}</Text>
-                            <Text style={s.ledgerSub}>{signed(running[j])}</Text>
-                          </View>
-                          {/* When they paid, the amount above is what they're owed back — show their own part too. */}
-                          {!l.payment && l.paid > 0.005 && (
-                            <Text style={s.ledgerSub}>My share: {fmt(l.share, currency)}</Text>
-                          )}
-                        </PressBtn>
-                        {editing && editing.id === l.paymentId && (
-                          <View style={s.editRow}>
-                            <View style={[s.partialRow, { flex: 1 }]}>
-                              <Text style={s.partialSign}>{sym}</Text>
-                              <TextInput
-                                style={[s.partialInput, { outlineWidth: 0 } as any]}
-                                value={editing.amount}
-                                onChangeText={(v) => setEditing({ ...editing, amount: sanitizeNumberInput(v) })}
-                                keyboardType="decimal-pad"
-                                autoFocus
-                              />
-                            </View>
-                            <Button variant="destructive" size="small" label="Delete"
-                              icon={<TrashIcon color={C.text} size={13} />}
-                              onPress={() => { onRemovePayment?.(editing.id); setEditing(null); }} />
-                            <Button variant="primary" size="small" label="Save" disabled={!(editedAmount > 0)}
-                              onPress={() => { onEditPayment?.(editing.id, editedAmount); setEditing(null); }} />
-                          </View>
-                        )}
+      {/* One height for both tabs, so switching never moves the pop-up. */}
+      <View style={{ height: bodyH, flexShrink: 1 }}>
+        {tab === 'statement' && (
+          <View style={s.statement}>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 8 }}>
+              <View ref={receiptRef} collapsable={false} style={{ backgroundColor: C.bg }}>
+                <ReceiptFrame fluid>
+                  <PersonReceiptContent
+                    person={person} index={index} receipt={receipt} ledger={ledger} currency={currency} title={title} subtitle={subtitle}
+                    canPressLine={(l) => !!(l.id && onOpenExpense) || (!!l.paymentId && !!canEditPayment?.(l.paymentId))}
+                    onPressLine={(l) => {
+                      if (l.id && onOpenExpense) onOpenExpense(l.id);
+                      else setEditing((e) => (e?.id === l.paymentId ? null : { id: l.paymentId!, amount: Math.abs(l.amount).toFixed(2) }));
+                    }}
+                    below={(l) => !!editing && editing.id === l.paymentId && (
+                      <View style={s.editRow}>
+                        <View style={[s.partialRow, { flex: 1 }]}>
+                          <Text style={s.partialSign}>{sym}</Text>
+                          <TextInput
+                            style={[s.partialInput, { outlineWidth: 0 } as any]}
+                            value={editing.amount}
+                            onChangeText={(v) => setEditing({ ...editing, amount: sanitizeNumberInput(v) })}
+                            keyboardType="decimal-pad"
+                            autoFocus
+                          />
+                        </View>
+                        <Button variant="destructive" size="small" label="Delete"
+                          icon={<TrashIcon color={C.text} size={13} />}
+                          onPress={() => { onRemovePayment?.(editing.id); setEditing(null); }} />
+                        <Button variant="primary" size="small" label="Save" disabled={!(editedAmount > 0)}
+                          onPress={() => { onEditPayment?.(editing.id, editedAmount); setEditing(null); }} />
                       </View>
-                    );
-                  })}
-                </View>
-              )}
-            </ReceiptFrame>
-          </ScrollView>
-        )}
-
-        {tab === 'summary' && (
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 4, paddingTop: 8 }}>
-            {summaryStat(`${person}'s share`, signed(shareTotal))}
-            {paidTotal > 0.005 && summaryStat('Paid for the group', signed(-paidTotal))}
-            <Divider style={[s.divider, { marginVertical: 6 }]} />
-            {/* Before any payments — what they owe or get back from the expenses alone. */}
-            <View style={s.totalRow}>
-              <Text style={s.totalLabel}>{expenseNet > 0.005 ? 'Owes' : expenseNet < -0.005 ? 'Gets back' : 'All square'}</Text>
-              <Text style={s.totalAmt}>{fmt(Math.abs(expenseNet), currency)}</Text>
-            </View>
-
-            {paidLines.length > 0 && (
-              <View style={{ gap: 4 }}>
-                <Divider style={[s.divider, { marginVertical: 14 }]} />
-                <Text style={s.sectionLabel}>Paid so far</Text>
-                {paidLines.map((l, i) => summaryStat(
-                  `${fmtMonthDay(l.date)} · ${l.paidBy[0]} paid ${l.paidTo}${l.pending ? ' (waiting to confirm)' : ''}`,
-                  l.amount > 0 ? `+${fmt(l.amount, currency)}` : signed(l.amount),
-                  l.amount > 0 ? 'green' : 'red',
-                  i,
-                ))}
+                    )}
+                  />
+                </ReceiptFrame>
               </View>
-            )}
-
-          </ScrollView>
+            </ScrollView>
+            <Button variant="primary" size="small" label="Share receipt" icon={<SendIcon color={C.text} size={13} />}
+              onPress={share} disabled={sharing} style={{ alignSelf: 'flex-end' }} />
+          </View>
         )}
 
         {tab === 'settle' && (
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 20, paddingTop: 8 }}>
-            {payments.length === 0 && (
-              <View style={s.totalRow}>
-                <Text style={s.totalLabel}>All paid up</Text>
-                <CheckCircleIcon color={C.text} size={18} />
-              </View>
-            )}
+          // Its own gesture root: on Android, swipes inside a Modal need one.
+          <GestureHandlerRootView style={{ flex: 1 }}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 16, paddingTop: 4 }}>
+              {payments.map((p) => (
+                <SettleForm key={`${p.from}→${p.to}`} debt={p} people={people} myName={myName} currency={currency}
+                  onSettle={(amount) => onConfirm(p, amount)} />
+              ))}
 
-            {/* One row per payment still to make: leave the amount empty to pay it all, or type part of it. */}
-            {payments.map((p) => {
-              const parsed = parseFloat(partial[key(p)] ?? '');
-              const amount = parsed > 0 ? Math.min(parsed, p.amount) : p.amount;
-              return (
-                <View key={key(p)} style={{ gap: 8 }}>
-                  {/* Spelled out as a sentence so the next step reads at a glance: who pays who, how much. */}
-                  <View style={s.totalRow}>
-                    <Text style={[s.totalLabel, { flex: 1 }]} numberOfLines={1}>{p.from} pays {p.to}</Text>
-                    <Text style={s.totalAmt}>{fmt(p.amount, currency)}</Text>
-                  </View>
-                  <View style={s.payActions}>
-                    <View style={[s.partialRow, { flex: 1 }]}>
-                      <Text style={s.partialSign}>{sym}</Text>
-                      <TextInput
-                        style={[s.partialInput, { outlineWidth: 0 } as any]}
-                        value={partial[key(p)] ?? ''}
-                        onChangeText={(v) => setPartial((m) => ({ ...m, [key(p)]: sanitizeNumberInput(v) }))}
-                        keyboardType="decimal-pad"
-                        placeholder="Other amount"
-                        placeholderTextColor={C.textDim}
-                      />
-                    </View>
-                    <Button
-                      variant="primary" size="small" label={`Pay ${fmt(amount, currency)}`} icon={<CheckCircleIcon color={C.text} size={13} />}
-                      onPress={() => { setPartial((m) => ({ ...m, [key(p)]: '' })); onConfirm(p, amount); }}
-                      style={{ backgroundColor: C.billBg }}
-                    />
-                  </View>
+              {/* Nothing left to pay: just what's already been paid, newest first. */}
+              {payments.length === 0 && (
+                <View style={{ gap: 8 }}>
+                  <Text style={s.settled}>{myName && sameName(person, myName) ? 'You are' : `${person} is`} all settled</Text>
+                  {paid.length > 0 && <Text style={s.paidLabel}>Already settled</Text>}
+                  {paid.map((l) => (
+                    <PaidCard key={l.paymentId} people={people} myName={myName} currency={currency}
+                      payment={{ id: l.paymentId!, from: l.paidBy[0], to: l.paidTo!, amount: Math.abs(l.amount), date: l.date }}
+                      onUndo={onRemovePayment && canEditPayment?.(l.paymentId!) ? () => { mediumHaptic(); onRemovePayment(l.paymentId!); } : undefined}
+                      onSwipeOpen={handleSwipeOpen} />
+                  ))}
                 </View>
-              );
-            })}
-          </ScrollView>
+              )}
+            </ScrollView>
+          </GestureHandlerRootView>
         )}
       </View>
     </CenteredModal>
@@ -233,24 +174,12 @@ export function PayModal({ person, payments, currency, ledger, onOpenExpense, ca
 }
 
 const s = StyleSheet.create({
-  title: { fontFamily: 'Poppins_900Black', fontSize: 20, color: C.text },
-  ledgerLine: { paddingVertical: 8 },
-  ledgerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  ledgerName: { ...Type.pillLabel, color: C.text },
-  sectionLabel: { ...Type.fieldLabel, color: C.textSub, textTransform: 'uppercase', marginBottom: 2 },
-  statLabel: { ...Type.cardDesc, color: C.textSub },
-  statAmt: { ...Type.pillLabel, color: C.textSub },
-  ledgerSub: { ...Type.caption, fontFamily: 'Poppins_400Regular', color: C.textDim },
-  divider: { backgroundColor: C.border },
-  totalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  totalLabel: { ...Type.cardTitle, color: C.text },
-  totalAmt: { fontFamily: 'Poppins_900Black', fontSize: 18, color: C.text },
+  statement: { flex: 1, gap: 8 },
+  title: { flexShrink: 1, ...Type.h3, color: C.text },
+  settled: { ...Type.note, color: C.textDim, marginBottom: 8 },
+  paidLabel: { ...Type.caption, color: C.textDim },
   tabs: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  // Payments — money actually changing hands: received in the light green, made in red.
-  payment: { color: C.successBg },
-  red: { color: C.error },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 8 },
-  payActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   partialRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.card, borderRadius: InputMetrics.radius, height: InputMetrics.height, paddingHorizontal: 12 },
   partialSign: { ...Type.buttonLg, color: C.textSub },
   partialInput: { flex: 1, minWidth: 0, ...Type.bodySmall, color: C.text, padding: 0 },

@@ -13,7 +13,7 @@ import { Button, CircleIconButton, ConfirmModal } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Radius } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { FlowSteps } from '@/components/FlowSteps';
+import { BillHeader, FlowSteps } from '@/components/FlowSteps';
 import { ScanningOverlay } from '@/components/ScanningOverlay';
 import { useSplitStore } from '@/store/useSplitStore';
 import { getStorageItem, setStorageItem } from './settings';
@@ -377,14 +377,13 @@ export default function UploadScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <Stack.Screen options={{
-        headerBackTitle: '', headerTitleAlign: 'center', title: showSaved ? 'Receipt' : 'Upload',
-        headerTransparent: false, headerStyle: { backgroundColor: C.bg },
         // iOS's edge-swipe-back gesture listens on the left edge of the screen, which is exactly
         // where the crop box's left handle lives — disable it while a photo (and its crop handles)
         // is showing so dragging that handle doesn't also trigger a navigation swipe. The header
         // back button still works normally either way.
         gestureEnabled: !uri,
       }} />
+      <BillHeader />
       <FlowSteps active={-1} />
 
       <View style={styles.container}>

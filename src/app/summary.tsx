@@ -1,161 +1,29 @@
 import { useRouter } from 'expo-router';
 import { PersonLinksProvider } from '@/components/PersonLinks';
 import { PressBtn } from '@/components/PressBtn';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Dimensions, ScrollView, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Portal, Snackbar } from 'react-native-paper';
 import { ActionPill } from '@/components/ActionPill';
 import { Avatar } from '@/components/Avatar';
-import { Button, Card, CenteredModal, Divider, Dropdown, DropdownRow, GiftPicker, ShareCardHeader, ShareImageModal, shareCardStyles } from '@/components/design';
+import { Button, Card, CenteredModal, Divider, Dropdown, DropdownRow, GiftPicker } from '@/components/design';
 import { CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, ReopenIcon, SendIcon } from '@/components/FigmaIcons';
+import { BillShareModal, useBillSplits, type BillSplit } from '@/components/BillShareModal';
 import { BillHeader, FlowSteps } from '@/components/FlowSteps';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { itemDetailLabels } from '@/utils/items';
-import { applyGifts, calculateSplits, fmt } from '@/utils/calculator';
+import { fmt } from '@/utils/calculator';
 import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
-import { fmtDate } from '@/utils/date';
 import { lightHaptic, mediumHaptic, successHaptic } from '@/utils/haptics';
-import { shareText } from '@/utils/share';
-import type { Person, PersonSplit } from '@/types';
+import type { Person } from '@/types';
 
-// A person's split with any gift applied: `total` is what they actually pay, `giftDelta` how far
-// that is from their own items (negative when treated, positive when covering someone).
-type BillSplit = PersonSplit & { giftNote?: string; giftDelta?: number };
 import { Text } from '@/components/design/Text';
-import { joinInviteMessage } from '@/utils/joinCode';
 
 const PERSON_COLORS = AVATAR_PALETTE;
-
-// -- Share image modal ---------------------------------------------------------
-
-function ShareCardContent({ splits, total, restaurantName, date, mode, colorOffset = 0, joinCode }: {
-  splits: BillSplit[]; total: number; restaurantName?: string; date?: string; mode: 'short' | 'full'; colorOffset?: number; joinCode?: string;
-}) {
-  return (
-    <>
-      <ShareCardHeader title={restaurantName} subtitle={date ? fmtDate(date) || date : undefined} code={joinCode} />
-      {splits.map((s, i) => (
-        <View key={s.person.id}>
-          <View style={shareCardStyles.row}>
-            <Avatar name={s.person.name} index={colorOffset + i} size={32} twoLetter />
-            <Text style={shareCardStyles.personName}>{s.person.name}</Text>
-            {mode === 'short' && <Text style={shareCardStyles.bigAmount}>{fmt(s.total)}</Text>}
-          </View>
-          {mode === 'full' && s.itemShares.length > 0 && (
-            <View style={st.shareItems}>
-              {s.itemShares.map(({ item, share }) => (
-                <View key={item.id}>
-                  <View style={st.lineRow}>
-                    <Text style={st.lineName} numberOfLines={1}>{item.name}</Text>
-                    {item.assignedTo.length > 1 && (
-                      <View style={st.lineSplitBadge}>
-                        <Text style={st.lineSplitText}>÷{item.assignedTo.length}</Text>
-                      </View>
-                    )}
-                    <Text style={st.lineAmt}>{fmt(share)}</Text>
-                  </View>
-                  {itemDetailLabels(item).length > 0 && (
-                    <Text style={st.lineModifiers} numberOfLines={1}>{itemDetailLabels(item).join(', ')}</Text>
-                  )}
-                </View>
-              ))}
-              <Divider style={st.divider} />
-              {s.taxShare > 0 && (
-                <View style={st.lineRow}>
-                  <Text style={[st.lineName, { color: C.textSub }]}>Tax</Text>
-                  <Text style={[st.lineAmt, { color: C.textSub }]}>{fmt(s.taxShare)}</Text>
-                </View>
-              )}
-              {s.tipShare > 0 && (
-                <View style={st.lineRow}>
-                  <Text style={[st.lineName, { color: C.textSub }]}>Tip</Text>
-                  <Text style={[st.lineAmt, { color: C.textSub }]}>{fmt(s.tipShare)}</Text>
-                </View>
-              )}
-              <View style={st.modalTotalRow}>
-                <Text style={st.modalTotalLabel}>Total</Text>
-                <Text style={st.modalTotalAmt}>{fmt(s.total)}</Text>
-              </View>
-            </View>
-          )}
-          {i < splits.length - 1 && <View style={shareCardStyles.sep} />}
-        </View>
-      ))}
-      {splits.length > 1 && (
-        <>
-          <Divider style={[st.divider, { marginTop: 12 }]} />
-          <View style={[st.modalTotalRow, { marginTop: 2 }]}>
-            <Text style={st.modalTotalLabel}>Bill total</Text>
-            <Text style={st.modalTotalAmt}>{fmt(total)}</Text>
-          </View>
-        </>
-      )}
-    </>
-  );
-}
-
-type ShareMode = 'short' | 'full';
-
-// Plain-text version of the share card — the fallback when the image can't be made.
-function splitsAsText(splits: BillSplit[], total: number, mode: ShareMode, restaurantName?: string, date?: string) {
-  const header = [restaurantName || 'Bill summary', date ? fmtDate(date) || date : ''].filter(Boolean).join(' — ');
-  const people = splits.map((s) => {
-    const line = `${s.person.name}: ${fmt(s.total)}`;
-    if (mode === 'short' || s.itemShares.length === 0) return line;
-    const items = s.itemShares.map(({ item, share }) => `  • ${item.name} ${fmt(share)}`);
-    const extras = [s.taxShare > 0 ? `  • Tax ${fmt(s.taxShare)}` : '', s.tipShare > 0 ? `  • Tip ${fmt(s.tipShare)}` : ''].filter(Boolean);
-    return [line, ...items, ...extras].join('\n');
-  });
-  return [header, '', ...people, '', `Total: ${fmt(total)}`].join('\n');
-}
-
-function BillShareModal({ splits, total, restaurantName, date, colorOffset, joinCode, onClose }: {
-  splits: BillSplit[];
-  total: number;
-  restaurantName?: string;
-  date?: string;
-  colorOffset?: number;
-  joinCode?: string;
-  onClose: () => void;
-}) {
-  const [codeCopied, setCodeCopied] = useState(false);
-  const modes: ShareMode[] = splits.length === 1 ? ['full'] : ['short', 'full'];
-
-  const handleShareCode = async () => {
-    if (!joinCode) return;
-    mediumHaptic();
-    const didCopy = await shareText(joinInviteMessage('bill', joinCode));
-    if (didCopy) {
-      setCodeCopied(true);
-      setTimeout(() => setCodeCopied(false), 2000);
-    }
-  };
-
-  return (
-    <ShareImageModal
-      fileName="bill-summary.png"
-      onClose={onClose}
-      variants={modes.map((m) => ({
-        key: m,
-        label: m === 'short' ? 'Short' : 'Full',
-        content: <ShareCardContent splits={splits} total={total} restaurantName={restaurantName} date={date} mode={m} colorOffset={colorOffset} joinCode={joinCode} />,
-        text: splitsAsText(splits, total, m, restaurantName, date),
-      }))}
-      extra={!!joinCode && (
-        <PressBtn style={st.imgModalCodeRow} onPress={handleShareCode} activeOpacity={0.7}>
-          <Text style={st.codeRowLabel}>CODE</Text>
-          <Text style={st.codeRowValue}>{joinCode}</Text>
-          <Text style={st.codeRowAction}>{codeCopied ? 'Copied!' : 'Share'}</Text>
-        </PressBtn>
-      )}
-    />
-  );
-}
-
 
 // -- Person card ---------------------------------------------------------------
 
@@ -173,7 +41,7 @@ function PersonCard({ split, index, color, payer, paid, isPayer, onOpenDetail, o
   const swipeRef = useRef<Swipeable>(null);
   const owes = payer && payer.id !== split.person.id && split.total > 0.005;
   const base = owes
-    ? `Pay ${payer!.name}`
+    ? `Owes ${payer!.name}`
     : isPayer
       ? 'Paid the bill'
       : split.itemShares.length > 0 && !split.giftNote
@@ -192,7 +60,7 @@ function PersonCard({ split, index, color, payer, paid, isPayer, onOpenDetail, o
               <ActionPill progress={progress} iconNode={(c) => <ReopenIcon color={c} size={15} />} label="Reopen" color={C.homeBg}
                 onPress={() => { lightHaptic(); swipeRef.current?.close(); onMarkPaid(); }} />
             ) : (
-              <ActionPill progress={progress} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Paid" color={C.billBg}
+              <ActionPill progress={progress} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Settle" color={C.billBg}
                 onPress={() => { lightHaptic(); swipeRef.current?.close(); onMarkPaid(); }} />
             )
           )}
@@ -204,12 +72,12 @@ function PersonCard({ split, index, color, payer, paid, isPayer, onOpenDetail, o
       <Card
         onPress={onOpenDetail}
         pressBorderColor={color.bg}
-        style={[paid && st.feedCardClosed, { flex: 1 }]}
+        style={[paid && st.rowClosed, { flex: 1 }]}
       >
         <Avatar name={split.person.name} index={index} twoLetter />
         <View style={{ flex: 1, gap: 2 }}>
           <View style={st.titleRow}>
-            <Text style={[st.feedTitle, paid && st.closedTitle, { flex: 1 }]} numberOfLines={1}>
+            <Text style={[st.rowTitle, paid && st.closedTitle, { flex: 1 }]} numberOfLines={1}>
               {split.person.name}
             </Text>
             {paid ? (
@@ -218,10 +86,10 @@ function PersonCard({ split, index, color, payer, paid, isPayer, onOpenDetail, o
                 <Text style={st.paidAmountText}>{fmt(split.total)}</Text>
               </View>
             ) : (
-              <Text style={st.feedTotal}>{fmt(split.total)}</Text>
+              <Text style={st.rowTotal}>{fmt(split.total)}</Text>
             )}
           </View>
-          {!!subtitle && <Text style={st.feedDesc} numberOfLines={1}>{subtitle}</Text>}
+          {!!subtitle && <Text style={st.rowDesc} numberOfLines={1}>{subtitle}</Text>}
         </View>
       </Card>
     </Swipeable>
@@ -242,7 +110,7 @@ function PersonDetailModal({ split, index, payer, paid, isPayer, onClose, onMark
 }) {
   if (!split) return null;
   const owes = payer && payer.id !== split.person.id;
-  const subtitle = owes ? `Pay ${payer!.name}` : isPayer ? 'Paid the bill' : null;
+  const subtitle = owes ? `Owes ${payer!.name}` : isPayer ? 'Paid the bill' : null;
 
   return (
     <CenteredModal
@@ -305,12 +173,12 @@ function PersonDetailModal({ split, index, payer, paid, isPayer, onClose, onMark
       </View>
 
       <View style={st.expandActions}>
-        <Button variant="secondary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />} onPress={onShare} style={{ flex: 1, backgroundColor: C.homeBg }} />
+        <Button variant="secondary" size="small" label="Share receipt" icon={<SendIcon color={C.text} size={13} />} onPress={onShare} style={{ backgroundColor: C.homeBg }} />
         {!isPayer && (
           paid ? (
-            <Button variant="secondary" size="small" label="Reopen" icon={<ReopenIcon color={C.text} size={13} />} onPress={onMarkPaid} style={{ flex: 1, backgroundColor: C.homeBg }} />
+            <Button variant="secondary" size="small" label="Reopen" icon={<ReopenIcon color={C.text} size={13} />} onPress={onMarkPaid} style={{ backgroundColor: C.homeBg }} />
           ) : (
-            <Button variant="primary" size="small" label="Paid" icon={<CheckCircleIcon color={C.text} size={13} />} onPress={() => { onMarkPaid(); onClose(); }} style={{ flex: 1, backgroundColor: C.billBg }} />
+            <Button variant="primary" size="small" label="Mark settled" icon={<CheckCircleIcon color={C.text} size={13} />} onPress={() => { onMarkPaid(); onClose(); }} style={{ backgroundColor: C.billBg }} />
           )
         )}
       </View>
@@ -322,14 +190,13 @@ function PersonDetailModal({ split, index, payer, paid, isPayer, onClose, onMark
 
 export default function SummaryScreen() {
   const router = useRouter();
-  const { items, people, tax, tip, extraCharges, paidBy, coveredPeople, coveredBy, setGift, reset, saveSplit, activeTripId, activeHomeId, expenseCategories, homeExpenseCategories, updateRecord, setActiveTripId, restaurantName, receiptDate, savedSplitId, deleteHistory, setPaidBy, history, setPersonPaid, trips, homes } = useSplitStore();
+  const { items, people, tax, tip, extraCharges, paidBy, coveredPeople, coveredBy, setGift, reset, saveSplit, activeTripId, activeHomeId, expenseCategories, homeExpenseCategories, updateRecord, setActiveTripId, savedSplitId, deleteHistory, setPaidBy, history, setPersonPaid, trips, homes } = useSplitStore();
   const payer = paidBy ? people.find((p) => p.id === paidBy) ?? null : null;
   const paymentStatuses = (savedSplitId ? history.find((r) => r.id === savedSplitId)?.paymentStatuses : undefined) ?? [];
   const isPersonPaid = (personId: string) => paymentStatuses.find((ps) => ps.personId === personId)?.paid === true;
   const savedRef = useRef(false);
   const [snackVisible, setSnackVisible] = useState(false);
   const [shareImageVisible, setShareImageVisible] = useState(false);
-  const joinCode = savedSplitId ? history.find((r) => r.id === savedSplitId)?.joinCode : undefined;
   const [sharePerson, setSharePerson] = useState<{ split: BillSplit; colorIdx: number } | null>(null);
   const [detailPerson, setDetailPerson] = useState<{ split: BillSplit; colorIdx: number } | null>(null);
   const payerBtnRef = useRef<PressBtn>(null);
@@ -355,34 +222,7 @@ export default function SummaryScreen() {
 
   const myName = useMyName();
   const sortedPeople = sortWithMeFirst(people, myName);
-  const rawSplits = useMemo(
-    () => {
-      const lo = myName?.toLowerCase();
-      const raw = calculateSplits(items, people, tax, tip, extraTotal);
-      return [...raw].sort((a, b) => {
-        if (lo && a.person.name.toLowerCase() === lo) return -1;
-        if (lo && b.person.name.toLowerCase() === lo) return 1;
-        return a.person.name.localeCompare(b.person.name);
-      });
-    },
-    [items, people, tax, tip, extraTotal, myName],
-  );
-  // What everyone actually pays once any gift is applied — the same math the saved bill uses.
-  const splits = useMemo(() => {
-    const gifted = applyGifts(rawSplits.map((sp) => ({ name: sp.person.name, amount: sp.total })), coveredPeople, coveredBy);
-    const treated = coveredPeople.filter((n) => gifted.some((g) => g.name === n));
-    return rawSplits.map((sp, i): BillSplit => {
-      const total = gifted[i].amount;
-      const giftDelta = total - sp.total;
-      if (Math.abs(giftDelta) < 0.005) return sp;
-      return {
-        ...sp,
-        total,
-        giftDelta,
-        giftNote: treated.includes(sp.person.name) ? `Treated by ${coveredBy.join(' & ')}` : `Covering ${treated.join(' & ')}`,
-      };
-    });
-  }, [rawSplits, coveredPeople, coveredBy]);
+  const { rawSplits, splits } = useBillSplits();
 
   useEffect(() => {
     if (!savedRef.current && items.length > 0) {
@@ -438,6 +278,7 @@ export default function SummaryScreen() {
           }}
           activeOpacity={0.8}
         >
+          {!!payer && <Avatar name={payer.name} index={Math.max(sortedPeople.findIndex((x) => x.id === payer.id), 0)} size={20} />}
           <Text style={st.payerDropText}>{payer ? `Paid by ${payer.name}` : 'No payer'}</Text>
           {payerDropOpen
             ? <ChevronUpCircleIcon color={C.text} size={15} />
@@ -494,6 +335,7 @@ export default function SummaryScreen() {
         {sortedPeople.map((person, i) => (
           <DropdownRow
             key={person.id}
+            icon={<Avatar name={person.name} index={i} size={26} />}
             onPress={() => { lightHaptic(); setPaidBy(person.id); setPayerDropOpen(false); }}
             divider
             trailing={paidBy === person.id ? <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} /> : undefined}
@@ -534,31 +376,12 @@ export default function SummaryScreen() {
       </ScrollView>
 
       <View style={[st.footer, { flexDirection: 'row', gap: 10 }]}>
-        <Button variant="secondary" size="big" label="Share" icon={<SendIcon color={C.text} size={18} />} onPress={() => setShareImageVisible(true)} style={{ flex: 1 }} />
+        <Button variant="secondary" size="big" label="Share receipt" icon={<SendIcon color={C.text} size={18} />} onPress={() => setShareImageVisible(true)} style={{ flex: 1 }} />
         <Button variant="primary" size="big" label="Done" onPress={handleDone} style={{ flex: 1 }} />
       </View>
 
-      {shareImageVisible && (
-        <BillShareModal
-          splits={splits}
-          total={total}
-          restaurantName={restaurantName ?? undefined}
-          date={receiptDate ?? undefined}
-          joinCode={joinCode}
-          onClose={() => setShareImageVisible(false)}
-        />
-      )}
-      {sharePerson && (
-        <BillShareModal
-          splits={[sharePerson.split]}
-          total={sharePerson.split.total}
-          restaurantName={restaurantName ?? undefined}
-          date={receiptDate ?? undefined}
-          colorOffset={sharePerson.colorIdx}
-          joinCode={joinCode}
-          onClose={() => setSharePerson(null)}
-        />
-      )}
+      {shareImageVisible && <BillShareModal onClose={() => setShareImageVisible(false)} />}
+      {sharePerson && <BillShareModal personId={sharePerson.split.person.id} onClose={() => setSharePerson(null)} />}
 
       <PersonDetailModal
         split={detailPerson?.split ?? null}
@@ -606,12 +429,12 @@ const st = StyleSheet.create({
   scroll: { flex: 1 },
   content: { padding: 16, gap: 10, paddingBottom: 16 },
 
-  feedCardClosed: { opacity: 0.5 },
+  rowClosed: { opacity: 0.5 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  feedTitle: { ...Type.cardTitle, color: C.text },
+  rowTitle: { ...Type.cardTitle, color: C.text },
   closedTitle: { color: C.textDim },
-  feedDesc: { ...Type.cardDesc, color: C.textSub, marginTop: -2 },
-  feedTotal: { ...Type.cardTitle, color: C.text },
+  rowDesc: { ...Type.cardDesc, color: C.textSub, marginTop: -2 },
+  rowTotal: { ...Type.cardTitle, color: C.text },
   paidAmountRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   paidAmountText: { ...Type.cardTitle, color: C.textSub, textDecorationLine: 'line-through' },
 
@@ -622,7 +445,7 @@ const st = StyleSheet.create({
   lineSplitText: { color: C.textSub, fontFamily: 'Poppins_500Medium', fontSize: 11 },
   lineAmt: { color: C.text, ...Type.pillLabel },
   lineModifiers: { color: C.textDim, ...Type.caption, marginLeft: 8, marginTop: -2, marginBottom: 2 },
-  expandActions: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  expandActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 10 },
   taxTipRow: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
   taxTipLabel: { flex: 1, color: C.textDim, ...Type.cardDesc },
 
@@ -630,16 +453,11 @@ const st = StyleSheet.create({
   footer: { padding: 16, paddingTop: 8, gap: 8 },
   snackbar: { backgroundColor: C.card, marginBottom: 8 },
 
-  modalPersonName: { ...Type.cardTitle, color: C.text },
+  modalPersonName: { ...Type.h3, color: C.text, lineHeight: 26 },
   modalPersonSub: { ...Type.cardDesc, color: C.textSub, marginTop: 1 },
   modalTotalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
   modalTotalLabel: { ...Type.cardTitle, color: C.text },
   modalTotalAmt: { fontFamily: 'Poppins_900Black', fontSize: 18, color: C.text },
 
   // Share image modal
-  imgModalCodeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.card, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
-  codeRowLabel: { ...Type.fieldLabel, color: C.textDim },
-  codeRowValue: { flex: 1, ...Type.cardTitle, color: C.text, letterSpacing: 1 },
-  codeRowAction: { ...Type.pillLabel, color: C.primary },
-  shareItems: { gap: 2, marginTop: 4 },
 });

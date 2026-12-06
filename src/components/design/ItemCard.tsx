@@ -1,0 +1,103 @@
+import { StyleSheet, View } from 'react-native';
+import { CheckCircleIcon } from '@/components/FigmaIcons';
+import { Text } from '@/components/design/Text';
+import { C } from '@/constants/colors';
+import { Type } from '@/constants/typography';
+import { fmt } from '@/utils/calculator';
+import { balanceText, type ItemBalance } from '@/utils/useMyBalances';
+import { Card } from './Card';
+
+/**
+ * The list row for a bill or a group: a badge or photo on the left, a small muted line over a bold
+ * name, and a right column (an `ItemAmount` over the avatar strip). Home's bills and the Tabs page's
+ * bills and groups all use this, so they stay the same shape.
+ */
+export function ItemCard({ badge, meta, title, titleLines = 1, plain, sub, closed, right, pressBorderColor, onPress, onLongPress }: {
+  badge: React.ReactNode;
+  meta?: string;
+  title: string;
+  /** How many lines the title may wrap to, for rows whose title is a sentence. */
+  titleLines?: number;
+  /** An unbolded title, such as for activity that isn't new. */
+  plain?: boolean;
+  /** Anything under the name, such as an avatar strip. */
+  sub?: React.ReactNode;
+  /** A paid/closed item: dimmed, with its amount struck through. */
+  closed?: boolean;
+  right: React.ReactNode;
+  pressBorderColor: string;
+  /** Unset for a row that leads nowhere. */
+  onPress?: () => void;
+  onLongPress?: () => void;
+}) {
+  return (
+    <Card style={closed && s.closed} onPress={onPress} onLongPress={onLongPress} pressBorderColor={pressBorderColor}>
+      {badge}
+      <View style={s.text}>
+        {!!meta && <Text style={s.meta} numberOfLines={1}>{meta}</Text>}
+        <Text style={[s.title, plain && s.plainTitle, closed && s.closedTitle]} numberOfLines={titleLines}>{title}</Text>
+        {sub}
+      </View>
+      <View style={s.right}>{right}</View>
+    </Card>
+  );
+}
+
+/** A small muted line in an `ItemCard`'s right column, saying what the amount above it is. */
+export function ItemCaption({ children }: { children: string }) {
+  return <Text style={s.meta} numberOfLines={1}>{children}</Text>;
+}
+
+/** The amount in an `ItemCard`'s right column; a closed item shows a check and a struck-through amount. */
+export function ItemAmount({ children, closed, color }: { children: string; closed?: boolean; color?: string }) {
+  if (closed) {
+    return (
+      <View style={s.paidRow}>
+        <CheckCircleIcon color={C.success} size={13} />
+        <Text style={s.paidText}>{children}</Text>
+      </View>
+    );
+  }
+  return <Text style={[s.total, color ? { color } : null]} numberOfLines={1}>{children}</Text>;
+}
+
+/**
+ * An `ItemCard`'s right column for a bill or group: the user's own balance over what it is ("You owe",
+ * "You're owed"). An item with nothing left to settle shows its total muted with a check and a line
+ * through it, over "Settled".
+ */
+export function ItemBalanceCell({ balance, total, closed, currency }: {
+  balance?: ItemBalance; total: number; closed?: boolean; currency?: string;
+}) {
+  const settled = (word: string) => (
+    <>
+      <ItemAmount closed>{fmt(total, currency)}</ItemAmount>
+      <ItemCaption>{word}</ItemCaption>
+    </>
+  );
+  if (closed || !balance) return settled('Settled');
+  const { label, amount } = balanceText(balance);
+  if (amount != null) {
+    return (
+      <>
+        <ItemAmount color={balance.owe > 0.005 ? C.errorFg : C.success}>{fmt(amount, balance.currency)}</ItemAmount>
+        <ItemCaption>{label}</ItemCaption>
+      </>
+    );
+  }
+  // Open but even: nothing to settle if there were expenses; with none yet there's no amount to show.
+  return balance.expenses === 0 ? <ItemCaption>{label}</ItemCaption> : settled('Settled');
+}
+
+const s = StyleSheet.create({
+  closed: { opacity: 0.5 },
+  text: { flex: 1, gap: 2 },
+  meta: { ...Type.caption, color: C.textDim },
+  title: { ...Type.pillLabel, color: C.text, flexShrink: 1 },
+  plainTitle: { ...Type.cardDesc, color: C.textSub },
+  closedTitle: { color: C.textDim },
+  right: { alignItems: 'flex-end', gap: 2 },
+  total: { ...Type.cardTitle, color: C.text },
+  paidRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  paidText: { ...Type.cardTitle, color: C.textSub, textDecorationLine: 'line-through' },
+});
