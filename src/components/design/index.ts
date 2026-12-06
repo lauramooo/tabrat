@@ -24,7 +24,7 @@ export { WhoOwesWho } from './WhoOwesWho';
 export { EveryoneRows } from './EveryoneRows';
 export { PendingPaymentRows } from './PendingPaymentRows';
 export { PayModal } from './PayModal';
-export { PaymentMethodChooser } from './PaymentMethodChooser';
+export { PaymentMethodChooser, PaymentMethodModal } from './PaymentMethodChooser';
 export { MissingPayerNotice } from './MissingPayerNotice';
 export { SyncNotice } from './SyncNotice';
 export { IconMenu, type IconMenuItem } from './IconMenu';

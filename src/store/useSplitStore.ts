@@ -33,6 +33,9 @@ interface SplitState {
   receiptDate: string;
   items: ReceiptItem[];
   extraCharges: ExtraCharge[];
+  // Whether the bill's cash-or-card question has been put to the user yet (only ever asked on a
+  // receipt that printed both totals). Part of the bill being built, so it isn't persisted.
+  paymentAsked: boolean;
   subtotal: number;
   tax: number;
   tip: number;
@@ -94,6 +97,9 @@ interface SplitState {
   // How this bill is being paid, on a receipt that printed a separate cash and card total:
   // 'card' counts the card surcharge, 'cash' leaves it out. No-op on a bill without one.
   setPaymentMethod: (method: 'cash' | 'card') => void;
+  // The "how are you paying?" pop-up has had its answer (or been waved away, which keeps cash) —
+  // so it's asked once per bill and not again on every tab that shows the choice.
+  markPaymentAsked: () => void;
   addPerson: (name: string) => void;
   removePerson: (id: string) => void;
   toggleAssignment: (itemId: string, personId: string) => void;
@@ -421,6 +427,7 @@ const initial = {
   receiptDate: fmtDate(new Date()),
   items: [] as ReceiptItem[],
   extraCharges: [] as ExtraCharge[],
+  paymentAsked: false,
   subtotal: 0,
   tax: 0,
   tip: 0,
@@ -661,7 +668,10 @@ export const useSplitStore = create<SplitState>()(
       setPaymentMethod: (method) =>
         set((s) => ({
           extraCharges: s.extraCharges.map((c) => (c.cardOnly ? { ...c, skipped: method === 'cash' } : c)),
+          paymentAsked: true,
         })),
+
+      markPaymentAsked: () => set({ paymentAsked: true }),
 
       addPerson: (name) =>
         set((s) => ({ people: [...s.people, { id: uid(), name: name.trim(), userId: selfUserId(name) ?? friendUserId(s.friends, name) }] })),
@@ -1266,6 +1276,8 @@ export const useSplitStore = create<SplitState>()(
           items: record.items.map((i) => ({ ...i })),
           people: record.fullPeople.map((p) => ({ ...p })),
           extraCharges: (record.extraCharges ?? []).map((c) => ({ ...c })),
+          // A saved bill's cash-or-card choice was made when it was built — don't ask again.
+          paymentAsked: true,
           tax: record.tax ?? 0,
           tip: record.tip ?? 0,
           paidBy: record.paidById ?? null,

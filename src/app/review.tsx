@@ -449,7 +449,7 @@ export default function ReviewScreen() {
   const router = useRouter();
   const {
     items, tax, tip, extraCharges, subtotal: printedSubtotal, currency,
-    setTax, setTip, addItemWithDetails, setItemOrder, setPaymentMethod,
+    setTax, setTip, addItemWithDetails, setItemOrder, setPaymentMethod, paymentAsked, markPaymentAsked,
   } = useSplitStore();
 
   // Tax / Tip
@@ -590,7 +590,9 @@ export default function ReviewScreen() {
               </View>
             </View>
 
-            <PaymentMethodChooser charges={extraCharges} baseTotal={baseTotal} currency={currency} onChange={setPaymentMethod} />
+            {/* Asked outright here, the first tab the two totals turn up on. */}
+            <PaymentMethodChooser charges={extraCharges} baseTotal={baseTotal} currency={currency}
+              ask={!paymentAsked} onAsked={markPaymentAsked} onChange={setPaymentMethod} />
           </View>
 
           {/* Totals summary */}

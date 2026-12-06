@@ -160,7 +160,7 @@ function PersonDetailModal({ split, index, payer, paid, isPayer, restaurantName,
 
 export default function SummaryScreen() {
   const router = useRouter();
-  const { items, people, tax, tip, extraCharges, currency, setPaymentMethod, restaurantName, receiptDate, paidBy, coveredPeople, coveredBy, setGift, reset, saveSplit, activeTripId, activeHomeId, expenseCategories, homeExpenseCategories, updateRecord, setActiveTripId, savedSplitId, deleteHistory, setPaidBy, history, setPersonPaid, trips, homes } = useSplitStore();
+  const { items, people, tax, tip, extraCharges, currency, setPaymentMethod, paymentAsked, markPaymentAsked, restaurantName, receiptDate, paidBy, coveredPeople, coveredBy, setGift, reset, saveSplit, activeTripId, activeHomeId, expenseCategories, homeExpenseCategories, updateRecord, setActiveTripId, savedSplitId, deleteHistory, setPaidBy, history, setPersonPaid, trips, homes } = useSplitStore();
   const payer = paidBy ? people.find((p) => p.id === paidBy) ?? null : null;
   const paymentStatuses = (savedSplitId ? history.find((r) => r.id === savedSplitId)?.paymentStatuses : undefined) ?? [];
   const isPersonPaid = (personId: string) => paymentStatuses.find((ps) => ps.personId === personId)?.paid === true;
@@ -321,6 +321,9 @@ export default function SummaryScreen() {
           charges={extraCharges}
           baseTotal={subtotal + tax + tip + chargesTotal(extraCharges.filter((c) => !c.cardOnly))}
           currency={currency}
+          // Normally answered back on Items; asked here if the bill got this far without it.
+          ask={!paymentAsked}
+          onAsked={markPaymentAsked}
           onChange={setPaymentMethod}
           style={st.payWith}
         />

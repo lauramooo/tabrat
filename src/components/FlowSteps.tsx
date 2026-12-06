@@ -1,9 +1,10 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { PressBtn } from '@/components/PressBtn';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { Image, Modal, Platform, Pressable, StyleProp, StyleSheet, useWindowDimensions, View, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { runOnJS, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, CircleIconButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditableTitle, IconMenu, ModalBackdrop } from '@/components/design';
 import { BillShareModal } from '@/components/BillShareModal';
@@ -13,6 +14,7 @@ import {
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
+import { billSwipeDrag, billSwipeStep, resetBillSwipe } from '@/utils/billSwipe';
 import { fmtDate, fmtDateRange } from '@/utils/date';
 import { resolveReceiptUri } from '@/utils/receiptImage';
 import { receiptPhotoUri } from '@/lib/receiptPhotos';
@@ -271,6 +273,8 @@ export function FlowSteps({ active }: { active: number }) {
     <IconMenu
       items={STEPS.map((step, i) => ({ ...step, dim: i > current && i > 0 }))}
       active={STEPS[current].key}
+      // So the mark under the icons travels with a swipe as it happens, not only once it lands.
+      progress={billSwipeStep}
       onSelect={(key) => { selectionHaptic(); router.replace(key as (typeof STEPS)[number]['key']); }}
     />
   );
@@ -279,12 +283,24 @@ export function FlowSteps({ active }: { active: number }) {
 // How far a drag has to travel (or how fast it has to be flicked) before it counts as a swipe.
 const SWIPE_DISTANCE = 60;
 const SWIPE_VELOCITY = 500;
+// How much of the finger's travel the page takes on, and how far it can go: enough to read as the
+// page being pushed aside, not so far that it bares the screen behind it.
+const FOLLOW = 0.7;
+const MAX_DRAG_FRACTION = 0.28;
+// A drag towards nothing (off either end of the bar) barely moves, the way a dead end should.
+const DEAD_END_FOLLOW = 0.2;
+const DEAD_END_LIMIT = 24;
+const SETTLE = { damping: 20, stiffness: 240 } as const;
 
 /**
  * Wraps a bill tab's content so swiping across it moves between tabs, the same places the bar
  * above goes. Dragging right moves left along the bar (towards Receipt), dragging left moves
  * right along it (towards Split). On the first tab there is nothing further left, so dragging
  * right leaves the bill — what the back button does.
+ *
+ * The page follows the finger as it goes, and the mark in the bar above travels with it, so a
+ * swipe is visible while it's being made rather than only when it lands; letting go short of the
+ * threshold springs the page back, which is what makes a half-swipe readable as "not far enough".
  *
  * `active` matches FlowSteps'. `enabled` turns it off where another gesture owns the screen (the
  * crop handles on the Receipt tab).
@@ -293,7 +309,19 @@ export function BillSwipe({ active, enabled = true, style, children }: {
   active: number; enabled?: boolean; style?: StyleProp<ViewStyle>; children: React.ReactNode;
 }) {
   const router = useRouter();
+  const { width } = useWindowDimensions();
   const current = active + 1;
+  // Dragging right off the first tab leaves the bill, so that counts as somewhere to go too.
+  const hasPrev = current > 0 || router.canGoBack();
+  const hasNext = current < STEPS.length - 1;
+  const maxDrag = Math.round(width * MAX_DRAG_FRACTION);
+
+  // The values are module-level (the bar above reads them too), so each tab starts them from rest
+  // rather than inheriting whatever the swipe that got here left behind.
+  useEffect(() => {
+    resetBillSwipe();
+    return resetBillSwipe;
+  }, []);
 
   const go = (step: -1 | 1) => {
     const next = current + step;
@@ -311,16 +339,35 @@ export function BillSwipe({ active, enabled = true, style, children }: {
     // gesture activates sooner, so it takes the touch before this one can.
     .activeOffsetX([-24, 24])
     .failOffsetY([-18, 18])
-    // The handler navigates, so it has to run on the JS thread rather than as a worklet.
-    .runOnJS(true)
-    .onEnd((e) => {
-      if (Math.abs(e.translationX) < SWIPE_DISTANCE && Math.abs(e.velocityX) < SWIPE_VELOCITY) return;
-      go(e.translationX > 0 ? -1 : 1);
+    .onUpdate((e) => {
+      const deadEnd = e.translationX > 0 ? !hasPrev : !hasNext;
+      const limit = deadEnd ? DEAD_END_LIMIT : maxDrag;
+      const moved = e.translationX * (deadEnd ? DEAD_END_FOLLOW : FOLLOW);
+      billSwipeDrag.set(Math.max(-limit, Math.min(limit, moved)));
+      billSwipeStep.set(deadEnd ? 0 : Math.max(-1, Math.min(1, e.translationX / SWIPE_DISTANCE)));
+    })
+    .onEnd((e, success) => {
+      const far = Math.abs(e.translationX) >= SWIPE_DISTANCE || Math.abs(e.velocityX) >= SWIPE_VELOCITY;
+      const step = e.translationX > 0 ? -1 : 1;
+      if (success && far && (step === -1 ? hasPrev : hasNext)) {
+        // The tab being swiped to replaces this one outright, so there's nothing left to animate
+        // back — drop straight to rest, under the new page.
+        billSwipeDrag.set(0);
+        billSwipeStep.set(0);
+        // Navigating is JS-thread work; everything around it runs as a worklet on the UI thread.
+        runOnJS(go)(step);
+        return;
+      }
+      // Not far enough (or the gesture was cancelled): back where it started.
+      billSwipeDrag.set(withSpring(0, SETTLE));
+      billSwipeStep.set(withSpring(0, SETTLE));
     });
+
+  const pageStyle = useAnimatedStyle(() => ({ transform: [{ translateX: billSwipeDrag.get() }] }));
 
   return (
     <GestureDetector gesture={pan}>
-      <View style={[{ flex: 1 }, style]}>{children}</View>
+      <Animated.View style={[{ flex: 1 }, style, pageStyle]}>{children}</Animated.View>
     </GestureDetector>
   );
 }
