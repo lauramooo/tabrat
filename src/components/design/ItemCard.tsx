@@ -24,7 +24,8 @@ export function ItemCard({ badge, meta, title, titleLines = 1, plain, sub, close
   sub?: React.ReactNode;
   /** A paid/closed item: dimmed, with its amount struck through. */
   closed?: boolean;
-  right: React.ReactNode;
+  /** Unset for a row with nothing on the right (a group's "Itemize a bill" / "Link a bill"). */
+  right?: React.ReactNode;
   pressBorderColor: string;
   /** Unset for a row that leads nowhere. */
   onPress?: () => void;
@@ -38,7 +39,7 @@ export function ItemCard({ badge, meta, title, titleLines = 1, plain, sub, close
         <Text style={[s.title, plain && s.plainTitle, closed && s.closedTitle]} numberOfLines={titleLines}>{title}</Text>
         {sub}
       </View>
-      <View style={s.right}>{right}</View>
+      {right != null && <View style={s.right}>{right}</View>}
     </Card>
   );
 }

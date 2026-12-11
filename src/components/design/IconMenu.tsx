@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 
 // Every menu icon is drawn with this line weight, whatever its artboard.
 const WEIGHT = 1.8;
@@ -63,7 +64,7 @@ export function IconMenu({ items, active, onSelect, progress }: {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', marginHorizontal: 16, marginTop: 8, marginBottom: 4 },
+  row: { flexDirection: 'row', marginHorizontal: Spacing.screen, marginTop: 8, marginBottom: 4 },
   bar: { flex: 1, flexDirection: 'row', backgroundColor: C.card, borderRadius: 999, padding: BAR_PADDING },
   pill: { flex: 1, paddingVertical: 7, borderRadius: 999, alignItems: 'center', justifyContent: 'center', gap: 2 },
   // One height for every icon, so the marks under them line up whatever each icon's shape.

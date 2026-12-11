@@ -10,6 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Card, ConfirmModal, IconBadge, SectionLabel } from '@/components/design';
 import { AlertIcon, TrashIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { supabase } from '@/lib/supabase';
 import { setSyncUserName } from '@/lib/sync';
@@ -135,7 +136,7 @@ export default function SettingsScreen() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   scroll: { flex: 1 },
-  content: { padding: 16, gap: 0 },
+  content: { paddingHorizontal: Spacing.screen, paddingVertical: 16, gap: 0 },
 
   errorText: { color: C.error, ...Type.cardDesc },
 

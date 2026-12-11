@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, View } from 'react-native';
+import { Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppTitle } from '@/components/AppTitle';
 import { Button, Divider, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
 import { C } from '@/constants/colors';
+import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { AppleLogoIcon, EyeIcon, EyeOffIcon, GoogleLogoIcon, HandCardLeft, HandCardRight } from '@/components/FigmaIcons';
+import { AppleLogoIcon, EyeIcon, EyeOffIcon, GoogleLogoIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { type OAuthProvider, signInWithOAuth } from '@/lib/oauth';
 import { supabase } from '@/lib/supabase';
 import { errorMessage } from '@/utils/errors';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
+
+const TITLE_REF = 100;
 
 const OAUTH_ICONS: Record<OAuthProvider, React.ReactElement> = {
   google: <GoogleLogoIcon size={32} />,
@@ -21,7 +25,12 @@ const OAUTH_ICONS: Record<OAuthProvider, React.ReactElement> = {
 // place of the app (not a routed/pushed screen), so there's nowhere to navigate "back" to.
 // Signing in/up resolves via the auth-state listener in _layout.tsx, which swaps this out for
 // the real app automatically.
-export function AuthGate() {
+// `preview` (TEMPORARY, from the Home screen's preview buttons): no account is touched — any of
+// the sign-in buttons just moves on to the next screen.
+export function AuthGate({ preview }: { preview?: () => void } = {}) {
+  const { width } = useWindowDimensions();
+  const formW = Math.min(width - Spacing.screen * 2, InputMetrics.formWidth);
+  const [titleW, setTitleW] = useState(0);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -31,6 +40,7 @@ export function AuthGate() {
 
   const handleOAuth = async (provider: OAuthProvider) => {
     setError(null);
+    if (preview) { mediumHaptic(); preview(); return; }
     setLoadingAction(provider);
     try {
       await signInWithOAuth(provider);
@@ -43,6 +53,7 @@ export function AuthGate() {
   };
 
   const handleAuth = async (mode: 'signin' | 'signup') => {
+    if (preview) { mediumHaptic(); preview(); return; }
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password) { setError('Enter an email and password.'); return; }
     setError(null);
@@ -71,15 +82,13 @@ export function AuthGate() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-          <View style={s.hero}>
-            <View style={s.handLeft}>
-              <HandCardLeft size={170} />
-            </View>
-            <HandCardRight size={170} />
-          </View>
-
           <View style={s.content}>
-            <Text style={s.appName}>Tab Rat</Text>
+            {/* "TAB RAT" and the cheese span exactly the form's width, so they sit flush with the fields:
+                the title is measured once off-screen at a reference size, then scaled to fit. */}
+            <View style={s.measure} pointerEvents="none" onLayout={(e) => setTitleW(e.nativeEvent.layout.width)}>
+              <AppTitle size={TITLE_REF} />
+            </View>
+            <AppTitle size={titleW ? TITLE_REF * formW / titleW : formW / 5.1} style={s.appName} />
 
             <View style={s.form}>
               <View style={{ gap: 6 }}>
@@ -133,7 +142,7 @@ export function AuthGate() {
                   style={{ flex: 1 }}
                 />
                 <Button
-                  variant="primary"
+                  variant="black"
                   size="big"
                   label={loadingAction === 'signup' ? 'Please wait...' : 'Sign up'}
                   onPress={() => handleAuth('signup')}
@@ -174,19 +183,12 @@ export function AuthGate() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   flex: { flex: 1 },
-  center: { flexGrow: 1, alignItems: 'center', width: '100%', paddingTop: 40, paddingBottom: 40 },
-  // Full-bleed row, no horizontal inset — the hands are pinned to the true screen edges via
-  // space-between, so the gap between them (not their size or position relative to the edge) is
-  // what shrinks as the viewport narrows. The 24px inset that used to live on `center` moved down
-  // to `content` so it only affects the title/form, not this row.
-  hero: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    width: '100%', marginBottom: 20,
-  },
-  content: { width: '100%', alignItems: 'center', paddingHorizontal: 24 },
-  handLeft: { marginTop: -150 },
-  appName: { ...Type.hero, color: C.text, marginBottom: 32, textTransform: 'uppercase' },
-  form: { width: '100%', maxWidth: 340 },
+  center: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', width: '100%', paddingVertical: 40 },
+  // The 24px inset lives on `content`, so it only affects the title and form.
+  content: { width: '100%', alignItems: 'center', paddingHorizontal: Spacing.screen },
+  appName: { marginBottom: 32 },
+  measure: { position: 'absolute', opacity: 0, left: 0, top: 0 },
+  form: { width: '100%', maxWidth: InputMetrics.formWidth },
   passwordWrap: { justifyContent: 'center' },
   passwordToggle: { position: 'absolute', right: 14, height: '100%', justifyContent: 'center' },
   authRow: { flexDirection: 'row', gap: 10, marginTop: 20 },

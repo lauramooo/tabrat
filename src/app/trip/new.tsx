@@ -1,6 +1,6 @@
 import { Avatar } from '@/components/Avatar';
 import { PressBtn } from '@/components/PressBtn';
-import { ChevronDownCircleIcon, ChevronUpCircleIcon, PlusCircleIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { PlusCircleIcon, TripTypeIcon } from '@/components/FigmaIcons';
 import { Stack, useRouter } from 'expo-router';
 import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useSubmitRat } from '@/components/AccountMatches';
 import { ScreenHeaderTitle } from '@/components/FlowSteps';
@@ -8,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, CurrencyField, DateRangeField, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
+import { Button, Card, ChevronButton, CurrencyField, DateRangeField, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { CURRENCIES } from '@/constants/currencies';
@@ -16,7 +16,7 @@ import { PersonChip } from '@/components/PersonChip';
 import type { PickedPhoto } from '@/components/PhotoSourceModal';
 import { TripPhotoButton } from '@/components/TripPhotoButton';
 import { saveTripPhoto } from '@/lib/accountPhotos';
-import { InputMetrics } from '@/constants/spacing';
+import { InputMetrics, Spacing } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { sanitizeNumberInput } from '@/utils/calculator';
 import { sortWithMeFirst } from '@/utils/sortPeople';
@@ -179,11 +179,7 @@ export default function NewTripScreen() {
                 <PlusCircleIcon color={C.primary} size={15} strokeWidth={1.8} filled={addPressed} />
               </PressBtn>
             ) : (
-              <PressBtn onPress={() => setFriendDropOpen((o) => !o)} hitSlop={8} activeOpacity={0.7}>
-                {friendDropOpen
-                  ? <ChevronUpCircleIcon color={C.text} size={15} />
-                  : <ChevronDownCircleIcon color={C.text} size={15} />}
-              </PressBtn>
+              <ChevronButton open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
             )}
           />
           <Dropdown mode="inline" visible={showDrop} position={{ top: 4 }} onClose={() => setFriendDropOpen(false)}>
@@ -259,7 +255,7 @@ export default function NewTripScreen() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
-  content: { padding: 20, paddingTop: 16 },
+  content: { paddingHorizontal: Spacing.screen, paddingVertical: 20, paddingTop: 16 },
 
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
 
@@ -276,5 +272,5 @@ const s = StyleSheet.create({
 
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 8 },
 
-  footer: { paddingHorizontal: 16, paddingBottom: 8, paddingTop: 8 },
+  footer: { paddingHorizontal: Spacing.screen, paddingBottom: 8, paddingTop: 8 },
 });

@@ -13,6 +13,7 @@ import { IconBadge } from './IconBadge';
 import { ShareCardHeader } from './ShareImageModal';
 import { receiptLineStyles, Statement, statementText } from './Statement';
 import { Text } from './Text';
+import { TotalsTotal } from './Totals';
 
 // The white receipts on a trip or home's Rats tab: everyone together, or one person's own.
 
@@ -34,15 +35,15 @@ export function DivideBadge({ n }: { n: number }) {
   );
 }
 
-/** A receipt's closing total, ruled off from the lines above it. */
+/**
+ * A receipt's closing total, ruled off from the lines above it — set like the total under a bill's
+ * own charges on the Items tab, since they are the same figure read in two places.
+ */
 export function ReceiptTotal({ label = 'Total', amount, currency }: { label?: string; amount: number; currency?: string }) {
   return (
     <>
       <Divider style={receiptLineStyles.divider} />
-      <View style={[receiptLineStyles.row, s.rGroupTotal]}>
-        <Text style={[receiptLineStyles.name, { flex: 1 }]}>{label}</Text>
-        <Text style={s.rTotalAmt}>{fmt(amount, currency)}</Text>
-      </View>
+      <TotalsTotal label={label} amount={amount} currency={currency} />
     </>
   );
 }
@@ -189,10 +190,7 @@ export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settl
           </View>
         ))}
         <Divider style={s.rRule} />
-        <View style={[s.rLine, s.rGroupTotal]}>
-          <Text style={[s.rName, { flex: 1 }]}>Group total</Text>
-          <Text style={s.rAmt}>{fmt(groupTotal, currency)}</Text>
-        </View>
+        <TotalsTotal label="Group total" amount={groupTotal} currency={currency} />
       </View>
 
       <ReceiptSettleBox
@@ -268,12 +266,10 @@ const s = StyleSheet.create({
   rLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   rName: { ...Type.pillLabel, color: '#1a1a1a' },
   rSub: { ...Type.caption, color: C.textSub },
-  rAmt: { ...Type.pillLabel, color: '#1a1a1a' },
   rDivider: { backgroundColor: '#eee', marginVertical: 4 },
   rDetail: { ...Type.caption, fontFamily: 'Poppins_400Regular', color: C.textDim },
   rRule: { backgroundColor: C.border },
   rPerson: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
-  rGroupTotal: { paddingTop: 8 },
   rTotalAmt: { fontFamily: 'Poppins_900Black', fontSize: 16, color: '#1a1a1a' },
   rSettleBox: { backgroundColor: '#f4f4f4', borderRadius: 12, padding: 12, gap: 6, marginTop: 8 },
   rDivideBadge: { backgroundColor: C.border, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1, flexShrink: 0 },

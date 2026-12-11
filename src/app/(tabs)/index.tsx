@@ -1,19 +1,20 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { BorderlessButton } from 'react-native-gesture-handler';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CHEESE, CHEESE_RATIO } from '@/components/AppTitle';
 import { AvatarStrip } from '@/components/AvatarStrip';
+import { BalanceCard, PREVIEW_BALANCE_SIDES, useBalancePreview } from '@/components/BalanceCard';
 import { PressBtn } from '@/components/PressBtn';
 import { BillCard } from '@/components/BillCard';
 import { BellButton } from '@/components/BellButton';
-import { Stat } from '@/components/GroupSummaryCard';
 import { RemindModal } from '@/components/RemindModal';
 import { SettleDebtsModal } from '@/components/SettleDebtsModal';
-import { EmptyStateIcon, HandCoinIcon, HomeTypeIcon, PinIcon, SortIcon, TripTypeIcon } from '@/components/FigmaIcons';
-import { Button, Card, Divider, SectionLabel } from '@/components/design';
+import { EmptyStateIcon, EyeIcon, HomePartyRatArt, HomeTypeIcon, PinIcon, SortIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { Card, SectionLabel } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
@@ -22,10 +23,11 @@ import { pullReminders } from '@/lib/reminders';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt } from '@/utils/calculator';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
+import { openOnboardingPreview } from '@/utils/onboardingPreview';
 import { useActivity } from '@/utils/useActivity';
 import { usePinnedFirst } from '@/utils/usePinnedFirst';
 import { useMyName } from '@/utils/sortPeople';
-import { useMyDebts } from '@/utils/useMyDebts';
+import { useMyDebts, type MyDebt } from '@/utils/useMyDebts';
 import { balanceText, useMyBalances, type Balance, type ItemBalance } from '@/utils/useMyBalances';
 
 // Card width once there are more than two, so the next one peeks in from the edge.
@@ -38,28 +40,32 @@ const BILLS_SHOWN = 3;
 const CAROUSEL_GAP = 12;
 // Bubbles a trip card shows before the last becomes "+N" — keeps them clear of the balance label.
 const COVER_MAX_BUBBLES = 5;
+// The cheese before the greeting, about as tall as its capitals.
+const CHEESE_SIZE = 30;
 // How a card slides into its new spot when pinning reorders a section.
 const REORDER = LinearTransition.duration(300);
 
-// The tinted card up top: everything the user owes and is owed across their open trips, homes
-// and bills. Only shown when one of the two isn't zero, and a side that is zero is left out.
-// What they're owed comes with a reminder button, what they owe with a settle button.
-function BalanceCard({ owe, owed, currency, onRemind, onSettle }: Balance & { onRemind: () => void; onSettle: () => void }) {
+/** How many different people are on the other end of these debts. */
+function ratCount(debts: MyDebt[], side: 'from' | 'to') {
+  return new Set(debts.map((d) => d.debt[side].toLowerCase())).size;
+}
+
+// The tinted cards up top: everything the user is owed, then everything they owe, across their open
+// trips, homes and bills. A side that's zero is left out. Tapping one opens the reminder or the
+// settle-up pop-up.
+function BalanceCards({ owe, owed, currency, owedRats, oweRats, onRemind, onSettle }: Balance & {
+  owedRats: number; oweRats: number; onRemind: () => void; onSettle: () => void;
+}) {
+  const preview = useBalancePreview();
   const sides = [
-    { label: 'You owe', amount: owe, action: 'Settle', onPress: onSettle },
-    { label: "You're owed", amount: owed, action: 'Remind', onPress: onRemind },
-  ].filter((side) => side.amount > 0.005);
+    { side: 'owed' as const, amount: owed, rats: owedRats, onPress: onRemind },
+    { side: 'owe' as const, amount: owe, rats: oweRats, onPress: onSettle },
+  ].filter((x) => PREVIEW_BALANCE_SIDES ? x.side === preview.side : x.amount > 0.005);
   return (
-    <View style={s.balanceCard}>
-      {sides.map((side, i) => (
-        <Fragment key={side.label}>
-          {i > 0 && <Divider />}
-          <View style={s.balanceRow}>
-            <Stat large Icon={HandCoinIcon} label={side.label} value={side.amount} currency={currency} />
-            <Button variant="primary" size="small" label={side.action} onPress={() => { selectionHaptic(); side.onPress(); }} />
-          </View>
-        </Fragment>
-      ))}
+    <View style={s.balanceCards}>
+      {/* Over the gap above the card, as on a group's page, so the gap stays the same. */}
+      {preview.dots && <View style={s.balanceDots}>{preview.dots}</View>}
+      {sides.map((x) => <BalanceCard key={x.side} {...x} currency={currency} />)}
     </View>
   );
 }
@@ -76,7 +82,7 @@ function PinButton({ color, pinned, onToggle, style }: {
 }
 
 // A group carousel card (a trip or a home): cover photo, or the type's color, across the top half with
-// a trip/home chip and a pin in its corners and the icon and name over it; then who's in it and where the user stands.
+// a trip/home chip and a pin in its corners (a home without a photo shows its party rat) and the icon and name over it; then who's in it and where the user stands.
 function CoverCard({ title, kind, photoUri, bg, fg, Icon, names, balance, width, pinned, onTogglePin, onPress }: {
   title: string;
   /** Trip or home — shown in a chip in the cover's corner, since both share one carousel. */
@@ -97,6 +103,9 @@ function CoverCard({ title, kind, photoUri, bg, fg, Icon, names, balance, width,
     <View style={{ width }}>
     <Card row={false} padding={0} radius={Radius.lg} strokeOver style={s.coverCard} onPress={onPress} pressBorderColor={bg}>
       <View style={[s.cover, { backgroundColor: bg }]}>
+        {!showPhoto && kind === 'Home' && (
+          <View style={s.coverArt} pointerEvents="none"><HomePartyRatArt width={width} height={COVER_HEIGHT} color={fg} /></View>
+        )}
         {showPhoto ? (
           <>
             <Image source={{ uri: photoUri! }} style={StyleSheet.absoluteFill} onError={() => setFailedPhoto(photoUri!)} />
@@ -191,7 +200,7 @@ export default function HomeTab() {
   // Homes and trips share the Groups carousel — homes first, as before, until pinning reorders them.
   const groups = pinnedFirst([
     ...homes.map(({ home, ...balance }) => ({
-      id: home.id, kind: 'Home', title: home.name, photoUri: undefined, names: home.members, balance,
+      id: home.id, kind: 'Home', title: home.name, photoUri: home.photoUri, names: home.members, balance,
       bg: C.homeBg, fg: C.homeFg, Icon: HomeTypeIcon,
       onPress: () => router.push({ pathname: '/home/[id]', params: { id: home.id } } as any),
     })),
@@ -206,8 +215,18 @@ export default function HomeTab() {
     <SafeAreaView style={s.safe} edges={['top']}>
       <View style={s.header}>
         <View style={s.headerRow}>
-          <Text style={s.headerTitle} numberOfLines={1}>{myName ? `Hi ${myName}` : 'Hi'}</Text>
-          <BellButton count={badge} dot={dot} onPress={() => { selectionHaptic(); router.push('/activity' as any); }} />
+          <View style={s.greeting}>
+            {/* The app icon's cheese. Not tappable yet — it'll open a little game later. */}
+            <Image source={CHEESE} resizeMode="contain" style={s.cheese} accessibilityIgnoresInvertColors />
+            <Text style={s.headerTitle} numberOfLines={1}>{myName ? `Hi ${myName}` : 'Hi'}</Text>
+          </View>
+          <View style={s.headerIcons}>
+            {/* TEMPORARY: replays sign in and the two profile set-up pages (see utils/onboardingPreview.ts). */}
+            <PressBtn onPress={() => { selectionHaptic(); openOnboardingPreview(); }} noShadow hitSlop={8} accessibilityLabel="Preview onboarding">
+              <EyeIcon size={24} />
+            </PressBtn>
+            <BellButton count={badge} dot={dot} onPress={() => { selectionHaptic(); router.push('/activity' as any); }} />
+          </View>
         </View>
       </View>
 
@@ -219,7 +238,7 @@ export default function HomeTab() {
         </View>
       ) : (
         <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-          {hasBalance && <View style={s.balanceWrap}><BalanceCard {...total} onRemind={() => setSheet('remind')} onSettle={() => setSheet('settle')} /></View>}
+          {(hasBalance || PREVIEW_BALANCE_SIDES) && <View style={s.balanceWrap}><BalanceCards {...total} owedRats={ratCount(owedToMe, 'from')} oweRats={ratCount(iOwe, 'to')} onRemind={() => setSheet('remind')} onSettle={() => setSheet('settle')} /></View>}
 
           {groups.length > 0 && (
             <Carousel label="GROUPS" count={groups.length} frontKey={groups[0].id} onSeeMore={() => seeAll('groups')}>
@@ -267,30 +286,35 @@ export default function HomeTab() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg, paddingBottom: 90 },
-  header: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10 },
+  header: { paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 10 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerTitle: { ...Type.display, color: C.text, flexShrink: 1, marginRight: Spacing.md },
+  headerIcons: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg },
+  greeting: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, flexShrink: 1, marginRight: Spacing.md },
+  cheese: { height: CHEESE_SIZE, width: CHEESE_SIZE * CHEESE_RATIO },
+  headerTitle: { ...Type.display, color: C.text, flexShrink: 1 },
 
   content: { paddingTop: 12, paddingBottom: 16 },
 
-  balanceWrap: { paddingHorizontal: 16, marginBottom: Spacing.xxxl },
-  balanceCard: { backgroundColor: C.card, borderRadius: Radius.lg, paddingVertical: Spacing.md, paddingHorizontal: Spacing.lg, gap: Spacing.md },
-  balanceRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  balanceWrap: { paddingHorizontal: Spacing.screen, marginBottom: Spacing.xxxl },
+  balanceCards: { gap: Spacing.md },
+  balanceDots: { position: 'absolute', right: 0, bottom: '100%' },
 
   section: { marginBottom: Spacing.xxxl + Spacing.sm },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, marginHorizontal: 16 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, marginHorizontal: Spacing.screen },
   // Home's section headings are the one bold, black exception.
   sectionTitle: { ...Type.h3, fontSize: 17, color: C.text, letterSpacing: 0 },
   seeMore: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   seeMoreText: { ...Type.pillLabel, color: C.textDim },
-  carousel: { paddingHorizontal: 16, gap: CAROUSEL_GAP },
+  carousel: { paddingHorizontal: Spacing.screen, gap: CAROUSEL_GAP },
 
-  list: { gap: 8, paddingHorizontal: 16 },
+  list: { gap: 8, paddingHorizontal: Spacing.screen },
 
   coverCard: { height: COVER_HEIGHT + COVER_BODY_HEIGHT, overflow: 'hidden' },
   pin: { position: 'absolute', top: Spacing.md, right: Spacing.md, zIndex: 1 },
   kindChip: { position: 'absolute', top: Spacing.sm, left: Spacing.md },
   chip: { backgroundColor: C.bg, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 2 },
+  // The home's placeholder drawing (its rat, close up), filling the cover.
+  coverArt: { position: 'absolute', left: 0, right: 0, bottom: 0, opacity: 0.3 },
   cover: { height: COVER_HEIGHT, justifyContent: 'flex-end', paddingHorizontal: Spacing.md, paddingBottom: Spacing.sm },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   // The amount and the balance line sit as one block in the middle of the card's lower half,

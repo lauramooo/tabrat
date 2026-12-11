@@ -18,7 +18,7 @@ npx expo start --web    # start web only
 npm run android         # Android emulator
 npm run ios             # iOS simulator (macOS only)
 npm run lint            # expo lint
-npx tsc --noEmit        # type-check — a stable set of ~6 pre-existing errors is expected (module-resolution/implicit-any quirks in a few files); treat any NEW error as a real regression
+npx tsc --noEmit        # type-check — must come back clean; any error is a real regression
 ./test/run.sh           # sync-layer tests — must stay green
 ```
 
@@ -49,12 +49,12 @@ npx eas-cli update --channel production --environment production --message "…"
 This is a receipt-splitting app with three parallel expense contexts, all sharing the same underlying split/calculation engine:
 
 - **Tabs** — a one-off bill split (`upload.tsx` → `review.tsx` → `people.tsx` → `assign.tsx` → `summary.tsx`), optionally scanned via AI OCR
-- **Trips** — a short-term, day-by-day group of expenses (`trip/new.tsx`, `trip/[id].tsx`, `trip/balance.tsx`; adding or editing an expense is `group-expense.tsx`, shared with Homes)
+- **Trips** — a short-term, day-by-day group of expenses (`trip/new.tsx`, `trip/[id].tsx`, `trip/balance.tsx`; an expense's form is `src/components/ExpenseForm.tsx` (`useExpenseForm`), shared with Homes: adding it is `AddExpenseMenu`, editing it `group-expense.tsx`)
 - **Homes** — a recurring, monthly-cycle group of expenses for housemates (`home/new.tsx`, `home/[id].tsx`, `home/balance.tsx`)
 
-A trip or a home is **two tabs over one shared top** (`src/components/GroupPageTop.tsx` — cover, `GroupTabs`, and `GroupSummaryCard` under them (net position, your share, you paid)), rendered by both tab screens so the top stays put when switching:
+A trip or a home is **two tabs over one shared top** (`src/components/GroupPageTop.tsx` — cover, `GroupTabs`, and a compact `BalanceCard` under them (what you owe or are owed — the same card as Home's, shorter — shown only when something is; tapping it opens settle up or the reminder). A multi-currency trip's `CurrencyDropdown` sits beside the total on Expenses, rendered by both tab screens so the top stays put when switching:
 
-- **Expenses** is the base route (`trip/[id].tsx`, `home/[id].tsx`) and the landing tab: the total in view + the `RatDropdown` filter, the `SpendingPie` donut, the budget (trips), then the expense list by date. It owns adding (the Add button opens the `group-expense` page, laid out like a bill, with chips to choose expense, bill or link bill), the group's edit form and `ClaimRatModal`.
+- **Expenses** is the base route (`trip/[id].tsx`, `home/[id].tsx`) and the landing tab: the total in view + the `RatDropdown` filter, the `SpendingPie` donut, the budget (trips), then the expense list by date. It owns adding (the Add expense button opens `AddExpenseMenu`: an Add expense card that saves an equal split; its Show more grows that same card, nothing remounted, to `FullModal`'s frame with the rest of the form fading in under the amount, name and category (`ExpenseBasics`), and Show less shrinks it back — and under it itemize a bill (the receipt scan) or link a bill (`group-expense` on its bill list); editing an expense opens `group-expense`, a `FullModal` over the group page), the group's edit form and `ClaimRatModal`.
 - **Balance** (`trip/balance.tsx`, `home/balance.tsx`) is pushed on top of it, with `animation: 'none'`: `MissingPayerNotice`, `WhoOwesWho` (settle / part-settle, with PAID SO FAR under it) and `EveryoneRows` — the RATS section, a large bubble per rat with an owes / is owed / settled chip; tapping one opens their `PayModal` sheet (settle, or the statement — their receipt, shared as shown by the button under it).
 
 Tapping Expenses from Balance is `router.back()`, not a push — so a group is never more than two pages deep, and anything that leaves the group from Balance uses `router.dismiss(2)`. Because the edit form lives on the base route, Balance's ⋮ → Edit calls `requestGroupEdit(id)` then `router.back()` (`src/utils/pendingGroupEdit.ts`), and the Expenses tab opens it on focus. Scroll position is kept across the two tabs by `src/utils/useGroupScroll.ts`.
@@ -86,8 +86,9 @@ The app converged this design language from the Tabs tab outward; new screens sh
 - `Card` — plain `View` unless given `onPress` (then a gesture-handler `RectButton`); pass `pressBorderColor` to get a colored stroke on press (use the category/person's light "bg" palette token). This press-highlight-stroke card is the standard shape for every list row app-wide.
 - `IconBadge` — circular colored badge wrapping an icon, default size from `Badge.size`.
 - The **"list-card" pattern**: each row is its own `<Card onPress pressBorderColor>` containing an `IconBadge` (colored from `AVATAR_PALETTE[index]`) + a bold title / muted subtitle text stack — not one bordered card with divider-separated rows.
+- `ActionRow` — a row that starts something (badge + bold label + muted line), as in the + menu's sheet. (A group's add-expense menu draws its Itemize / Link a bill rows as `ItemCard`s, like Home's bills.)
 - `CircleIconButton` — the single canonical back-chevron/close-X button (black stroke, yellow fill on press). All back/close affordances app-wide must route through this rather than hand-rolled SVG buttons.
-- `CenteredModal` / `ConfirmModal` / `DateRangeCalendarModal` — modals are always centered with `animationType="fade"`, **never a bottom sheet**.
+- `CenteredModal` / `ConfirmModal` / `DateRangeCalendarModal` — modals are always centered with `animationType="fade"`, **never a bottom sheet**. `FullModal` is the same card as tall as the screen, for a whole route presented as a `transparentModal` (`group-expense`); the Add expense card grows to exactly its frame (`fullModalFrame`).
 - Every date field uses the app's own calendar: `DateRangeField` (add `single` for one date) or `DateRangeCalendarModal` — never the native date picker or a web `<input type="date">`.
 - `Button`, `Input`, `Dropdown`/`DropdownRow`, `EditableTitle`, `SectionLabel`/`FieldLabel`, `Divider`.
 - `WhoOwesWho`, `EveryoneRows`, `PayModal`, `Statement`, `SpendingPie`, `ExpenseRowText`, `RatDropdown` — shared between the trip and home screens so the chart, expense rows, "who owes who" and settle-up UI stay identical across both contexts; a style change to one applies to both automatically. Each takes a `heading` render-prop where it needs a section heading, so it draws the one its own screen uses rather than inventing a new one.
@@ -106,6 +107,7 @@ The root `Stack` (`src/app/_layout.tsx`) defaults every screen to a fully transp
 
 - Import `Text` and `TextInput` from `@/components/design/Text`, never from `react-native-paper` / `react-native` directly — those wrappers cap how far text grows with the system text-size setting (`MAX_FONT_SCALE`), which layouts sized for default text depend on
 - Keyboard handling is shared, never per-screen: any scroll area containing text fields is a `KeyboardAwareScrollView` (pass `revealBelow={DROPDOWN_REVEAL}` when a field opens a suggestions list below it), and every pop-up's backdrop is `ModalBackdrop` (built into `CenteredModal`), which lifts the card above the keyboard — don't add `KeyboardAvoidingView` or `automaticallyAdjustKeyboardInsets`
+- Every screen's left/right margin is `Spacing.screen` (16) — use the token, never a literal, for any screen-edge inset. Sign in/up and profile set-up keep their fields narrower with `InputMetrics.formWidth`, not a wider margin
 - All colors come from `src/constants/colors.ts` (`C.bg`, `C.primary`, etc.) — never hardcode hex values
 - Path alias `@/` maps to `src/` (configured in `tsconfig.json`)
 - `SafeAreaView` from `react-native-safe-area-context` with `edges={['bottom']}` on every screen — the Stack header handles top safe area

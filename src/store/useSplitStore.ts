@@ -139,6 +139,8 @@ interface SplitState {
     participants: string[];
     paidByName: string | null;
     homeId: string;
+    /** Each person's exact share, in place of splitting `amount` equally between `participants`. */
+    exactAmounts?: { name: string; amount: number }[];
   }) => void;
   friends: Person[];
   addFriend: (name: string) => void;
@@ -203,6 +205,8 @@ interface SplitState {
     imageUri?: string;
     coveredPeople?: string[];
     coveredBy?: string[];
+    /** Each person's exact share, in place of splitting the total equally (no gifts then). */
+    exactAmounts?: { name: string; amount: number }[];
   }) => void;
   startTripEntry: (tripId: string) => void;
   setActiveTripId: (id: string | null) => void;
@@ -864,11 +868,13 @@ export const useSplitStore = create<SplitState>()(
         if (updated) syncUpsertHome(updated);
       },
 
-      saveHomeExpenseDirectly: ({ name, receiptDate, receiptEndDate, category, amount, participants, paidByName, homeId }) => {
+      saveHomeExpenseDirectly: ({ name, receiptDate, receiptEndDate, category, amount, participants, paidByName, homeId, exactAmounts }) => {
         const n = participants.length || 1;
         const share = amount / n;
         const personIds = participants.map(() => uid());
-        const personAmounts = participants.map((pName) => ({ name: pName, amount: share }));
+        const personAmounts = exactAmounts
+          ? participants.map((pName) => ({ name: pName, amount: exactAmounts.find((e) => e.name === pName)?.amount ?? 0 }))
+          : participants.map((pName) => ({ name: pName, amount: share }));
         const record: SplitRecord = {
           id: uid(),
           date: new Date().toISOString(),
@@ -1211,12 +1217,14 @@ export const useSplitStore = create<SplitState>()(
         syncProfileCategories({ homeExpenseCategories: get().homeExpenseCategories });
       },
 
-      saveTripExpenseDirectly: ({ name, receiptDate, receiptEndDate, category, rawItems, participants, paidByName, tripId, currency: expCurrency, imageUri, coveredPeople, coveredBy }) => {
+      saveTripExpenseDirectly: ({ name, receiptDate, receiptEndDate, category, rawItems, participants, paidByName, tripId, currency: expCurrency, imageUri, coveredPeople, coveredBy, exactAmounts }) => {
         if (rawItems.length === 0) return;
         const total = rawItems.reduce((s, i) => s + i.price, 0);
         const personIds = participants.map(() => uid());
-        const gifted = coveredPeople?.length && coveredBy?.length ? { coveredPeople, coveredBy } : undefined;
-        const personAmounts = splitWithGifts(total, participants, gifted?.coveredPeople, gifted?.coveredBy);
+        const gifted = !exactAmounts && coveredPeople?.length && coveredBy?.length ? { coveredPeople, coveredBy } : undefined;
+        const personAmounts = exactAmounts
+          ? participants.map((pName) => ({ name: pName, amount: exactAmounts.find((e) => e.name === pName)?.amount ?? 0 }))
+          : splitWithGifts(total, participants, gifted?.coveredPeople, gifted?.coveredBy);
         const record: SplitRecord = {
           id: uid(),
           date: new Date().toISOString(),

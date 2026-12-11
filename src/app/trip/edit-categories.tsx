@@ -1,5 +1,5 @@
 import { PressBtn } from '@/components/PressBtn';
-import { CheckCircleIcon, PencilIcon, PlusIcon, XMarkIcon } from '@/components/FigmaIcons';
+import { CheckCircleIcon, PencilIcon, PlusCircleIcon, XMarkIcon } from '@/components/FigmaIcons';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Divider, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { InputMetrics } from '@/constants/spacing';
+import { InputMetrics, Spacing } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { lightHaptic, mediumHaptic } from '@/utils/haptics';
 import { Text, TextInput } from '@/components/design/Text';
@@ -122,7 +122,7 @@ export default function EditCategoriesScreen() {
               disabled={!newCat.trim()}
               activeOpacity={0.7}
             >
-              <PlusIcon color={newCat.trim() ? '#fff' : C.textDim} size={20} />
+              <PlusCircleIcon color={newCat.trim() ? '#fff' : C.textDim} size={20} />
             </PressBtn>
           </View>
 
@@ -142,7 +142,7 @@ export default function EditCategoriesScreen() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   scroll: { flex: 1 },
-  content: { padding: 16, gap: 16 },
+  content: { paddingHorizontal: Spacing.screen, paddingVertical: 16, gap: 16 },
 
   hint: {
     ...Type.cardDesc, color: C.textDim,

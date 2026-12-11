@@ -11,7 +11,7 @@ import { Button, Card, Dropdown, FieldLabel, IconBadge, Input, KeyboardAwareScro
 import { CopiedIcon, CopyIcon, ScanIcon, SendIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
-import { Radius } from '@/constants/spacing';
+import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { addRatLink, parseRatHandle } from '@/utils/ratLinks';
@@ -178,8 +178,8 @@ function ScanCode() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
-  chips: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8 },
-  content: { padding: 16, paddingBottom: 40 },
+  chips: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingHorizontal: Spacing.screen, paddingTop: 4, paddingBottom: 8 },
+  content: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingBottom: 40 },
   codeCard: { alignItems: 'center', gap: 12 },
   name: { ...Type.h2, color: C.text },
   copyRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -191,6 +191,6 @@ const s = StyleSheet.create({
   notFound: { ...Type.cardDesc, color: C.textSub, marginTop: 8 },
   permission: { alignItems: 'center', gap: 16, paddingVertical: 24, alignSelf: 'stretch' },
   body: { ...Type.bodySmall, color: C.textSub, textAlign: 'center' },
-  scanContent: { alignItems: 'center', padding: 16, paddingBottom: 40, gap: 16 },
+  scanContent: { alignItems: 'center', paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingBottom: 40, gap: 16 },
   cameraFrame: { width: '100%', maxWidth: 320, aspectRatio: 1, borderRadius: Radius.lg, overflow: 'hidden', backgroundColor: C.card },
 });

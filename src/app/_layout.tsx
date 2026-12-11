@@ -1,5 +1,5 @@
 import '../global.css';
-import { CircleIconButton } from '@/components/design';
+import { ChevronSize, CircleIconButton } from '@/components/design';
 import {
   Poppins_400Regular,
   Poppins_500Medium,
@@ -13,11 +13,12 @@ import * as SplashScreen from 'expo-splash-screen';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { configureFonts, MD3LightTheme, PaperProvider } from 'react-native-paper';
 import type { Session } from '@supabase/supabase-js';
 import { AuthGate } from '@/components/AuthGate';
+import { IntroScreen } from '@/components/IntroScreen';
 import { OnboardingScreen } from '@/components/OnboardingScreen';
 import { WelcomeScreen } from '@/components/WelcomeScreen';
 import { C } from '@/constants/colors';
@@ -25,6 +26,7 @@ import { Type } from '@/constants/typography';
 import { bootstrapAuthSync } from '@/lib/authSync';
 import { supabase } from '@/lib/supabase';
 import { getStorageItem, setStorageItem } from '@/app/settings';
+import { setOnboardingPreviewListener } from '@/utils/onboardingPreview';
 
 const WELCOME_SEEN_KEY = 'welcome_seen';
 
@@ -79,6 +81,19 @@ const paperTheme = {
   },
 };
 
+// On web a refresh reloads everything, so whether the intro has played is kept in sessionStorage:
+// it plays again in a new tab, not on a refresh of this one. On a phone the app only starts from
+// scratch when it's opened, so it always plays then.
+const INTRO_SEEN_KEY = 'intro_seen';
+function introSeenThisSession() {
+  if (Platform.OS !== 'web') return false;
+  try { return window.sessionStorage.getItem(INTRO_SEEN_KEY) === '1'; } catch { return false; }
+}
+function markIntroSeen() {
+  if (Platform.OS !== 'web') return;
+  try { window.sessionStorage.setItem(INTRO_SEEN_KEY, '1'); } catch {}
+}
+
 export default function RootLayout() {
   const router = useRouter();
   const [fontsLoaded] = useFonts({
@@ -92,6 +107,29 @@ export default function RootLayout() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [needsOnboarding, setNeedsOnboarding] = useState<boolean | undefined>(undefined);
   const [welcomeSeen, setWelcomeSeen] = useState<boolean | undefined>(undefined);
+  // TEMPORARY onboarding preview (see utils/onboardingPreview.ts): intro → welcome → sign in →
+  // profile page 1 → profile page 2 (opens on the intro), stepped with the keyboard's left/right arrows (web); either end closes it.
+  const [preview, setPreview] = useState<number | null>(null);
+  useEffect(() => {
+    setOnboardingPreviewListener(() => setPreview(0));
+    return () => setOnboardingPreviewListener(null);
+  }, []);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || preview === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      // Leave the arrows to a text field that's being typed in.
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+      const next = preview + (e.key === 'ArrowRight' ? 1 : -1);
+      setPreview(next < 0 || next > 4 ? null : next);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [preview]);
+  // The opening animation plays when the app is opened, not again on every web refresh of the same tab.
+  const [introDone, setIntroDone] = useState(introSeenThisSession);
+  const finishIntro = () => { markIntroSeen(); setIntroDone(true); };
   const justSignedIn = useRef(false);
   // A tap-to-join link (tabrat://join/<code>) opened while signed out: remembered here so the
   // join happens right after sign-in/onboarding instead of being dropped for the home screen.
@@ -156,7 +194,21 @@ export default function RootLayout() {
     }
   }, [session, needsOnboarding, router]);
 
-  if (!fontsLoaded || session === undefined || welcomeSeen === undefined) return null;
+  if (!fontsLoaded) return null;
+  // The opening animation runs while the session is still being read, so nothing waits on it
+  // beyond its own length.
+  if (!introDone) {
+    return (
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <StatusBar style="dark" />
+        <IntroScreen onDone={finishIntro} />
+      </GestureHandlerRootView>
+    );
+  }
+  // Already played (a web refresh): just the background while the session is read.
+  if (session === undefined || welcomeSeen === undefined) {
+    return <View style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]} />;
+  }
 
   if (!session) {
     return (
@@ -173,6 +225,25 @@ export default function RootLayout() {
   }
 
   if (needsOnboarding === undefined) return null;
+
+  if (preview !== null) {
+    return (
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]} />
+        <StatusBar style="dark" />
+        {preview === 0 ? (
+          <IntroScreen onDone={() => setPreview(1)} />
+        ) : preview === 1 ? (
+          <WelcomeScreen onGetStarted={() => setPreview(2)} />
+        ) : preview === 2 ? (
+          <AuthGate preview={() => setPreview(3)} />
+        ) : (
+          <OnboardingScreen preview onComplete={() => setPreview(null)}
+            previewPage={preview === 4 ? 1 : 0} onPreviewPage={(p) => setPreview(p + 3)} />
+        )}
+      </GestureHandlerRootView>
+    );
+  }
 
   if (needsOnboarding) {
     return (
@@ -205,7 +276,7 @@ export default function RootLayout() {
             contentStyle: { backgroundColor: 'transparent' },
             headerShadowVisible: false,
             headerLeft: () => (
-              <CircleIconButton variant="back" size={28} color={C.text} onPress={() => router.back()} style={{ paddingHorizontal: 12 }} />
+              <CircleIconButton variant="back" size={ChevronSize.large} color={C.text} onPress={() => router.back()} style={{ paddingHorizontal: 12 }} />
             ),
           }}
         >
@@ -225,7 +296,8 @@ export default function RootLayout() {
           {/* The Balance tab of a trip/home — switching tabs is instant, not a slide to a new page. */}
           <Stack.Screen name="trip/balance" options={{ animation: 'none' }} />
           <Stack.Screen name="home/balance" options={{ animation: 'none' }} />
-          <Stack.Screen name="group-expense" options={{ headerShown: false }} />
+          {/* A pop-up over the group's page (FullModal), fading in like every modal. */}
+          <Stack.Screen name="group-expense" options={{ headerShown: false, presentation: 'transparentModal', animation: 'fade' }} />
           <Stack.Screen name="trip/edit-categories" options={{ title: 'Edit categories' }} />
           <Stack.Screen name="expense-entry" options={{ title: 'New expense' }} />
           <Stack.Screen name="home/new" options={{ title: 'New home' }} />

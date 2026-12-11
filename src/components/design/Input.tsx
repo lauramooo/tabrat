@@ -8,8 +8,12 @@ import { TextInput } from './Text';
 
 const BORDER_WIDTH = 1.5;
 
-export const Input = forwardRef<TextInput, TextInputProps & { style?: StyleProp<TextStyle> }>(
-  function Input({ style, onFocus, onBlur, onChangeText, placeholderTextColor, returnKeyType, ...props }, ref) {
+export const Input = forwardRef<TextInput, TextInputProps & {
+  style?: StyleProp<TextStyle>;
+  /** White fill with a gray stroke (sign-up), in place of the gray fill. */
+  outlined?: boolean;
+}>(
+  function Input({ style, outlined, onFocus, onBlur, onChangeText, placeholderTextColor, returnKeyType, ...props }, ref) {
     const [focused, setFocused] = useState(false);
     return (
       <TextInput
@@ -24,7 +28,7 @@ export const Input = forwardRef<TextInput, TextInputProps & { style?: StyleProp<
         onChangeText={onChangeText ? (text) => onChangeText(applyTextShortcuts(text)) : undefined}
         style={[
           {
-            backgroundColor: C.card,
+            backgroundColor: outlined ? C.white : C.card,
             borderRadius: InputMetrics.radius,
             height: InputMetrics.height,
             minHeight: InputMetrics.height,
@@ -34,7 +38,7 @@ export const Input = forwardRef<TextInput, TextInputProps & { style?: StyleProp<
             color: C.text,
             ...Type.bodySmall,
             borderWidth: BORDER_WIDTH,
-            borderColor: focused ? C.text : 'transparent',
+            borderColor: focused ? C.text : outlined ? C.card : 'transparent',
           },
           style,
         ]}

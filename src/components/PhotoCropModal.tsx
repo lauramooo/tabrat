@@ -41,12 +41,12 @@ export function PhotoCropModal({ source, shape, changeLabel, onChange, onCancel,
     <CenteredModal visible={!!source} onClose={onCancel} padding={24} title={<Text style={s.title}>Move and scale</Text>}>
       {/* Keyed by photo, so each new one starts centered at zoom 1 while the pop-up stays put. */}
       {source && <Cropper key={source.uri} source={source} shape={shape} changeLabel={changeLabel}
-        onChange={onChange} onCancel={onCancel} onDone={onDone} />}
+        onChange={onChange} onDone={onDone} />}
     </CenteredModal>
   );
 }
 
-function Cropper({ source, shape, changeLabel, onChange, onCancel, onDone }: Omit<ComponentProps<typeof PhotoCropModal>, 'source'> & { source: CropSource }) {
+function Cropper({ source, shape, changeLabel, onChange, onDone }: Omit<ComponentProps<typeof PhotoCropModal>, 'source' | 'onCancel'> & { source: CropSource }) {
   const { width: screenW } = useWindowDimensions();
   const cover = useCoverSize();
   const circle = shape === 'circle';
@@ -129,11 +129,11 @@ function Cropper({ source, shape, changeLabel, onChange, onCancel, onDone }: Omi
         </View>
       </GestureDetector>
       <Text style={s.hint}>Drag to move, pinch to zoom.</Text>
-      <Button variant="secondary" size="small" label={changeLabel} icon={<PhotoIcon size={13} color={C.text} />}
-        onPress={onChange} disabled={saving} />
+      {/* No Cancel: the pop-up's close X backs out. */}
       <View style={s.buttons}>
-        <Button variant="secondary" size="small" label="Cancel" onPress={onCancel} />
-        <Button variant="primary" size="small" label={saving ? 'Saving...' : 'Use photo'} onPress={handleDone} disabled={saving} />
+        <Button variant="secondary" size="small" label={changeLabel} icon={<PhotoIcon size={13} color={C.text} />}
+          onPress={onChange} disabled={saving} />
+        <Button variant="primary" size="small" label={saving ? 'Saving...' : 'Save'} onPress={handleDone} disabled={saving} />
       </View>
     </GestureHandlerRootView>
   );

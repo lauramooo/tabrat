@@ -54,12 +54,15 @@ export function paymentInMonth(p: { date: string }, year: number, month: number)
 /** What `me` owes and is owed in a settlement. */
 export function myBalance(settlement: Settlement[], me: string) {
   let owe = 0, owed = 0;
-  if (!me) return { owe, owed };
-  for (const t of settlement) {
-    if (sameName(t.from, me)) owe += t.amount;
-    if (sameName(t.to, me)) owed += t.amount;
+  // How many rats the user owes, and how many owe them.
+  const oweTo = new Set<string>(), owedFrom = new Set<string>();
+  if (me) {
+    for (const t of settlement) {
+      if (sameName(t.from, me)) { owe += t.amount; oweTo.add(t.to.toLowerCase()); }
+      if (sameName(t.to, me)) { owed += t.amount; owedFrom.add(t.from.toLowerCase()); }
+    }
   }
-  return { owe, owed };
+  return { owe, owed, oweRats: oweTo.size, owedRats: owedFrom.size };
 }
 
 export function useTripSettleUp(tripId: string | undefined) {

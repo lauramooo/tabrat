@@ -1,5 +1,5 @@
 import { PersonLinksProvider } from '@/components/PersonLinks';
-import { BillTypeIcon, CheckCircleIcon, ExpenseIcon, LinkIcon, ReopenIcon, TrashIcon, PlusIcon } from '@/components/FigmaIcons';
+import { BillTypeIcon, CheckCircleIcon, ExpenseIcon, LinkIcon, ReopenIcon, TrashIcon } from '@/components/FigmaIcons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -14,11 +14,13 @@ import { EditTripModal } from '@/components/EditTripModal';
 import { resetGroupScroll, useGroupScroll } from '@/utils/useGroupScroll';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { Avatar } from '@/components/Avatar';
+import { AddExpenseMenu } from '@/components/AddExpenseMenu';
 import { GroupPageTop } from '@/components/GroupPageTop';
 import { saveTripPhoto } from '@/lib/accountPhotos';
 import { useTripSettleUp } from '@/utils/useSettleUp';
-import { ExpenseRowText, Button, Card, CenteredModal, ConfirmModal, DateRangeField, EditableTitle, EmptyPie, IconBadge, RatDropdown, SpendingPie, CurrencyDropdown } from '@/components/design';
+import { ExpenseRowText, Card, CenteredModal, ConfirmModal, DateRangeField, EditableTitle, EmptyPie, IconBadge, RatDropdown, SpendingPie, CurrencyDropdown } from '@/components/design';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt, fmtWhole, getCurrencySymbol } from '@/utils/calculator';
@@ -34,8 +36,8 @@ import { useServerRefresh } from '@/utils/useServerRefresh';
 
 // ── Swipeable expense row ─────────────────────────────────────────────────────
 
-function ExpenseRow({ tab, people, catColor, scopePerson, onEdit, onDelete, onUnlink, onLongPress, onOpen }: {
-  tab: SplitRecord; people: string[]; catColor?: { bg: string; text: string };
+function ExpenseRow({ tab, catColor, scopePerson, onEdit, onDelete, onUnlink, onLongPress, onOpen }: {
+  tab: SplitRecord; catColor?: { bg: string; text: string };
   /** When set, the row leads with this person's share and shows the full total under it. */
   scopePerson?: string;
   onEdit: () => void; onDelete: () => void; onUnlink: () => void; onLongPress?: () => void; onOpen: (ref: Swipeable) => void;
@@ -62,7 +64,7 @@ function ExpenseRow({ tab, people, catColor, scopePerson, onEdit, onDelete, onUn
         <IconBadge bg={badgeBg}>
           {isManual ? <ExpenseIcon color={badgeFg} size={16} /> : <BillTypeIcon color={badgeFg} size={16} />}
         </IconBadge>
-        <ExpenseRowText expense={tab} people={people} catColor={catColor} scopePerson={scopePerson} />
+        <ExpenseRowText expense={tab} catColor={catColor} scopePerson={scopePerson} />
       </Card>
     </Swipeable>
   );
@@ -277,18 +279,20 @@ export default function TripExpensesScreen() {
             return start ? fmtDateRange(start, end) : '';
           })()}
           people={tripPeople} photoUri={trip.photoUri}
-          myName={myName} expenses={convertedTabs} settlement={settlement} currency={tripCurrency}
+          myName={myName} settlement={settlement} currency={tripCurrency}
           active="expenses" groupId={tripId!}
-          currencyPicker={currencyOptions.length > 1 && <CurrencyDropdown options={currencyOptions} value={tripCurrency} onChange={setCurrency} />}
           onBack={() => router.back()} onMore={() => setActionsMenu(true)}
           onChangePhoto={(photo) => saveTripPhoto(trip.id, photo)}
         />
 
-        {/* ── The total in view, and the rat it's filtered to ── */}
+        {/* ── The total in view (with, on a multi-currency trip, the currency it's shown in), and the rat it's filtered to ── */}
         <View style={s.totalBar}>
           <View>
-            <Text style={s.totalBarLabel}>TOTAL{needsConversion ? ' · CONVERTED' : ''}</Text>
-            <Text style={s.totalBarAmt}>{fmtWhole(catTotal, tripCurrency)}</Text>
+            <Text style={s.totalBarLabel}>TOTAL SPENT{needsConversion ? ' · CONVERTED' : ''}</Text>
+            <View style={s.totalBarAmtRow}>
+              <Text style={s.totalBarAmt}>{fmtWhole(catTotal, tripCurrency)}</Text>
+              {currencyOptions.length > 1 && <CurrencyDropdown options={currencyOptions} value={tripCurrency} onChange={setCurrency} />}
+            </View>
           </View>
           <RatDropdown people={tripPeople} myName={myName} value={scopePerson} onChange={setScopePerson} />
         </View>
@@ -299,14 +303,14 @@ export default function TripExpensesScreen() {
             {catData.length === 0 ? (
               <Text style={s.noDataNote}>No expense data for this view.</Text>
             ) : (
-              <SpendingPie data={catData} total={catTotal} currency={tripCurrency} />
+              <SpendingPie data={catData} currency={tripCurrency} />
             )}
           </View>
         )}
 
         {tabs.length === 0 && (
           <View style={[s.chartSection, { paddingTop: 4 }]}>
-            <EmptyPie currency={tripCurrency} text="Add expenses to see where the money goes." />
+            <EmptyPie text="Add expenses to see where the money goes." />
           </View>
         )}
 
@@ -359,7 +363,7 @@ export default function TripExpensesScreen() {
                   <Text style={s.sectionLabel}>{group.label.toUpperCase()}</Text>
                   <View style={{ gap: 8 }}>
                     {group.items.map((tab) => (
-                      <ExpenseRow key={tab.id} people={tripPeople} tab={convertedTabs.find((c) => c.id === tab.id) ?? tab} catColor={catColorByLabel.get(tab.expenseCategory ?? 'Other')} scopePerson={scopePerson}
+                      <ExpenseRow key={tab.id} tab={convertedTabs.find((c) => c.id === tab.id) ?? tab} catColor={catColorByLabel.get(tab.expenseCategory ?? 'Other')} scopePerson={scopePerson}
                         onEdit={() => openTripExpense(router, tab, tripId!)}
                         onDelete={() => { lightHaptic(); deleteHistory(tab.id); }}
                         onUnlink={() => { lightHaptic(); setUnlinkTab(tab); }}
@@ -428,10 +432,7 @@ export default function TripExpensesScreen() {
 
       <ClaimRatModal kind="trip" id={trip.id} names={trip.people ?? []} links={trip.personLinks} />
 
-      <View style={s.footer}>
-        <Button variant="primary" size="big" label="Add" icon={<PlusIcon color={C.text} size={18} />}
-          onPress={() => { mediumHaptic(); router.push({ pathname: '/group-expense' as any, params: { tripId: tripId! } }); }} />
-      </View>
+      <AddExpenseMenu tripId={tripId!} />
 
       {quickEditTab && <ExpenseQuickModal item={quickEditTab} onClose={() => setQuickEditTab(null)} />}
       </PersonLinksProvider>
@@ -447,25 +448,26 @@ const s = StyleSheet.create({
   emptyTitle: { ...Type.emptyTitle, color: C.text },
 
   // Total + rat filter
-  totalBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 },
+  totalBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.screen, paddingTop: 14, paddingBottom: 10 },
   totalBarLabel: { ...Type.fieldLabel, color: C.textSub },
   totalBarAmt: { ...Type.h2, color: C.text, lineHeight: 30 },
+  // The currency sits on the amount's baseline, like a unit after it.
+  totalBarAmtRow: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.sm },
 
-  chartSection: { paddingHorizontal: 16, paddingTop: 16 },
+  chartSection: { paddingHorizontal: Spacing.screen, paddingTop: 16 },
   noDataNote: { ...Type.note, color: C.textDim, textAlign: 'center', paddingVertical: 16 },
   budgetRow: { gap: 6 },
   budgetAmt: { ...Type.cardTitle, color: C.text },
   budgetSub: { ...Type.cardDesc, color: C.textSub },
   budgetBar: { height: 8, borderRadius: 4, backgroundColor: C.border },
 
-  section: { paddingHorizontal: 16, paddingTop: 16 },
+  section: { paddingHorizontal: Spacing.screen, paddingTop: 16 },
   sectionLabel: { ...Type.fieldLabel, color: C.textSub, marginBottom: 10 },
 
   emptySection: { paddingVertical: 20, alignItems: 'center' },
   emptySectionText: { ...Type.note, color: C.textDim },
 
   // Footer
-  footer: { padding: 16, paddingTop: 4 },
 });
 
 const qst = StyleSheet.create({

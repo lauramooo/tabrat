@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AlertIcon, ProgressIcon } from '@/components/FigmaIcons';
@@ -6,28 +5,21 @@ import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { retryFailed, useSyncHealth } from '@/lib/outbox';
-import { timeAgo } from '@/utils/date';
 import { Card } from './Card';
 import { IconBadge } from './IconBadge';
 import { Text } from './Text';
 
-// Says out loud whether the figures under it are everyone's figures yet. Three states:
+// Says out loud whether the figures under it are everyone's figures yet. Two states:
 //
 //  · changes that have given up retrying — the only case that needs attention, so it's the only
 //    one that gets a card, and tapping it tries again
 //  · changes still on their way up, so a total that doesn't match someone else's is explained
-//  · otherwise, how long ago the server was last read, so a stale balance reads as stale
+//
+// Once everything's saved it shows nothing.
 //
 // Shared by trip/balance.tsx and home/balance.tsx, where a wrong number costs the most.
 export function SyncNotice() {
-  const { pending, failed, lastPulledAt } = useSyncHealth();
-
-  // "4m ago" has to keep up on a screen left open.
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 30_000);
-    return () => clearInterval(t);
-  }, []);
+  const { pending, failed } = useSyncHealth();
 
   if (failed > 0) {
     return (
@@ -54,16 +46,12 @@ export function SyncNotice() {
     );
   }
 
-  if (!lastPulledAt) return null;
-  return (
-    <View style={s.line}>
-      <Text style={s.lineText}>{`Updated ${timeAgo(lastPulledAt)}`}</Text>
-    </View>
-  );
+  // All saved: nothing to say.
+  return null;
 }
 
 const s = StyleSheet.create({
-  wrap: { gap: Spacing.sm, marginBottom: Spacing.md, paddingHorizontal: Spacing.lg },
+  wrap: { gap: Spacing.sm, marginBottom: Spacing.md, paddingHorizontal: Spacing.screen },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.xs, paddingTop: Spacing.md },
   lineText: { ...Type.caption, color: C.textDim },
   title: { ...Type.cardTitle, color: C.text },

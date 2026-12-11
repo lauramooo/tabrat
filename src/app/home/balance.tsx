@@ -12,6 +12,7 @@ import { useHomeMonth } from '@/utils/useHomeMonth';
 import { requestGroupEdit } from '@/utils/pendingGroupEdit';
 import { ConfirmModal, EmptyHint, EveryoneRows, MissingPayerNotice, PayModal, SectionLabel, SyncNotice, WhoOwesWho } from '@/components/design';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { saveHomePhoto } from '@/lib/accountPhotos';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -90,9 +91,9 @@ export default function HomeBalanceScreen() {
         <GroupPageTop
           kind="Home"
           name={home.name}
-          subtitle={<HeaderMonthPicker label={monthLabel} onPrev={prevMonth} onNext={nextMonth} nextDisabled={isCurrentMonth} />}
+          subtitle={(ink) => <HeaderMonthPicker color={ink} label={monthLabel} onPrev={prevMonth} onNext={nextMonth} nextDisabled={isCurrentMonth} />}
           people={homePeople} photoUri={home.photoUri}
-          myName={myName} expenses={monthExpenses} settlement={settlement} currency={currency}
+          myName={myName} settlement={settlement} currency={currency}
           active="balance" groupId={id!}
           onBack={() => router.back()} onMore={() => setActionsModal(true)}
           onPressMine={setPersonSheet}
@@ -222,7 +223,7 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   scrollContent: { paddingBottom: 24 },
 
-  section: { paddingHorizontal: 16, paddingTop: 16 },
+  section: { paddingHorizontal: Spacing.screen, paddingTop: 16 },
 
-  noSettlementNote: { ...Type.note, color: C.textDim, textAlign: 'center', marginTop: 12, marginHorizontal: 16 },
+  noSettlementNote: { ...Type.note, color: C.textDim, textAlign: 'center', marginTop: 12, marginHorizontal: Spacing.screen },
 });

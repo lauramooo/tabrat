@@ -1,14 +1,15 @@
 import { PressBtn } from '@/components/PressBtn';
 import { PersonLinksProvider } from '@/components/PersonLinks';
-import { BillTypeIcon, CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, ExpenseIcon, TrashIcon, PlusIcon } from '@/components/FigmaIcons';
+import { BillTypeIcon, ExpenseIcon, TrashIcon } from '@/components/FigmaIcons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActionPill } from '@/components/ActionPill';
-import { ExpenseRowText, Button, Card, CircleIconButton, ConfirmModal, DateRangeField, Dropdown, DropdownRow, EmptyPie, FieldLabel, IconBadge, Input, SectionLabel, ModalBackdrop, RatDropdown, SpendingPie } from '@/components/design';
+import { ExpenseRowText, Button, Card, Chevron, CircleIconButton, ConfirmModal, DateRangeField, Dropdown, DropdownRow, EmptyPie, FieldLabel, IconBadge, Input, SectionLabel, ModalBackdrop, RatDropdown, SpendingPie, DropdownCheck } from '@/components/design';
 import { HeaderMonthPicker } from '@/components/GroupHeader';
+import { AddExpenseMenu } from '@/components/AddExpenseMenu';
 import { GroupPageTop } from '@/components/GroupPageTop';
 import { ClaimRatModal } from '@/components/ClaimRatModal';
 import { EditHomeModal } from '@/components/EditHomeModal';
@@ -21,7 +22,7 @@ import { ShareCodeModal } from '@/components/ShareCodeModal';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { InputMetrics } from '@/constants/spacing';
+import { InputMetrics, Spacing } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { useMyName, sortWithMeFirst, personShare } from '@/utils/sortPeople';
 import { fmtWhole } from '@/utils/calculator';
@@ -107,10 +108,12 @@ function HomeQuickEditModal({ exp, categories, onClose }: {
               }}
               activeOpacity={0.7}
             >
-              <Text style={[s.expText, { flex: 1 }, !category && { color: C.textDim }]}>{category ?? 'Select category'}</Text>
-              {catOpen
-                ? <ChevronUpCircleIcon color={C.text} size={15} />
-                : <ChevronDownCircleIcon color={C.text} size={15} />}
+              {({ pressed }: { pressed: boolean }) => (
+                <>
+                  <Text style={[s.expText, { flex: 1 }, !category && { color: C.textDim }]}>{category ?? 'Select category'}</Text>
+                  <Chevron open={catOpen} pressed={pressed} />
+                </>
+              )}
             </PressBtn>
           </Card>
           <Dropdown visible={catOpen} position={catDropPos} onClose={() => setCatOpen(false)}>
@@ -119,7 +122,7 @@ function HomeQuickEditModal({ exp, categories, onClose }: {
                 key={cat}
                 onPress={() => { selectionHaptic(); setCategory(cat); setCatOpen(false); }}
                 divider={i > 0}
-                trailing={category === cat ? <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} /> : undefined}
+                trailing={category === cat ? <DropdownCheck /> : undefined}
               >
                 <Text style={[s.expText, category === cat && { color: C.primary, fontFamily: 'Poppins_600SemiBold' }]}>{cat}</Text>
               </DropdownRow>
@@ -138,8 +141,8 @@ function HomeQuickEditModal({ exp, categories, onClose }: {
 
 // ── Swipeable home expense row (exact copy of home/[id].tsx's) ───────────────
 
-function HomeExpenseRow({ exp, people, catColor, scopePerson, onDelete, onEdit, onOpen }: {
-  exp: SplitRecord; people: string[]; catColor?: { bg: string; text: string }; onDelete: () => void; onEdit: () => void;
+function HomeExpenseRow({ exp, catColor, scopePerson, onDelete, onEdit, onOpen }: {
+  exp: SplitRecord; catColor?: { bg: string; text: string }; onDelete: () => void; onEdit: () => void;
   /** When set, the row leads with this person's share and shows the full total under it. */
   scopePerson?: string;
   onOpen: (ref: Swipeable) => void;
@@ -159,7 +162,7 @@ function HomeExpenseRow({ exp, people, catColor, scopePerson, onDelete, onEdit, 
         <IconBadge bg={badgeBg}>
           {isManual ? <ExpenseIcon color={badgeFg} size={16} /> : <BillTypeIcon color={badgeFg} size={16} />}
         </IconBadge>
-        <ExpenseRowText expense={exp} people={people} catColor={catColor} scopePerson={scopePerson} />
+        <ExpenseRowText expense={exp} catColor={catColor} scopePerson={scopePerson} />
       </Card>
     </Swipeable>
   );
@@ -262,9 +265,9 @@ export default function HomeExpensesScreen() {
         <GroupPageTop
           kind="Home"
           name={home.name}
-          subtitle={<HeaderMonthPicker label={`${MONTH_NAMES[viewMonth]} ${viewYear}`} onPrev={prevMonth} onNext={nextMonth} nextDisabled={isCurrentMonth} />}
+          subtitle={(ink) => <HeaderMonthPicker color={ink} label={`${MONTH_NAMES[viewMonth]} ${viewYear}`} onPrev={prevMonth} onNext={nextMonth} nextDisabled={isCurrentMonth} />}
           people={homePeople} photoUri={home.photoUri}
-          myName={myName} expenses={monthExpenses} settlement={settlement} currency={home.currency ?? 'USD'}
+          myName={myName} settlement={settlement} currency={home.currency ?? 'USD'}
           active="expenses" groupId={homeId}
           onBack={() => router.back()} onMore={() => setActionsMenu(true)}
           onChangePhoto={(photo) => saveHomePhoto(home.id, photo)}
@@ -273,7 +276,7 @@ export default function HomeExpensesScreen() {
         {/* ── The total in view, and the rat it's filtered to ── */}
         <View style={s.totalBar}>
           <View>
-            <Text style={s.totalBarLabel}>TOTAL</Text>
+            <Text style={s.totalBarLabel}>TOTAL SPENT</Text>
             <Text style={s.totalBarAmt}>{fmtWhole(catTotal, home.currency ?? 'USD')}</Text>
           </View>
           <RatDropdown people={homePeople} myName={myName} value={scopePerson} onChange={setScopePerson} />
@@ -285,14 +288,14 @@ export default function HomeExpensesScreen() {
             {catData.length === 0 ? (
               <Text style={s.noDataNote}>No expense data for this view.</Text>
             ) : (
-              <SpendingPie data={catData} total={catTotal} currency={home.currency ?? 'USD'} />
+              <SpendingPie data={catData} currency={home.currency ?? 'USD'} />
             )}
           </View>
         )}
 
         {monthExpenses.length === 0 && (
           <View style={s.chartSection}>
-            <EmptyPie currency={home.currency ?? 'USD'} text="Add expenses to see where the money goes." />
+            <EmptyPie text="Add expenses to see where the money goes." />
           </View>
         )}
 
@@ -310,7 +313,6 @@ export default function HomeExpensesScreen() {
                     {group.items.map((exp) => (
                       <HomeExpenseRow
                         key={exp.id}
-                        people={homePeople}
                         exp={exp}
                         catColor={catColorByLabel.get(exp.expenseCategory ?? 'Other')}
                         scopePerson={scopePerson}
@@ -361,10 +363,7 @@ export default function HomeExpensesScreen() {
         confirmVariant="destructive"
       />
 
-      <View style={s.footer}>
-        <Button variant="primary" size="big" label="Add" icon={<PlusIcon color={C.text} size={18} />}
-          onPress={() => { mediumHaptic(); router.push({ pathname: '/group-expense' as any, params: { homeId: home.id } }); }} />
-      </View>
+      <AddExpenseMenu homeId={home.id} />
 
       {quickEditExp && (
         <HomeQuickEditModal
@@ -398,21 +397,20 @@ const s = StyleSheet.create({
   scrollContent: { paddingBottom: 24 },
 
   // Total + rat filter (identical to trip/[id].tsx)
-  totalBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 },
+  totalBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.screen, paddingTop: 14, paddingBottom: 10 },
   totalBarLabel: { ...Type.fieldLabel, color: C.textSub },
   totalBarAmt: { ...Type.h2, color: C.text, lineHeight: 30 },
 
-  chartSection: { paddingHorizontal: 16, paddingTop: 4 },
+  chartSection: { paddingHorizontal: Spacing.screen, paddingTop: 4 },
   noDataNote: { ...Type.note, color: C.textDim, textAlign: 'center', paddingVertical: 16 },
 
-  section: { paddingHorizontal: 16, paddingTop: 16 },
+  section: { paddingHorizontal: Spacing.screen, paddingTop: 16 },
   emptySection: { alignItems: 'center', paddingVertical: 40 },
   emptySectionText: { ...Type.note, color: C.textDim, textAlign: 'center' },
 
   expRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, height: InputMetrics.height },
 
 
-  footer: { paddingHorizontal: 16, paddingVertical: 12, backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.border },
 
 
   // Modal

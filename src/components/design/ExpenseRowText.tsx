@@ -1,6 +1,5 @@
 import { StyleSheet, View } from 'react-native';
 
-import { AvatarStrip } from '@/components/AvatarStrip';
 import { AlertIcon, ProgressIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
@@ -12,14 +11,12 @@ import type { SplitRecord } from '@/types';
 import { Text } from './Text';
 
 /**
- * What an expense row on a trip or home's Expenses tab says, laid out like a line on the Rats tab's
- * receipts: the name over the bubbles of everyone sharing it, and on the right the category chip beside
- * the total, over who paid (or that the payer is missing).
+ * What an expense row on a trip or home's Expenses tab says: the name over who paid (or that the
+ * payer is missing), and on the right the category chip beside the total (over the full total, when
+ * it's one rat's share).
  */
-export function ExpenseRowText({ expense, people, catColor, scopePerson }: {
+export function ExpenseRowText({ expense, catColor, scopePerson }: {
   expense: SplitRecord;
-  /** The trip or home's people, in bubble-color order. */
-  people: string[];
   catColor?: { bg: string; text: string };
   /** When set, the amount is this person's share, with the full total beside it. */
   scopePerson?: string;
@@ -29,14 +26,18 @@ export function ExpenseRowText({ expense, people, catColor, scopePerson }: {
   // figure is the thing that's provisional, so that's where it's said.
   const sync = useRowSyncStatus('split_records', expense.id);
   const payers = [...new Set(toSettlementTabs([expense]).map((e) => e.paidByName).filter(Boolean))];
-  const sharers = expense.personAmounts?.map((x) => x.name) ?? expense.people;
-  // In the group's order; anyone no longer in the group goes last.
-  const rank = (name: string) => (people.indexOf(name) + 1 || people.length + 1);
   return (
     <View style={s.row}>
       <View style={s.left}>
         <Text style={s.name} numberOfLines={1}>{expense.restaurantName || expense.expenseCategory || 'Expense'}</Text>
-        <AvatarStrip names={[...sharers].sort((a, b) => rank(a) - rank(b))} colorOrder={people} size={22} align="left" max={5} ringColor={C.card} />
+        {payers.length ? (
+          <Text style={s.sub} numberOfLines={1}>{payers.join(' & ')} paid</Text>
+        ) : (
+          <View style={s.missing}>
+            <AlertIcon size={12} color={C.error} />
+            <Text style={[s.sub, s.missingText]} numberOfLines={1}>Missing payer</Text>
+          </View>
+        )}
       </View>
       <View style={s.right}>
         {/* The category chip sits on the amount's line. */}
@@ -49,14 +50,6 @@ export function ExpenseRowText({ expense, people, catColor, scopePerson }: {
           <Text style={s.amount}>{fmt(scopePerson ? personShare(expense, scopePerson) : expense.total, currency)}</Text>
         </View>
         {!!scopePerson && <Text style={s.sub}>of {fmt(expense.total, currency)}</Text>}
-        {payers.length ? (
-          <Text style={s.sub} numberOfLines={1}>{payers.join(' & ')} paid</Text>
-        ) : (
-          <View style={s.missing}>
-            <AlertIcon size={12} color={C.error} />
-            <Text style={[s.sub, s.missingText]} numberOfLines={1}>Missing payer</Text>
-          </View>
-        )}
       </View>
     </View>
   );

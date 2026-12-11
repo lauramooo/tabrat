@@ -26,6 +26,7 @@ Rules:
 - restaurantName: the business/restaurant name printed on the receipt. null if not visible.
 - receiptDate: the date on the receipt in readable format e.g. "Jun 18, 2026". null if absent.
 - items: ONLY food, drink, or retail line items — never subtotal, tax, tip, gratuity, fees, discounts, or total as items.
+- Never list free water as an item: tap water, a jug or carafe of water, free refills of it — anything printed with no price or $0.00 next to it. There is nothing to split, so leave it out of "items" entirely. Water that was charged for (a bottle of still or sparkling) is a normal item and belongs in the list at its printed price.
 - Sub-lines and modifiers (e.g. an indented "with fries", "no onions", "add cheese +$2" printed directly under an item) belong to that item, NOT their own item — never give them their own entry in "items", not even at $0. Keep the item's "name" clean (just the dish name) and instead list each modifier as its own string in that item's "modifiers" array, in the order printed. If a modifier has its own price, add it into the parent item's "price" (it's still one line item's total) but keep the modifier text itself out of "name". Empty or omitted "modifiers" array if the item has none.
   Example — this printed receipt fragment:
     1 Burger                 12.00
@@ -34,7 +35,7 @@ Rules:
     1 Salad                   9.00
   becomes exactly this "items" array (two items, not four):
     [{"name": "Burger", "price": 14.00, "quantity": 1, "modifiers": ["with fries", "add bacon"]}, {"name": "Salad", "price": 9.00, "quantity": 1}]
-- Prices: each price belongs to the item on its own printed line. Many receipts print items with no price at all (water, free refills, an included side) — those items are $0. Never move a price from a neighboring line onto an item that has none; if you are unsure which line a price sits on, compare its vertical position to the item names closely before deciding.
+- Prices: each price belongs to the item on its own printed line. Many receipts print items with no price at all (free refills, an included side) — those items are $0. Never move a price from a neighboring line onto an item that has none; if you are unsure which line a price sits on, compare its vertical position to the item names closely before deciding.
 - quantity: number of units for that item (e.g. 2 for "2x Burger"). Default 1 if not shown.
 - price: the TOTAL price for that line, including any merged modifier price (quantity × unit price + modifiers). Read each digit carefully.
 - extraCharges: any named charge on the receipt that is NOT tax and NOT tip — service charge, delivery fee, credit card surcharge, bag fee, etc. — as its own entry with its printed name and amount. Discounts/coupons also go here with isDiscount:true and a positive amount (the amount that gets subtracted). Never fold these into subtotal, tax, or items — list every one so nothing printed on the receipt goes untracked. Empty array if there are none.
@@ -77,6 +78,10 @@ function isReceiptSane(parsed: ParsedReceipt): boolean {
 
 export const UNREADABLE_RECEIPT = "Couldn't read this receipt. Crop closer to just the receipt, or retake the photo.";
 
+// A water line with no money on it — "Water", "Tap water", "Jug of water", "Agua". Matched on the
+// word, so a priced bottle of Aqua Panna isn't caught by name alone (the $0 test is what spares it).
+const FREE_WATER_RE = /\b(water|agua)\b/i;
+
 // Shared by both the bring-your-own-key (direct to Anthropic) and shared-key (via the
 // scan-receipt Edge Function proxy) paths — both return the same raw Anthropic response shape.
 function normalizeReceipt(data: { content: { type: string; text: string }[] }): ParsedReceipt {
@@ -100,6 +105,11 @@ function normalizeReceipt(data: { content: { type: string; text: string }[] }): 
 
   // Ensure quantity defaults
   parsed.items = (parsed.items ?? []).map((i) => ({ ...i, quantity: i.quantity ?? 1 }));
+  // Free water is nobody's share of anything: a $0 "Tap water" line is a row to read past on every
+  // screen after this one. The prompt says to leave it out; this is the guarantee, since it also
+  // covers the shared-key path (whose prompt lives in the Edge Function) without a redeploy.
+  // Water that was paid for has a price, so it stays.
+  parsed.items = parsed.items.filter((i) => !(Math.abs(i.price) < 0.005 && FREE_WATER_RE.test(i.name ?? '')));
   parsed.extraCharges = parsed.extraCharges ?? [];
 
   // Two printed totals (cash and card) only mean anything if the card one is genuinely higher —

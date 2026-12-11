@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
-import { ChevronDownCircleIcon, ChevronUpCircleIcon, GiftIcon } from '@/components/FigmaIcons';
+import { GiftIcon } from '@/components/FigmaIcons';
+import { Chevron } from './Chevron';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
@@ -59,9 +60,13 @@ export function GiftPicker({ people, coverers = people, colorIndex, covered, cov
   return (
     <View style={style}>
       <PressBtn style={s.toggle} onPress={() => { selectionHaptic(); if (open) onChange([], []); setOpen(!open); }} activeOpacity={0.7} noShadow>
-        <GiftIcon size={14} color={C.textSub} />
-        <Text style={s.toggleText}>WAS ANY OF THIS A GIFT?</Text>
-        {open ? <ChevronUpCircleIcon size={15} color={C.textSub} /> : <ChevronDownCircleIcon size={15} color={C.textSub} />}
+        {({ pressed }: { pressed: boolean }) => (
+          <>
+            <GiftIcon size={14} color={C.textSub} />
+            <Text style={s.toggleText}>WAS ANY OF THIS A GIFT?</Text>
+            <Chevron open={open} pressed={pressed} color={C.textSub} size="small" />
+          </>
+        )}
       </PressBtn>
       {open && (
         <>

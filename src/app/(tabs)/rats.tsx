@@ -2,7 +2,7 @@ import { PressBtn } from '@/components/PressBtn';
 import { ActionPill } from '@/components/ActionPill';
 import { AccountRows, findAccountByHandle, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useAddAccountAsking, useIsOnTabRat, type AccountMatch } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
-import { PencilIcon, PlusCircleIcon, PlusIcon, TrashIcon, UserIcon } from '@/components/FigmaIcons';
+import { PencilIcon, PlusCircleIcon, TrashIcon, UserIcon } from '@/components/FigmaIcons';
 import { useMemo, useRef, useState } from 'react';
 import { SectionList, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
@@ -168,7 +168,7 @@ function SuggestionRow({ name, onAdd }: { name: string; onAdd: () => void }) {
         <Text style={[s.avatarText, { color: C.textSub }]}>{initials(name)}</Text>
       </View>
       <Text style={[s.name, { flex: 1, color: C.textSub }]}>{name}</Text>
-      <Button variant="secondary" size="small" icon={<PlusIcon color={C.text} size={14} />} label="Add" onPress={onAdd} />
+      <Button variant="secondary" size="small" icon={<PlusCircleIcon color={C.text} size={14} />} label="Add" onPress={onAdd} />
     </View>
   );
 }
@@ -308,14 +308,14 @@ export default function RatsTab() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg, paddingBottom: 90 },
-  header: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10 },
+  header: { paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 10 },
   headerTitle: { ...Type.display, color: C.text },
-  listContent: { padding: 16, paddingTop: 8 },
+  listContent: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8 },
   sep: { height: 8 },
 
-  addBar: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8 },
+  addBar: { paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 8 },
 
-  accountDrop: { marginHorizontal: 16, marginBottom: 8 },
+  accountDrop: { marginHorizontal: Spacing.screen, marginBottom: 8 },
 
   sectionHeader: { paddingTop: 8, paddingBottom: 8, backgroundColor: C.bg },
 

@@ -1,15 +1,17 @@
 import { PressBtn } from '@/components/PressBtn';
 import { Tabs, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ComponentProps } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { BillTypeIcon, EmptyStateIcon, GroupsIcon, HomeTypeIcon, PlusIcon, ProfileIcon, RatIcon } from '@/components/FigmaIcons';
-import { Card, CenteredModal, Divider, IconBadge } from '@/components/design';
+import { ActionRow, CenteredModal, Divider } from '@/components/design';
 import { JoinCodeForm } from '@/components/JoinCodeModal';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
+
+// What the tab bar is handed, taken from expo-router's own Tabs (v56 doesn't allow importing @react-navigation/*).
+type BottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 
@@ -63,15 +65,8 @@ function FabSheet({ visible, onClose }: { visible: boolean; onClose: () => void 
     <CenteredModal visible={visible} onClose={onClose} title={<Text style={s.sheetTitle}>What do you want to do?</Text>}>
       <View style={{ gap: 10 }}>
         {ACTIONS.map((a) => (
-          <Card key={a.key} style={s.actionRow} onPress={a.onPress} pressBorderColor={a.badgeBg}>
-            <IconBadge bg={a.badgeBg}>
-              <a.Icon color={a.iconColor} />
-            </IconBadge>
-            <View style={{ flex: 1 }}>
-              <Text style={s.actionLabel}>{a.label}</Text>
-              <Text style={s.actionDesc}>{a.desc}</Text>
-            </View>
-          </Card>
+          <ActionRow key={a.key} label={a.label} desc={a.desc} badgeBg={a.badgeBg}
+            icon={<a.Icon color={a.iconColor} />} onPress={a.onPress} />
         ))}
       </View>
       <Divider style={{ marginVertical: 14 }} />
@@ -160,11 +155,6 @@ export default function TabsLayout() {
 
 const s = StyleSheet.create({
   sheetTitle: { ...Type.h3, color: C.text },
-  actionRow: {
-    gap: 14, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 14,
-  },
-  actionLabel: { ...Type.buttonLg, color: C.text },
-  actionDesc: { ...Type.cardDesc, color: C.textSub, marginTop: 2 },
 
   tabBarWrap: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   // Flush against the bottom edge (no floating margin/pill shape). Background stays the

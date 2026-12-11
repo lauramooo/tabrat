@@ -133,9 +133,9 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   content: { paddingTop: 12, paddingBottom: Spacing.xxxl },
   section: { marginBottom: Spacing.xxxl },
-  label: { marginHorizontal: 16, marginBottom: 10 },
-  list: { gap: 8, paddingHorizontal: 16 },
-  divider: { marginHorizontal: 16, marginBottom: Spacing.xxxl },
+  label: { marginHorizontal: Spacing.screen, marginBottom: 10 },
+  list: { gap: 8, paddingHorizontal: Spacing.screen },
+  divider: { marginHorizontal: Spacing.screen, marginBottom: Spacing.xxxl },
   // Marks something new that somebody else did.
   unseen: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.yellow, borderWidth: 2, borderColor: C.text },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 32 },

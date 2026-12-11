@@ -4,17 +4,18 @@ import { useEffect, useState } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { Image, Modal, Platform, Pressable, StyleProp, StyleSheet, useWindowDimensions, View, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { runOnJS, useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import Animated, { Easing, runOnJS, useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, CircleIconButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditableTitle, IconMenu, ModalBackdrop } from '@/components/design';
+import { Button, ChevronSize, CircleIconButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditableTitle, IconMenu, ModalBackdrop } from '@/components/design';
 import { BillShareModal } from '@/components/BillShareModal';
 import {
   CalendarIcon, CheckCircleIcon, ItemsIcon, MoreIcon, PencilIcon, RatIcon, ReceiptIcon, ScissorIcon, SendIcon, TagIcon, TrashIcon,
 } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
-import { billSwipeDrag, billSwipeStep, resetBillSwipe } from '@/utils/billSwipe';
+import { billSwipeDrag, billSwipeStep, resetBillSwipe, setBillSwipeArriving, takeBillSwipeArriving } from '@/utils/billSwipe';
 import { fmtDate, fmtDateRange } from '@/utils/date';
 import { resolveReceiptUri } from '@/utils/receiptImage';
 import { receiptPhotoUri } from '@/lib/receiptPhotos';
@@ -46,20 +47,32 @@ export function ScreenHeaderTitle({ name, date, endDate, reserveDateSlot = true,
 // -- The top bar of a bill, and of adding an expense: back button, the title with its date under it,
 // and one button on the right. The date's line is held open while there's no date.
 
-export function TitleBar({ title, date, right }: { title: string; date?: string; right?: React.ReactNode }) {
+/** `close` swaps the back chevron on the left for the close X on the right (after `right`), as on
+ *  every card and pop-up, for a page that slides up from the bottom. */
+export function TitleBar({ title, date, right }: {
+  title: string; date?: string; right?: React.ReactNode;
+}) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  // Both sides the same width, so the title stays centred.
+  const side = styles.bhSide;
   return (
     <View style={[styles.bhBar, { paddingTop: insets.top }]}>
       <View style={styles.bhBarRow}>
-        <View style={styles.bhSide}>
-          <CircleIconButton variant="back" size={28} color={C.text} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+        <View style={side}>
+          <CircleIconButton variant="back" size={ChevronSize.large} color={C.text} onPress={leave} />
         </View>
         <View style={styles.bhCenter}>
-          <Text style={styles.bhTitle} numberOfLines={1}>{title}</Text>
-          <Text style={styles.bhDate} numberOfLines={1}>{date ? (fmtDate(date) || date) : ' '}</Text>
+          <Text style={[styles.bhTitle, styles.bhShrink]} numberOfLines={1}>{title}</Text>
         </View>
-        <View style={[styles.bhSide, { alignItems: 'flex-end' }]}>{right}</View>
+        <View style={[side, styles.bhRight]}>
+          {right}
+        </View>
+      </View>
+      {/* The date under the name, the name itself level with the buttons either side. */}
+      <View style={[styles.bhDateRow, { paddingHorizontal: Spacing.screen + 36 }]}>
+        <Text style={styles.bhDate} numberOfLines={1}>{date ? (fmtDate(date) || date) : ' '}</Text>
       </View>
     </View>
   );
@@ -280,17 +293,25 @@ export function FlowSteps({ active }: { active: number }) {
   );
 }
 
-// How far a drag has to travel (or how fast it has to be flicked) before it counts as a swipe.
-const SWIPE_DISTANCE = 60;
-const SWIPE_VELOCITY = 500;
-// How much of the finger's travel the page takes on, and how far it can go: enough to read as the
-// page being pushed aside, not so far that it bares the screen behind it.
-const FOLLOW = 0.7;
-const MAX_DRAG_FRACTION = 0.28;
-// A drag towards nothing (off either end of the bar) barely moves, the way a dead end should.
-const DEAD_END_FOLLOW = 0.2;
-const DEAD_END_LIMIT = 24;
-const SETTLE = { damping: 20, stiffness: 240 } as const;
+// How far across the screen a drag has to be taken (or how fast it has to be flicked) before
+// letting go counts as a swipe rather than a nudge. A share of the width rather than a fixed
+// distance, since the page tracks the finger exactly — what you see is what you get.
+const COMMIT_FRACTION = 0.22;
+const COMMIT_VELOCITY = 450;
+// A drag towards nothing (off either end of the bar) pulls up short, the way a dead end should:
+// resistance that grows with the pull, so it eases to a stop well inside this instead of running
+// into a wall part-way through the drag.
+const DEAD_END_LIMIT = 56;
+// Letting go short of a swipe: back where it started.
+const SETTLE = { damping: 22, stiffness: 260 } as const;
+// Handing over to the next tab: the page carries on off-screen, then the arriving one comes in
+// from the far edge. Quick enough that the two halves still read as one movement.
+const EXIT_MS = 170;
+const ENTER_MS = 180;
+// Built once here rather than inside the gesture: the easing is read on the UI thread, and these
+// factories are meant to be called on the JS thread.
+const EXIT_EASING = Easing.out(Easing.quad);
+const ENTER_EASING = Easing.out(Easing.cubic);
 
 /**
  * Wraps a bill tab's content so swiping across it moves between tabs, the same places the bar
@@ -298,9 +319,11 @@ const SETTLE = { damping: 20, stiffness: 240 } as const;
  * right along it (towards Split). On the first tab there is nothing further left, so dragging
  * right leaves the bill — what the back button does.
  *
- * The page follows the finger as it goes, and the mark in the bar above travels with it, so a
- * swipe is visible while it's being made rather than only when it lands; letting go short of the
- * threshold springs the page back, which is what makes a half-swipe readable as "not far enough".
+ * The page goes exactly where the finger does, the whole way across the screen, and the mark in
+ * the bar above travels the same share of its own hop, so the two move as one. Letting go short of
+ * the threshold springs the page back, which is what makes a half-swipe readable as "not far
+ * enough"; letting go past it carries the page off-screen and the arriving tab comes in from the
+ * far edge behind it (see `billSwipe.ts`), so the route swap under it never shows as a stop.
  *
  * `active` matches FlowSteps'. `enabled` turns it off where another gesture owns the screen (the
  * crop handles on the Receipt tab).
@@ -312,23 +335,34 @@ export function BillSwipe({ active, enabled = true, style, children }: {
   const { width } = useWindowDimensions();
   const current = active + 1;
   // Dragging right off the first tab leaves the bill, so that counts as somewhere to go too.
-  const hasPrev = current > 0 || router.canGoBack();
+  const leavesBill = current === 0;
+  const hasPrev = !leavesBill || router.canGoBack();
   const hasNext = current < STEPS.length - 1;
-  const maxDrag = Math.round(width * MAX_DRAG_FRACTION);
 
-  // The values are module-level (the bar above reads them too), so each tab starts them from rest
-  // rather than inheriting whatever the swipe that got here left behind.
+  // The values are module-level (the bar above reads them too). Arriving mid-swipe they are
+  // already parked off-screen and only have to finish the journey; opened any other way the tab
+  // starts from rest rather than inheriting whatever got left behind.
   useEffect(() => {
-    resetBillSwipe();
-    return resetBillSwipe;
+    if (takeBillSwipeArriving()) {
+      billSwipeStep.set(0);
+      billSwipeDrag.set(withTiming(0, { duration: ENTER_MS, easing: ENTER_EASING }));
+    } else {
+      resetBillSwipe();
+    }
+    // Deliberately nothing on unmount: the tab being swiped away from leaves the drag parked at
+    // the edge on purpose, for the arriving one to come in from.
   }, []);
 
   const go = (step: -1 | 1) => {
     const next = current + step;
-    // Off the left-hand end of the bar: out of the bill entirely.
+    // Off the left-hand end of the bar: out of the bill entirely, which the stack animates itself.
     if (next < 0) { if (router.canGoBack()) router.back(); return; }
     if (next >= STEPS.length) return;
-    selectionHaptic();
+    // Park the page at the edge the swipe was heading away from before the arriving tab mounts, so
+    // its very first frame is already off-screen and it has somewhere to come in from.
+    billSwipeDrag.set(step === 1 ? width : -width);
+    billSwipeStep.set(0);
+    setBillSwipeArriving();
     router.replace(STEPS[next].key);
   };
 
@@ -341,21 +375,41 @@ export function BillSwipe({ active, enabled = true, style, children }: {
     .failOffsetY([-18, 18])
     .onUpdate((e) => {
       const deadEnd = e.translationX > 0 ? !hasPrev : !hasNext;
-      const limit = deadEnd ? DEAD_END_LIMIT : maxDrag;
-      const moved = e.translationX * (deadEnd ? DEAD_END_FOLLOW : FOLLOW);
-      billSwipeDrag.set(Math.max(-limit, Math.min(limit, moved)));
-      billSwipeStep.set(deadEnd ? 0 : Math.max(-1, Math.min(1, e.translationX / SWIPE_DISTANCE)));
+      if (deadEnd) {
+        // Resistance that grows with the pull, easing towards the limit and never reaching it.
+        const pulled = Math.abs(e.translationX);
+        const held = (pulled * DEAD_END_LIMIT) / (pulled + DEAD_END_LIMIT);
+        billSwipeDrag.set(e.translationX > 0 ? held : -held);
+        billSwipeStep.set(0);
+        return;
+      }
+      const moved = Math.max(-width, Math.min(width, e.translationX));
+      billSwipeDrag.set(moved);
+      billSwipeStep.set(moved / width);
     })
     .onEnd((e, success) => {
-      const far = Math.abs(e.translationX) >= SWIPE_DISTANCE || Math.abs(e.velocityX) >= SWIPE_VELOCITY;
       const step = e.translationX > 0 ? -1 : 1;
+      const far = Math.abs(e.translationX) >= width * COMMIT_FRACTION || Math.abs(e.velocityX) >= COMMIT_VELOCITY;
       if (success && far && (step === -1 ? hasPrev : hasNext)) {
-        // The tab being swiped to replaces this one outright, so there's nothing left to animate
-        // back — drop straight to rest, under the new page.
-        billSwipeDrag.set(0);
-        billSwipeStep.set(0);
         // Navigating is JS-thread work; everything around it runs as a worklet on the UI thread.
-        runOnJS(go)(step);
+        runOnJS(selectionHaptic)();
+        if (step === -1 && leavesBill) {
+          // Nothing of the bill's to hand over to — the stack's own back animation takes it from
+          // here, so the page itself goes home rather than off the side.
+          billSwipeDrag.set(withSpring(0, SETTLE));
+          billSwipeStep.set(withSpring(0, SETTLE));
+          runOnJS(go)(step);
+          return;
+        }
+        // Carry on off-screen at roughly the speed the finger left at, then hand over.
+        const left = Math.max(1, width - Math.abs(billSwipeDrag.get()));
+        const speed = Math.abs(e.velocityX);
+        const duration = Math.max(110, Math.min(EXIT_MS, speed > 1 ? (left / speed) * 1000 : EXIT_MS));
+        const exit = { duration, easing: EXIT_EASING };
+        billSwipeStep.set(withTiming(step === -1 ? 1 : -1, exit));
+        billSwipeDrag.set(withTiming(step === -1 ? width : -width, exit, (finished) => {
+          if (finished) runOnJS(go)(step);
+        }));
         return;
       }
       // Not far enough (or the gesture was cancelled): back where it started.
@@ -382,11 +436,18 @@ const styles = StyleSheet.create({
   screenDate: { ...Type.cardDesc, color: C.textSub },
   // BillHeader
   bhBar: { backgroundColor: C.bg, paddingBottom: 4 },
-  bhBarRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 4, minHeight: 52 },
+  // The buttons stay where they've always been (centred 28 down); the name is centred on them.
+  bhBarRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.screen, paddingTop: 4, minHeight: 52 },
   bhSide: { width: 36 },
-  // Nudged down so the top of the name's letters lines up with the top of the back and ⋮ buttons.
-  bhCenter: { flex: 1, alignItems: 'center', paddingHorizontal: 8, top: 4 },
-  bhTitle: { ...Type.h3, color: C.text },
+  bhRight: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: Spacing.lg },
+  bhCenter: { flex: 1, alignItems: 'center', paddingHorizontal: 8 },
+  // Tucked up under the name (which ends 12 above the row's bottom), so the bar is no taller than before.
+  bhDateRow: { alignItems: 'center', marginTop: -10 },
+  // Tightened as CenteredModal's titles are, so the name sits level with the buttons rather than high.
+  bhTitle: { ...Type.h3, lineHeight: 24, color: C.text },
+  bhTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
+  bhShrink: { flexShrink: 1 },
+  bhTitleInput: { alignSelf: 'stretch', textAlign: 'center', padding: 0 },
   bhDate: { ...Type.caption, color: C.textSub },
   bhBtn: { width: 30, height: 30, borderRadius: 8, backgroundColor: C.primaryDim, justifyContent: 'center', alignItems: 'center' },
   bhBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', padding: 20 },
@@ -405,7 +466,7 @@ const styles = StyleSheet.create({
 
   headerRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
-    paddingHorizontal: 18, paddingTop: 10, paddingBottom: 6,
+    paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 6,
   },
   receiptBtn: { width: 34, height: 34, borderRadius: 10, backgroundColor: C.primaryDim, justifyContent: 'center', alignItems: 'center' },
   receiptOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', padding: 20 },

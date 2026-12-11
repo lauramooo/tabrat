@@ -8,12 +8,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Portal, Snackbar } from 'react-native-paper';
 import { ActionPill } from '@/components/ActionPill';
 import { Avatar } from '@/components/Avatar';
-import { Button, Card, CenteredModal, Dropdown, DropdownRow, GiftPicker, PaymentMethodChooser } from '@/components/design';
-import { CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, ReopenIcon, SendIcon } from '@/components/FigmaIcons';
+import { Button, Card, CenteredModal, Chevron, Dropdown, DropdownRow, GiftPicker, DropdownCheck } from '@/components/design';
+import { CheckCircleIcon, ReopenIcon, SendIcon } from '@/components/FigmaIcons';
 import { BillShareModal, PersonBillReceipt, useBillSplits, type BillSplit } from '@/components/BillShareModal';
 import { ReceiptFrame } from '@/components/design/ShareImageModal';
 import { BillHeader, BillSwipe, FlowSteps } from '@/components/FlowSteps';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { chargesTotal, fmt } from '@/utils/calculator';
@@ -160,7 +161,7 @@ function PersonDetailModal({ split, index, payer, paid, isPayer, restaurantName,
 
 export default function SummaryScreen() {
   const router = useRouter();
-  const { items, people, tax, tip, extraCharges, currency, setPaymentMethod, paymentAsked, markPaymentAsked, restaurantName, receiptDate, paidBy, coveredPeople, coveredBy, setGift, reset, saveSplit, activeTripId, activeHomeId, expenseCategories, homeExpenseCategories, updateRecord, setActiveTripId, savedSplitId, deleteHistory, setPaidBy, history, setPersonPaid, trips, homes } = useSplitStore();
+  const { items, people, tax, tip, extraCharges, restaurantName, receiptDate, paidBy, coveredPeople, coveredBy, setGift, reset, saveSplit, activeTripId, activeHomeId, expenseCategories, homeExpenseCategories, updateRecord, setActiveTripId, savedSplitId, deleteHistory, setPaidBy, history, setPersonPaid, trips, homes } = useSplitStore();
   const payer = paidBy ? people.find((p) => p.id === paidBy) ?? null : null;
   const paymentStatuses = (savedSplitId ? history.find((r) => r.id === savedSplitId)?.paymentStatuses : undefined) ?? [];
   const isPersonPaid = (personId: string) => paymentStatuses.find((ps) => ps.personId === personId)?.paid === true;
@@ -169,7 +170,7 @@ export default function SummaryScreen() {
   const [shareImageVisible, setShareImageVisible] = useState(false);
   const [sharePerson, setSharePerson] = useState<{ split: BillSplit; colorIdx: number } | null>(null);
   const [detailPerson, setDetailPerson] = useState<{ split: BillSplit; colorIdx: number } | null>(null);
-  const payerBtnRef = useRef<PressBtn>(null);
+  const payerBtnRef = useRef<View>(null);
   const [payerDropOpen, setPayerDropOpen] = useState(false);
   const [payerDropPos, setPayerDropPos] = useState<{ top: number; right: number } | null>(null);
   // A bill in a trip/home gets a category like any other expense there (it opens here, not in the
@@ -189,6 +190,9 @@ export default function SummaryScreen() {
   const extraTotal = chargesTotal(extraCharges);
   const subtotal = items.reduce((s, i) => s + i.price, 0);
   const total = subtotal + tax + tip + extraTotal;
+  // Until something has been put against someone's name there is no split to show: everyone would
+  // read $0 with an empty receipt, and asking who was treated means nothing yet.
+  const anyAssigned = items.some((i) => i.assignedTo.length > 0);
 
   const myName = useMyName();
   const sortedPeople = sortWithMeFirst(people, myName);
@@ -249,11 +253,13 @@ export default function SummaryScreen() {
           }}
           activeOpacity={0.8}
         >
-          {!!payer && <Avatar name={payer.name} index={Math.max(sortedPeople.findIndex((x) => x.id === payer.id), 0)} size={20} />}
-          <Text style={st.payerDropText}>{payer ? `Paid by ${payer.name}` : 'No payer'}</Text>
-          {payerDropOpen
-            ? <ChevronUpCircleIcon color={C.text} size={15} />
-            : <ChevronDownCircleIcon color={C.text} size={15} />}
+          {({ pressed }: { pressed: boolean }) => (
+            <>
+              {!!payer && <Avatar name={payer.name} index={Math.max(sortedPeople.findIndex((x) => x.id === payer.id), 0)} size={20} />}
+              <Text style={st.payerDropText}>{payer ? `Paid by ${payer.name}` : 'No payer'}</Text>
+              <Chevron open={payerDropOpen} pressed={pressed} />
+            </>
+          )}
         </PressBtn>
       </View>
 
@@ -268,10 +274,12 @@ export default function SummaryScreen() {
             }}
             activeOpacity={0.8}
           >
-            <Text style={[st.payerDropText, !category && { color: C.textSub }]}>{category ?? 'Add category'}</Text>
-            {catDropPos
-              ? <ChevronUpCircleIcon color={C.text} size={15} />
-              : <ChevronDownCircleIcon color={C.text} size={15} />}
+            {({ pressed }: { pressed: boolean }) => (
+              <>
+                <Text style={[st.payerDropText, !category && { color: C.textSub }]}>{category ?? 'Add category'}</Text>
+                <Chevron open={!!catDropPos} pressed={pressed} />
+              </>
+            )}
           </PressBtn>
         </View>
       )}
@@ -280,7 +288,7 @@ export default function SummaryScreen() {
         <DropdownRow
           onPress={() => pickCategory(undefined)}
           divider={false}
-          trailing={!category ? <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} /> : undefined}
+          trailing={!category ? <DropdownCheck /> : undefined}
         >
           <Text style={[st.payerDropItemText, !category && { color: C.primary }]}>No category</Text>
         </DropdownRow>
@@ -288,7 +296,7 @@ export default function SummaryScreen() {
           <DropdownRow
             key={cat}
             onPress={() => pickCategory(cat)}
-            trailing={category === cat ? <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} /> : undefined}
+            trailing={category === cat ? <DropdownCheck /> : undefined}
           >
             <Text style={[st.payerDropItemText, category === cat && { color: C.primary }]}>{cat}</Text>
           </DropdownRow>
@@ -299,7 +307,7 @@ export default function SummaryScreen() {
         <DropdownRow
           onPress={() => { lightHaptic(); setPaidBy(null); setPayerDropOpen(false); }}
           divider={false}
-          trailing={!paidBy ? <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} /> : undefined}
+          trailing={!paidBy ? <DropdownCheck /> : undefined}
         >
           <Text style={[st.payerDropItemText, !paidBy && { color: C.primary }]}>No payer</Text>
         </DropdownRow>
@@ -309,7 +317,7 @@ export default function SummaryScreen() {
             icon={<Avatar name={person.name} index={i} size={26} />}
             onPress={() => { lightHaptic(); setPaidBy(person.id); setPayerDropOpen(false); }}
             divider
-            trailing={paidBy === person.id ? <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} /> : undefined}
+            trailing={paidBy === person.id ? <DropdownCheck /> : undefined}
           >
             <Text style={[st.payerDropItemText, paidBy === person.id && { color: C.primary }]}>{person.name}</Text>
           </DropdownRow>
@@ -317,48 +325,46 @@ export default function SummaryScreen() {
       </Dropdown>
 
       <ScrollView style={st.scroll} contentContainerStyle={st.content}>
-        <PaymentMethodChooser
-          charges={extraCharges}
-          baseTotal={subtotal + tax + tip + chargesTotal(extraCharges.filter((c) => !c.cardOnly))}
-          currency={currency}
-          // Normally answered back on Items; asked here if the bill got this far without it.
-          ask={!paymentAsked}
-          onAsked={markPaymentAsked}
-          onChange={setPaymentMethod}
-          style={st.payWith}
-        />
+        {!anyAssigned ? (
+          <Text style={st.unassignedNote}>
+            No items are assigned yet. Put them against a rat on the Assign tab and everyone&apos;s share shows up here.
+          </Text>
+        ) : (
+          <>
+            {splits.map((split, i) => {
+              const paid = isPersonPaid(split.person.id);
+              return (
+                <PersonCard
+                  key={split.person.id}
+                  split={split}
+                  index={i}
+                  color={PERSON_COLORS[i % PERSON_COLORS.length]}
+                  payer={payer}
+                  paid={paid}
+                  isPayer={split.person.id === paidBy}
+                  onOpenDetail={() => setDetailPerson({ split, colorIdx: i })}
+                  onMarkPaid={() => { if (savedSplitId) setPersonPaid(savedSplitId, split.person.id, !paid, !paid ? split.total : 0); }}
+                  onShare={() => setSharePerson({ split, colorIdx: i })}
+                />
+              );
+            })}
 
-        {splits.map((split, i) => {
-          const paid = isPersonPaid(split.person.id);
-          return (
-            <PersonCard
-              key={split.person.id}
-              split={split}
-              index={i}
-              color={PERSON_COLORS[i % PERSON_COLORS.length]}
-              payer={payer}
-              paid={paid}
-              isPayer={split.person.id === paidBy}
-              onOpenDetail={() => setDetailPerson({ split, colorIdx: i })}
-              onMarkPaid={() => { if (savedSplitId) setPersonPaid(savedSplitId, split.person.id, !paid, !paid ? split.total : 0); }}
-              onShare={() => setSharePerson({ split, colorIdx: i })}
+            <GiftPicker
+              style={{ marginTop: 8, paddingHorizontal: 4 }}
+              people={rawSplits.map((sp) => sp.person.name)}
+              colorIndex={(name) => rawSplits.findIndex((sp) => sp.person.name === name)}
+              covered={coveredPeople}
+              coveredBy={coveredBy}
+              onChange={setGift}
+              defaultCoverer={payer?.name}
             />
-          );
-        })}
-
-        <GiftPicker
-          style={{ marginTop: 8, paddingHorizontal: 4 }}
-          people={rawSplits.map((sp) => sp.person.name)}
-          colorIndex={(name) => rawSplits.findIndex((sp) => sp.person.name === name)}
-          covered={coveredPeople}
-          coveredBy={coveredBy}
-          onChange={setGift}
-          defaultCoverer={payer?.name}
-        />
+          </>
+        )}
       </ScrollView>
 
       <View style={[st.footer, { flexDirection: 'row', gap: 10 }]}>
-        <Button variant="secondary" size="big" label="Share receipt" icon={<SendIcon color={C.text} size={18} />} onPress={() => setShareImageVisible(true)} style={{ flex: 1 }} />
+        {/* Nothing to send while nobody is on anything — the receipt would be a list of zeroes. */}
+        <Button variant="secondary" size="big" label="Share receipt" icon={<SendIcon color={C.text} size={18} />} onPress={() => setShareImageVisible(true)} disabled={!anyAssigned} style={{ flex: 1 }} />
         <Button variant="primary" size="big" label="Done" onPress={handleDone} style={{ flex: 1 }} />
       </View>
       </BillSwipe>
@@ -403,24 +409,26 @@ export default function SummaryScreen() {
 
 const st = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
-  totalBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 },
+  totalBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.screen, paddingTop: 14, paddingBottom: 10 },
   totalLabel: { ...Type.fieldLabel, color: C.textSub },
   totalAmt: { ...Type.h2, color: C.text, lineHeight: 30 },
-  categoryRow: { flexDirection: 'row', paddingHorizontal: 16, paddingBottom: 10 },
+  categoryRow: { flexDirection: 'row', paddingHorizontal: Spacing.screen, paddingBottom: 10 },
   payerDrop: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, backgroundColor: C.card },
   payerDropText: { ...Type.pillLabel, color: C.text },
   payerDropItemText: { ...Type.labelMedium, color: C.text },
 
 
   scroll: { flex: 1 },
-  content: { padding: 16, gap: 10, paddingBottom: 16 },
-  payWith: { paddingHorizontal: 4, paddingBottom: 2 },
+  content: { paddingHorizontal: Spacing.screen, paddingVertical: 16, gap: 10, paddingBottom: 16 },
+  unassignedNote: { ...Type.note, color: C.textDim, textAlign: 'center', paddingHorizontal: Spacing.screen, paddingTop: 28 },
 
   rowClosed: { opacity: 0.5 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowTitle: { ...Type.cardTitle, color: C.text },
   closedTitle: { color: C.textDim },
-  rowDesc: { ...Type.cardDesc, color: C.textSub, marginTop: -2 },
+  // The same muted line as a line item's modifiers (review.tsx / assign.tsx) — one size and one
+  // colour for "the small grey text under a name", wherever the name is a person or a dish.
+  rowDesc: { ...Type.caption, color: C.textDim, marginTop: -2 },
   rowTotal: { ...Type.cardTitle, color: C.text },
   paidAmountRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   paidAmountText: { ...Type.cardTitle, color: C.textSub, textDecorationLine: 'line-through' },
@@ -429,7 +437,7 @@ const st = StyleSheet.create({
   // pop-up now shows the shared receipt card instead, the same one a rat gets in a trip or home.
   expandActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 10 },
 
-  footer: { padding: 16, paddingTop: 8, gap: 8 },
+  footer: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8, gap: 8 },
   snackbar: { backgroundColor: C.card, marginBottom: 8 },
 
   modalPersonName: { ...Type.h3, color: C.text, lineHeight: 26 },

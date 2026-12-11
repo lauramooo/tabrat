@@ -24,16 +24,16 @@ const PIE_MIN_SWEEP = 3;
 // corner radius on the segment's own shape rather than a stroke line-cap, so it never eats
 // into (or extends past) the segment's true angular sweep the way a "round" cap does.
 const PIE_CORNER = 4;
+const LEGEND_ROW = 23;
 
-function PieDonut({ data, centerText, currency }: {
+function PieDonut({ data, currency }: {
   data: { value: number; color: string; textColor: string; label: string }[];
-  centerText?: string;
   currency?: string;
 }) {
-  const [tooltip, setTooltip] = useState<{ label: string; value: number; textColor: string } | null>(null);
+  const [tooltip, setTooltip] = useState<{ label: string; value: number; color: string } | null>(null);
   const wasLongPress = useRef(false);
-  const toggleTooltip = (d: { label: string; value: number; textColor: string }) =>
-    setTooltip((prev) => (prev?.label === d.label ? null : { label: d.label, value: d.value, textColor: d.textColor }));
+  const toggleTooltip = (d: { label: string; value: number; color: string }) =>
+    setTooltip((prev) => (prev?.label === d.label ? null : { label: d.label, value: d.value, color: d.color }));
   const total = data.reduce((s, d) => s + d.value, 0);
   if (total === 0 || data.length === 0) return null;
   const radius = (PIE_SIZE - PIE_RING) / 2;
@@ -70,7 +70,7 @@ function PieDonut({ data, centerText, currency }: {
                 } : {
                   onPressIn: () => { wasLongPress.current = false; },
                   onPress: () => { lightHaptic(); toggleTooltip(d); },
-                  onLongPress: () => { wasLongPress.current = true; lightHaptic(); setTooltip({ label: d.label, value: d.value, textColor: d.textColor }); },
+                  onLongPress: () => { wasLongPress.current = true; lightHaptic(); setTooltip({ label: d.label, value: d.value, color: d.color }); },
                   onPressOut: () => { if (wasLongPress.current) { setTooltip(null); wasLongPress.current = false; } },
                 })}
               />
@@ -81,65 +81,82 @@ function PieDonut({ data, centerText, currency }: {
       <View style={s.pieCenterOverlay}>
         {tooltip ? (
           <View style={s.pieTooltip}>
-            <Text style={[s.pieTooltipAmt, { color: tooltip.textColor }]}>{fmtWhole(tooltip.value, currency)}</Text>
-            <Text style={s.pieTooltipLabel} numberOfLines={1}>{tooltip.label}</Text>
+            <Text style={s.pieTooltipAmt}>{fmtWhole(tooltip.value, currency)}</Text>
+            {/* The slice's dot before its category, as in the legend. */}
+            <View style={s.tooltipLabelRow}>
+              <View style={[s.legendDot, { backgroundColor: tooltip.color }]} />
+              <Text style={s.pieTooltipLabel} numberOfLines={1}>{tooltip.label}</Text>
+            </View>
           </View>
-        ) : centerText ? <Text style={s.pieCenterText}>{centerText}</Text> : null}
+        ) : null}
       </View>
     </View>
   );
 }
 
-// A trip or home dashboard's spending by category: the donut on the left with the total in the
-// middle, and the legend taking the rest of the width. Amounts are whole numbers.
-export function SpendingPie({ data, total, currency }: {
+// A trip or home dashboard's spending by category: the donut on the left, towards the middle (the
+// total is the page's, above it), and the legend taking the rest: the categories, muted, then their
+// amounts in a column of their own. Amounts are whole numbers.
+export function SpendingPie({ data, currency }: {
   data: { value: number; color: string; textColor: string; label: string }[];
-  total: number;
   currency: string;
 }) {
   return (
     <View style={s.pieRow}>
-      <PieDonut data={data} centerText={fmtWhole(total, currency)} currency={currency} />
+      <View style={s.donutSide}><PieDonut data={data} currency={currency} /></View>
+      {/* Two columns, the categories and then their amounts, each left-aligned. */}
       <View style={s.pieLegend}>
-        {data.map(({ label, value, color, textColor }) => (
-          <View key={label} style={s.legendRow}>
-            <View style={[s.legendDot, { backgroundColor: color }]} />
-            <Text style={[s.legendAmt, { color: textColor }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{fmtWhole(value, currency)}</Text>
-            <Text style={[s.legendLabel, { color: textColor }]} numberOfLines={1}>{label}</Text>
-          </View>
-        ))}
+        <View style={s.legendColumn}>
+          {data.map(({ label, color }) => (
+            <View key={label} style={s.legendRow}>
+              <View style={[s.legendDot, { backgroundColor: color }]} />
+              <Text style={s.legendLabel} numberOfLines={1}>{label}</Text>
+            </View>
+          ))}
+        </View>
+        <View>
+          {data.map(({ label, value }) => (
+            <View key={label} style={s.legendRow}>
+              <Text style={s.legendAmt} numberOfLines={1}>{fmtWhole(value, currency)}</Text>
+            </View>
+          ))}
+        </View>
       </View>
     </View>
   );
 }
 
-// An empty spending donut: the chart's gray ring with 0 in the middle and a note beside it, laid
-// out exactly like the real chart + legend so nothing jumps when the first expense arrives.
-export function EmptyPie({ currency, text }: { currency: string; text: string }) {
+// An empty spending donut: the chart's ring, empty, with a note beside it, laid out exactly like the
+// real chart + legend so nothing jumps when the first expense arrives.
+export function EmptyPie({ text }: { text: string }) {
   return (
     <View style={s.pieRow}>
-      <View style={s.emptyRing}>
-        <Text style={s.emptyCenter}>{fmtWhole(0, currency)}</Text>
-      </View>
-      <Text style={s.emptyText}>{text}</Text>
+      <View style={s.donutSide}><View style={s.emptyRing} /></View>
+      <Text style={[s.pieLegend, s.emptyText]}>{text}</Text>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  pieRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingLeft: Spacing.xxxl * 2 + Spacing.md, marginRight: -Spacing.sm, paddingVertical: Spacing.md },
-  pieLegend: { flex: 1, gap: 3 },
-  legendRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  // Nudged right as a whole.
+  pieRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: Spacing.md, paddingLeft: Spacing.xxxl * 2 },
+  // The donut against the legend, a little left of the middle; the legend gets the rest.
+  donutSide: { flex: 2, alignItems: 'flex-end', paddingRight: Spacing.xxxl },
+  pieLegend: { flex: 3, flexDirection: 'row', alignItems: 'center', gap: Spacing.xxxl },
+  // As wide as its longest category (up to what fits), so the amounts sit just after it.
+  legendColumn: { flexShrink: 1 },
+  // A fixed height, so a category and its amount line up across the two columns.
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, height: LEGEND_ROW },
   legendDot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
-  legendAmt: { ...Type.cardTitle, color: C.text, width: 58 },
-  legendLabel: { flex: 1, fontFamily: 'Poppins_500Medium', fontSize: 11, color: C.text },
-  emptyRing: { width: PIE_SIZE, height: PIE_SIZE, borderRadius: PIE_SIZE / 2, borderWidth: PIE_RING, borderColor: C.card, alignItems: 'center', justifyContent: 'center' },
-  emptyCenter: { ...Type.cardTitle, color: C.textDim },
-  emptyText: { ...Type.note, color: C.textDim, flex: 1 },
-  pieCenterText: { fontFamily: 'Poppins_900Black', fontSize: 12, color: C.text, textAlign: 'center' },
+  // The expense rows' muted small print for the category, and their amount's style.
+  legendLabel: { ...Type.caption, color: C.textDim, flexShrink: 1 },
+  legendAmt: { ...Type.cardTitle, color: C.text },
+  emptyRing: { width: PIE_SIZE, height: PIE_SIZE, borderRadius: PIE_SIZE / 2, borderWidth: PIE_RING, borderColor: C.card },
+  emptyText: { ...Type.note, color: C.textDim },
   // pointerEvents none: the overlay covers the whole chart and would swallow taps on the slices.
   pieCenterOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center', alignItems: 'center', pointerEvents: 'none' },
   pieTooltip: { alignItems: 'center', paddingHorizontal: 8, paddingVertical: 6, borderRadius: 10, backgroundColor: C.bg, borderWidth: 1, borderColor: C.border, boxShadow: '0px 3px 8px rgba(0,0,0,0.15)', elevation: 5 },
-  pieTooltipAmt: { fontFamily: 'Poppins_900Black', fontSize: 13 },
+  pieTooltipAmt: { fontFamily: 'Poppins_900Black', fontSize: 13, color: C.text },
+  tooltipLabelRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   pieTooltipLabel: { fontFamily: 'Poppins_500Medium', fontSize: 10, color: C.textSub, maxWidth: 80 },
 });

@@ -20,7 +20,7 @@ function tightenTitleLineHeight(node: React.ReactNode): React.ReactNode {
 
 export function CenteredModal({
   visible, onClose, maxWidth = 420, padding = Spacing.xl, radius = Radius.xl, showClose = true,
-  title, onDismiss, children,
+  title, onDismiss, below, cardRef, animationType = 'fade', children,
 }: {
   visible: boolean; onClose: () => void; maxWidth?: number; padding?: number; radius?: number;
   /** Set false only when the content already has an equivalent dismiss control (e.g. DateRangeCalendarModal's Cancel/Done header). */
@@ -31,22 +31,36 @@ export function CenteredModal({
   /** iOS: fires once the fade-out finishes. Anything that presents a native screen (image picker,
    * camera) must wait for this — iOS silently refuses to present over a modal that's still dismissing. */
   onDismiss?: () => void;
+  /** Anything under the card, outside it and as wide as it (a group's other ways to add an expense). */
+  below?: React.ReactNode;
+  /** The card itself, to measure where it sits (e.g. to grow a page out of it). */
+  cardRef?: React.Ref<View>;
+  /** 'none' to vanish at once, e.g. under something that's grown over it. */
+  animationType?: 'fade' | 'none';
   children: React.ReactNode;
 }) {
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss}>
-      <ModalBackdrop style={s.backdrop} onPress={onClose}>
-        <Pressable style={[s.card, { maxWidth, padding, borderRadius: radius }]} onPress={() => {}}>
-          {(title || showClose) && (
-            <View style={s.headerRow}>
-              <View style={{ flex: 1 }}>{tightenTitleLineHeight(title)}</View>
-              {showClose && (
-                <CircleIconButton variant="close" size={22} color={C.text} onPress={onClose} />
-              )}
-            </View>
+  const card = (
+    <Pressable ref={cardRef} collapsable={false} style={[s.card, { maxWidth, padding, borderRadius: radius }]} onPress={() => {}}>
+      {(title || showClose) && (
+        <View style={s.headerRow}>
+          <View style={{ flex: 1 }}>{tightenTitleLineHeight(title)}</View>
+          {showClose && (
+            <CircleIconButton variant="close" size={22} color={C.text} onPress={onClose} />
           )}
-          {children}
-        </Pressable>
+        </View>
+      )}
+      {children}
+    </Pressable>
+  );
+  return (
+    <Modal visible={visible} transparent animationType={animationType} onRequestClose={onClose} onDismiss={onDismiss}>
+      <ModalBackdrop style={s.backdrop} onPress={onClose}>
+        {below ? (
+          <View style={[s.column, { maxWidth }]}>
+            {card}
+            {below}
+          </View>
+        ) : card}
       </ModalBackdrop>
     </Modal>
   );
@@ -56,5 +70,6 @@ const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   // flexShrink so the card (and the KeyboardAwareScrollView inside it) fits the space above the keyboard.
   card: { flexShrink: 1, backgroundColor: C.bg, width: '100%', gap: 12 },
+  column: { flexShrink: 1, width: '100%' },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

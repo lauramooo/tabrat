@@ -7,16 +7,20 @@ import { Type } from '@/constants/typography';
 import { toSentenceCase } from '@/utils/text';
 import { Text } from './Text';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'filter' | 'filterWide' | 'destructive' | 'inactive';
+export type ButtonVariant = 'primary' | 'black' | 'secondary' | 'tertiary' | 'filter' | 'filterWide' | 'destructive' | 'inactive';
 export type ButtonSize = 'small' | 'big';
 
 const BIG_HEIGHT = 54;
 
 export function Button({
-  variant, size = 'big', active = false, label, icon, onPress, disabled, style,
+  variant, size = 'big', active = false, label, icon, iconRight = false, onPress, disabled, style,
 }: {
   variant: ButtonVariant; size?: ButtonSize; active?: boolean;
-  label: string; icon?: React.ReactNode; onPress?: () => void; disabled?: boolean;
+  /** A function gets whether the button is held, to change the icon while it's pressed. */
+  label: string; icon?: React.ReactNode | ((pressed: boolean) => React.ReactNode);
+  /** Puts the icon after the label (e.g. a "next" arrow) instead of before it. */
+  iconRight?: boolean;
+  onPress?: () => void; disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const [pressed, setPressed] = useState(false);
@@ -40,6 +44,12 @@ export function Button({
     case 'primary':
       bg = pressed ? C.yellowPressed : C.yellow;
       borderWidth = 1.5;
+      bold = pressed;
+      break;
+    case 'black':
+      // Solid black with light text — a step forward (onboarding's Next).
+      bg = C.text;
+      textColor = C.bg;
       bold = pressed;
       break;
     case 'secondary':
@@ -74,6 +84,14 @@ export function Button({
   const baseTextStyle = size === 'small' ? Type.pillLabel : Type.buttonLg;
   const iconSize = size === 'small' ? 13 : 16;
 
+  const iconNode = typeof icon === 'function' ? icon(pressed) : icon;
+  const iconEl = isValidElement(iconNode)
+    ? cloneElement(iconNode as React.ReactElement<{ color?: string; size?: number }>, {
+        size: iconSize,
+        ...(effectiveVariant === 'inactive' || effectiveVariant === 'black' ? { color: textColor } : null),
+      })
+    : iconNode;
+
   return (
     <PressBtn
       onPress={onPress}
@@ -90,12 +108,7 @@ export function Button({
         style,
       ]}
     >
-      {isValidElement(icon)
-        ? cloneElement(icon as React.ReactElement<{ color?: string; size?: number }>, {
-            size: iconSize,
-            ...(effectiveVariant === 'inactive' ? { color: textColor } : null),
-          })
-        : icon}
+      {!iconRight && iconEl}
       {/* The pill has a fixed height, so a label can't wrap or grow unbounded with the system text
           size — side-by-side buttons on a small screen spilled their labels outside the pill. */}
       <Text
@@ -106,6 +119,7 @@ export function Button({
       >
         {toSentenceCase(label)}
       </Text>
+      {iconRight && iconEl}
     </PressBtn>
   );
 }

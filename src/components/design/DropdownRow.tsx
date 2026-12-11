@@ -1,6 +1,14 @@
 import { StyleSheet, View } from 'react-native';
+import { CheckCircleIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
+import { C } from '@/constants/colors';
+import { ChevronSize } from './Chevron';
 import { Divider } from './Divider';
+
+/** The tick beside the chosen option in every dropdown — the same size as the dropdown's chevron. */
+export function DropdownCheck() {
+  return <CheckCircleIcon size={ChevronSize.medium} color={C.text} filled fillColor={C.yellow} />;
+}
 
 export function DropdownRow({
   icon, children, trailing, onPress, divider = true,

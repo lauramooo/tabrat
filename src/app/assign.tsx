@@ -4,11 +4,12 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ProgressBar } from 'react-native-paper';
-import { Button, Card } from '@/components/design';
+import { Button, Card, Chevron } from '@/components/design';
 import { BillHeader, BillSwipe, FlowSteps } from '@/components/FlowSteps';
-import { ChevronDownCircleIcon, ChevronUpCircleIcon, ScissorIcon } from '@/components/FigmaIcons';
+import { ScissorIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { itemDetailLabels } from '@/utils/items';
@@ -147,8 +148,8 @@ export default function AssignScreen() {
       <BillSwipe active={2}>
       <View style={styles.progressSection}>
         <View style={styles.progressHeader}>
-          <Text variant="labelMedium" style={styles.progressLabel}>{assignedCount} of {items.length} assigned</Text>
-          <Text variant="labelMedium" style={styles.progressPct}>{Math.round(progress * 100)}%</Text>
+          <Text style={styles.progressLabel}>{assignedCount} of {items.length} assigned</Text>
+          <Text style={styles.progressPct}>{Math.round(progress * 100)}%</Text>
         </View>
         <ProgressBar progress={progress} color={C.yellow} style={styles.progressBar} />
       </View>
@@ -197,20 +198,21 @@ export default function AssignScreen() {
                     <Text style={styles.itemModifiers} numberOfLines={2}>{itemDetailLabels(item).join(', ')}</Text>
                   )}
                 </View>
-                <Text style={styles.itemPrice}>{fmt(item.price)}</Text>
-                {item.quantity > 1 && (
-                  <PressBtn
-                    onPress={() => toggleExpand(item.id, item.quantity)}
-                    hitSlop={8}
-                    style={styles.expandBtn}
-                    activeOpacity={1}
-                    noShadow
-                  >
-                    {isExpanded
-                      ? <ChevronUpCircleIcon color={C.text} size={15} />
-                      : <ChevronDownCircleIcon color={C.text} size={15} />}
-                  </PressBtn>
-                )}
+                {/* The amount and its chevron share a centre line. */}
+                <View style={styles.priceRow}>
+                  <Text style={styles.itemPrice}>{fmt(item.price)}</Text>
+                  {item.quantity > 1 && (
+                    <PressBtn
+                      onPress={() => toggleExpand(item.id, item.quantity)}
+                      hitSlop={8}
+                      style={styles.expandBtn}
+                      activeOpacity={1}
+                      noShadow
+                    >
+                      {({ pressed }: { pressed: boolean }) => <Chevron open={isExpanded} pressed={pressed} />}
+                    </PressBtn>
+                  )}
+                </View>
               </View>
 
               {/* Expanded sub-rows */}
@@ -302,14 +304,15 @@ export default function AssignScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
-  progressSection: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, gap: 8 },
+  progressSection: { paddingHorizontal: Spacing.screen, paddingTop: 14, paddingBottom: 10, gap: 8 },
   progressHeader: { flexDirection: 'row', justifyContent: 'space-between' },
-  progressLabel: { color: C.textSub },
-  progressPct: { color: C.text, fontWeight: '700' },
+  // group-expense.tsx's exact-amounts bar uses the same two.
+  progressLabel: { ...Type.labelMedium, color: C.textSub },
+  progressPct: { ...Type.labelMedium, color: C.text, fontFamily: 'Poppins_700Bold' },
   progressBar: { height: 6, borderRadius: 3, backgroundColor: C.border },
 
   catScroll: { maxHeight: 46 },
-  catRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 10, alignItems: 'center' },
+  catRow: { flexDirection: 'row', gap: 8, paddingHorizontal: Spacing.screen, paddingBottom: 10, alignItems: 'center' },
   catChip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, backgroundColor: C.card, borderWidth: 1.5, borderColor: C.border },
   catChipActive: { backgroundColor: C.primary, borderColor: C.primary },
   catChipText: { ...Type.labelMedium, color: C.textSub },
@@ -325,7 +328,8 @@ const styles = StyleSheet.create({
   itemPrice: { color: C.text, ...Type.cardTitle },
   qtyChip: { backgroundColor: C.tripBg, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1, flexShrink: 0 },
   qtyChipText: { color: C.tripFg, ...Type.pillLabel },
-  expandBtn: { paddingLeft: 4, paddingTop: 2 },
+  priceRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  expandBtn: { paddingLeft: 4 },
 
   chipsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   chips: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -348,6 +352,6 @@ const styles = StyleSheet.create({
   subRowPrice: { fontFamily: 'Poppins_500Medium', fontSize: 11, color: C.textSub, minWidth: 36 },
   subChips: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 
-  footer: { padding: 16, paddingTop: 8 },
+  footer: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8 },
   errorText: { color: C.error, ...Type.cardDesc, textAlign: 'center' },
 });

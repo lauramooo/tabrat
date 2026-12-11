@@ -1,16 +1,17 @@
+import { ContactModal } from '@/components/ContactModal';
 import { PressBtn } from '@/components/PressBtn';
 import { PhotoSourceModal, type PickedPhoto } from '@/components/PhotoSourceModal';
 import { ProfilePhotoButton } from '@/components/ProfilePhotoButton';
 import {
-  BugIcon, QrCodeIcon, SendIcon, LightbulbIcon, LogoutIcon, MessageBubbleIcon, MoneyIcon,
-  SettingsIcon, UserIcon,
+  QrCodeIcon, LogoutIcon, MessageBubbleIcon, MoneyIcon, SettingsIcon,
 } from '@/components/FigmaIcons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, CenteredModal, CircleIconButton, CurrencyPickerList, EditableTitle, IconBadge, SectionLabel } from '@/components/design';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { supabase } from '@/lib/supabase';
 import { uploadProfilePhoto } from '@/lib/accountPhotos';
@@ -18,32 +19,7 @@ import { syncProfileIdentity } from '@/lib/sync';
 import { useSplitStore } from '@/store/useSplitStore';
 import { PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, getStorageItem, setStorageItem } from '@/app/settings';
 import { lightHaptic, selectionHaptic } from '@/utils/haptics';
-import { useInviteRats } from '@/utils/useInviteRats';
 import { Text } from '@/components/design/Text';
-
-const SUPPORT_EMAIL = 'miss.lauramolano@gmail.com';
-
-// On web, both Linking.openURL('mailto:...') and a target="_blank" anchor/window.open risk
-// navigating THIS tab away: if the browser's popup blocker rejects the new-tab attempt, some
-// browsers fall back to same-tab navigation, and since mailto: isn't a real page, the resulting
-// cancelled/failed navigation can reset this single-page app back to its default route — which is
-// exactly the "ends up on the wrong screen" bug this was reported as. A hidden iframe sidesteps that entirely:
-// setting its src to a mailto: URL still hands off to the OS mail client, but the attempt is
-// scoped to the isolated iframe's own browsing context, so it can never affect (or be blocked in
-// a way that falls back to) this tab's own location. Native doesn't have this problem; mailto:
-// there suspends the app in place and returns to the same screen.
-function openSupportEmail(subject: string) {
-  const url = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}`;
-  if (Platform.OS === 'web') {
-    const iframe = document.createElement('iframe');
-    iframe.style.display = 'none';
-    document.body.appendChild(iframe);
-    iframe.contentWindow?.location.assign(url);
-    setTimeout(() => { document.body.removeChild(iframe); }, 1000);
-  } else {
-    Linking.openURL(url).catch(() => {});
-  }
-}
 
 function NavCard({ Icon, badgeBg, badgeFg, label, sub, onPress }: {
   Icon: React.ComponentType<{ color?: string; size?: number }>;
@@ -64,8 +40,7 @@ function NavCard({ Icon, badgeBg, badgeFg, label, sub, onPress }: {
 
 export default function MeScreen() {
   const router = useRouter();
-  const { friends, defaultCurrency, setDefaultCurrency } = useSplitStore();
-  const { invite, copied } = useInviteRats();
+  const { defaultCurrency, setDefaultCurrency } = useSplitStore();
   const scrollRef = useRef<ScrollView>(null);
   useFocusEffect(useCallback(() => { scrollRef.current?.scrollTo({ y: 0, animated: false }); }, []));
 
@@ -74,6 +49,7 @@ export default function MeScreen() {
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
   const [currencyPickerVisible, setCurrencyPickerVisible] = useState(false);
+  const [contactVisible, setContactVisible] = useState(false);
 
   useEffect(() => {
     getStorageItem(PROFILE_USERNAME_KEY).then((u) => { if (u) setUsername(u); });
@@ -108,6 +84,12 @@ export default function MeScreen() {
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
+      <View style={s.pageHeader}>
+        <Text style={s.pageTitle}>Account</Text>
+        {/* My code — your QR code, scan someone else's, share/copy your username */}
+        <Button variant="secondary" size="small" label="My code" icon={<QrCodeIcon size={14} color={C.text} />}
+          onPress={() => { selectionHaptic(); router.push('/my-code'); }} />
+      </View>
       <ScrollView ref={scrollRef} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
 
         {/* Profile header */}
@@ -121,53 +103,29 @@ export default function MeScreen() {
               <Text style={s.currencyPillText}>{defaultCurrency ?? 'USD'}</Text>
             </PressBtn>
           </View>
-          {/* My code — your QR code, scan someone else's, share/copy your username */}
-          <Button variant="secondary" size="small" label="My code" icon={<QrCodeIcon size={14} color={C.text} />}
-            onPress={() => { selectionHaptic(); router.push('/my-code'); }} style={{ alignSelf: 'flex-start' }} />
         </View>
 
-        {/* Social */}
-        <SectionLabel style={{ marginBottom: 8 }}>SOCIAL</SectionLabel>
+        {/* Payments */}
+        <SectionLabel style={{ marginBottom: 8 }}>PAYMENTS</SectionLabel>
         <View style={s.cardList}>
           <NavCard
-            Icon={UserIcon}
+            Icon={MoneyIcon}
             badgeBg={C.tripBg} badgeFg={C.tripFg}
-            label="Rats"
-            sub={friends.length > 0 ? `${friends.length} rat${friends.length !== 1 ? 's' : ''}` : 'Add rats'}
-            onPress={() => router.navigate('/rats' as any)}
-          />
-          <NavCard
-            Icon={SendIcon}
-            badgeBg={C.tripBg} badgeFg={C.tripFg}
-            label="Invite rats"
-            sub={copied ? 'Copied — paste it to a friend' : handle ? `Share your username, @${handle}` : 'Share Tab Rat with a friend'}
-            onPress={invite}
+            label="Payment preferences"
+            sub="How you pay and get paid"
+            onPress={() => router.push('/payment-preferences' as any)}
           />
         </View>
 
-        {/* Contact us */}
+        {/* Contact us — ideas, bugs and questions all in one box, emailed to us from the app */}
         <SectionLabel style={{ marginTop: 24, marginBottom: 8 }}>CONTACT US</SectionLabel>
         <View style={s.cardList}>
           <NavCard
-            Icon={LightbulbIcon}
-            badgeBg={C.billBg} badgeFg={C.billFg}
-            label="Submit an idea"
-            sub="Tell us what you'd like to see"
-            onPress={() => openSupportEmail('Tab Rat idea')}
-          />
-          <NavCard
-            Icon={BugIcon}
-            badgeBg={C.billBg} badgeFg={C.billFg}
-            label="Report a bug"
-            sub="Something not working right?"
-            onPress={() => openSupportEmail('Tab Rat bug report')}
-          />
-          <NavCard
             Icon={MessageBubbleIcon}
             badgeBg={C.billBg} badgeFg={C.billFg}
-            label="Contact us"
-            sub="Get in touch directly"
-            onPress={() => openSupportEmail('Tab Rat question')}
+            label="Send us a message"
+            sub="Ideas, bugs or questions"
+            onPress={() => setContactVisible(true)}
           />
         </View>
 
@@ -183,17 +141,20 @@ export default function MeScreen() {
           />
         </View>
 
+      </ScrollView>
+
+      {/* Anchored to the bottom of the screen, above the tab bar, wherever the page scrolls to. */}
+      <View style={s.footer}>
         <Button
           variant="secondary"
           size="big"
           label="Log out"
           icon={<LogoutIcon size={16} color={C.text} />}
           onPress={handleLogOut}
-          style={{ marginTop: 24 }}
         />
+      </View>
 
-        <View style={{ height: 32 }} />
-      </ScrollView>
+      <ContactModal visible={contactVisible} onClose={() => setContactVisible(false)} />
 
       <PhotoSourceModal visible={photoSheetVisible} title="Profile photo" onClose={() => setPhotoSheetVisible(false)}
         onPicked={handlePhotoPicked} onRemove={photoUri ? handleRemovePhoto : undefined} />
@@ -215,7 +176,10 @@ export default function MeScreen() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg, paddingBottom: 90 },
-  content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 16 },
+  // The same big title as the other tabs (Tabs, Rats).
+  pageHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 10 },
+  pageTitle: { ...Type.display, color: C.text },
+  content: { paddingHorizontal: Spacing.screen, paddingTop: 12, paddingBottom: 16 },
 
   header: { flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 28 },
   handleText: { ...Type.labelMedium, color: C.textDim },
@@ -223,6 +187,7 @@ const s = StyleSheet.create({
   currencyPillText: { ...Type.labelMedium, color: C.textSub },
 
   cardList: { gap: 8 },
+  footer: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: Spacing.lg },
   cardTitle: { ...Type.cardTitle, color: C.text },
   cardDesc: { ...Type.cardDesc, color: C.textSub, marginTop: -2 },
 

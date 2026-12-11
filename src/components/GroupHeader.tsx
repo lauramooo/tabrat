@@ -1,25 +1,27 @@
 import { StyleSheet, View } from 'react-native';
 
-import { CircleIconButton } from '@/components/design';
+import { ChevronSize, CircleIconButton } from '@/components/design';
 import { Text } from '@/components/design/Text';
-import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 
 // "‹ Oct 2026 ›" — a home's month picker, shown on the cover on both its tabs.
-export function HeaderMonthPicker({ label, onPrev, onNext, nextDisabled }: {
+export function HeaderMonthPicker({ label, onPrev, onNext, nextDisabled, color }: {
   label: string; onPrev: () => void; onNext: () => void; nextDisabled?: boolean;
+  /** The text on the cover's color (dark) or photo (light), as a trip's dates are drawn. */
+  color: string;
 }) {
   return (
     <View style={s.monthRow}>
-      <CircleIconButton variant="back" size={20} color={C.primary} onPress={onPrev} hitSlop={10} />
-      <Text style={s.date}>{label}</Text>
-      <CircleIconButton variant="back" size={20} color={nextDisabled ? C.textDim : C.primary} onPress={onNext}
-        disabled={nextDisabled} hitSlop={10} style={{ transform: [{ rotate: '180deg' }] }} />
+      <CircleIconButton variant="back" size={ChevronSize.medium} color={color} onPress={onPrev} hitSlop={10} />
+      <Text style={[s.date, { color }]}>{label}</Text>
+      <CircleIconButton variant="back" size={ChevronSize.medium} color={color} onPress={onNext}
+        disabled={nextDisabled} hitSlop={10} style={[{ transform: [{ rotate: '180deg' }] }, nextDisabled && { opacity: 0.35 }]} />
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  date: { ...Type.cardDesc, color: C.textSub },
+  // The cover's date line (GroupCover's).
+  date: { ...Type.caption },
   monthRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });

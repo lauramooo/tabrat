@@ -1,17 +1,19 @@
 import { useRef, useState } from 'react';
 import { Dimensions, StyleSheet, View } from 'react-native';
-import { CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon } from '@/components/FigmaIcons';
+import { Chevron } from './Chevron';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
-import { Radius } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { currencyLabel } from '@/utils/calculator';
 import { selectionHaptic } from '@/utils/haptics';
 import { Dropdown, type DropdownPosition } from './Dropdown';
-import { DropdownRow } from './DropdownRow';
+import { DropdownRow, DropdownCheck } from './DropdownRow';
 import { Text } from './Text';
 
-/** Which of a multi-currency trip's currencies its pages are shown in. */
+/**
+ * Which of a multi-currency trip's currencies its pages are shown in: not a chip but the code itself,
+ * muted, beside the total (whose symbol it already has), with a small chevron.
+ */
 export function CurrencyDropdown({ options, value, onChange }: {
   options: string[]; value: string; onChange: (code: string) => void;
 }) {
@@ -25,15 +27,19 @@ export function CurrencyDropdown({ options, value, onChange }: {
   };
   return (
     <View ref={anchor} collapsable={false}>
-      <PressBtn style={s.button} onPress={open} activeOpacity={0.8}>
-        <Text style={s.buttonText}>{currencyLabel(value)}</Text>
-        {position ? <ChevronUpCircleIcon color={C.text} size={15} /> : <ChevronDownCircleIcon color={C.text} size={15} />}
+      <PressBtn style={s.button} onPress={open} activeOpacity={0.8} noShadow hitSlop={8}>
+        {({ pressed }: { pressed: boolean }) => (
+          <>
+            <Text style={s.buttonText}>{value}</Text>
+            <Chevron open={!!position} pressed={pressed} size="small" color={C.textSub} />
+          </>
+        )}
       </PressBtn>
       <Dropdown visible={!!position} position={position} onClose={() => setPosition(null)} style={s.list}>
         {options.map((code, i) => (
           <DropdownRow key={code} divider={i > 0}
             onPress={() => { selectionHaptic(); onChange(code); setPosition(null); }}
-            trailing={value === code ? <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} /> : undefined}>
+            trailing={value === code ? <DropdownCheck /> : undefined}>
             <Text style={s.rowText}>{currencyLabel(code)}</Text>
           </DropdownRow>
         ))}
@@ -43,8 +49,8 @@ export function CurrencyDropdown({ options, value, onChange }: {
 }
 
 const s = StyleSheet.create({
-  button: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 32, paddingHorizontal: 12, borderRadius: Radius.pill, backgroundColor: C.card },
-  buttonText: { ...Type.pillLabel, color: C.text },
+  button: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  buttonText: { ...Type.cardTitle, color: C.textSub },
   list: { minWidth: 150 },
   rowText: { ...Type.labelMedium, color: C.text },
 });

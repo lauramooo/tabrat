@@ -8,8 +8,9 @@ import { GroupPageTop } from '@/components/GroupPageTop';
 import { GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { useGroupScroll } from '@/utils/useGroupScroll';
 import { requestGroupEdit } from '@/utils/pendingGroupEdit';
-import { ConfirmModal, EmptyHint, EveryoneRows, MissingPayerNotice, PayModal, SyncNotice, WhoOwesWho, CurrencyDropdown } from '@/components/design';
+import { ConfirmModal, EmptyHint, EveryoneRows, MissingPayerNotice, PayModal, SyncNotice, WhoOwesWho } from '@/components/design';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { saveTripPhoto } from '@/lib/accountPhotos';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -37,7 +38,7 @@ export default function TripBalanceScreen() {
   // Set when an expense is opened from the person sheet, so coming back reopens it.
   const reopenSheet = useRef<string | null>(null);
 
-  const { trip, currency: tripCurrency, currencyOptions, setCurrency, toOwn, tabs, convertedTabs, payments: myTripPayments, settlement } = useTripSettleUp(id);
+  const { trip, currency: tripCurrency, toOwn, tabs, convertedTabs, payments: myTripPayments, settlement } = useTripSettleUp(id);
 
   // Who owes who is only as current as the last pull — so take one on the way in.
   useServerRefresh();
@@ -83,9 +84,8 @@ export default function TripBalanceScreen() {
           name={trip.name}
           dateText={dates}
           people={tripPeople} photoUri={trip.photoUri}
-          myName={myName} expenses={convertedTabs} settlement={settlement} currency={tripCurrency}
+          myName={myName} settlement={settlement} currency={tripCurrency}
           active="balance" groupId={id!}
-          currencyPicker={currencyOptions.length > 1 && <CurrencyDropdown options={currencyOptions} value={tripCurrency} onChange={setCurrency} />}
           onBack={() => router.back()} onMore={() => setActionsModal(true)}
           onPressMine={setPersonSheet}
           onChangePhoto={(photo) => saveTripPhoto(trip.id, photo)}
@@ -218,10 +218,10 @@ const s = StyleSheet.create({
   scroll: { flex: 1 },
   content: { paddingBottom: 24 },
 
-  section: { paddingHorizontal: 16, paddingTop: 16 },
+  section: { paddingHorizontal: Spacing.screen, paddingTop: 16 },
   sectionLabel: { ...Type.fieldLabel, color: C.textSub, marginBottom: 10 },
 
-  noSettlementNote: { ...Type.note, color: C.textDim, textAlign: 'center', marginTop: 12, marginHorizontal: 16 },
+  noSettlementNote: { ...Type.note, color: C.textDim, textAlign: 'center', marginTop: 12, marginHorizontal: Spacing.screen },
 
   emptyScreen: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   emptyTitle: { ...Type.emptyTitle, color: C.text },

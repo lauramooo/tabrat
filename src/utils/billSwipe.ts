@@ -10,10 +10,31 @@ import { makeMutable } from 'react-native-reanimated';
 /** The page's own sideways offset, in px — negative dragging towards Split, positive towards Receipt. */
 export const billSwipeDrag = makeMutable(0);
 
-/** The same drag as a share of what it takes to change tab: -1 … 1, same sign as `billSwipeDrag`. */
+/** The same drag as a share of one whole tab's travel: -1 … 1, same sign as `billSwipeDrag`. */
 export const billSwipeStep = makeMutable(0);
 
-/** Back to rest — on mount, and once a swipe has either landed or been let go of. */
+/**
+ * Set by the tab being swiped away from, just before it navigates, and taken by the one that
+ * arrives. A finished swipe swaps one route for another, so the page that was moving under the
+ * finger is gone by the time the next one appears: the tab being left carries its content the rest
+ * of the way off-screen, parks `billSwipeDrag` at the far edge, raises this, and the arriving tab
+ * picks the movement up from there — one unbroken movement across the swap, instead of the page
+ * stopping dead and the new one cutting in.
+ */
+let arriving = false;
+
+export function setBillSwipeArriving() {
+  arriving = true;
+}
+
+/** True once, to whichever tab mounts next: it is arriving mid-swipe and should slide in. */
+export function takeBillSwipeArriving() {
+  const was = arriving;
+  arriving = false;
+  return was;
+}
+
+/** Back to rest — for a tab that is being opened outright rather than swiped to. */
 export function resetBillSwipe() {
   billSwipeDrag.set(0);
   billSwipeStep.set(0);

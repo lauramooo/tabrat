@@ -1,15 +1,15 @@
 import { PressBtn } from '@/components/PressBtn';
-import { CheckCircleIcon, PencilIcon, PlusIcon, TrashIcon, XMarkIcon } from '@/components/FigmaIcons';
+import { CheckCircleIcon, PencilIcon, PlusCircleIcon, TrashIcon, XMarkIcon } from '@/components/FigmaIcons';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Animated } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, CenteredModal, Input, KeyboardAwareScrollView } from '@/components/design';
+import { Button, CenteredModal, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { InputMetrics } from '@/constants/spacing';
+import { InputMetrics, Spacing } from '@/constants/spacing';
 import { FlowSteps, ReceiptHeader } from '@/components/FlowSteps';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt, sanitizeNumberInput } from '@/utils/calculator';
@@ -88,7 +88,7 @@ function InlineAddRow({ onAdd }: { onAdd: (name: string, price: number, qty: num
         onSubmitEditing={submit} returnKeyType="done" />
       <PressBtn style={[s.addPlusBtn, canAdd && s.addPlusBtnActive]}
         onPress={submit} disabled={!canAdd} activeOpacity={0.7}>
-        <PlusIcon color={canAdd ? '#fff' : C.textDim} size={18} />
+        <PlusCircleIcon color={canAdd ? '#fff' : C.textDim} size={18} />
       </PressBtn>
     </View>
   );
@@ -131,12 +131,12 @@ function ItemModal({ visible, editItem, onClose }: { visible: boolean; editItem:
             value={name} onChangeText={setName} autoFocus={!isEdit} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1 }}>
-              <Text style={s.modalLabel}>Qty</Text>
+              <FieldLabel>QTY</FieldLabel>
               <Input style={s.modalInput} value={qty} onChangeText={(v) => setQty(sanitizeNumberInput(v))}
                 keyboardType="number-pad" placeholder="1" placeholderTextColor={C.textDim} />
             </View>
             <View style={{ flex: 2 }}>
-              <Text style={s.modalLabel}>Unit price</Text>
+              <FieldLabel>UNIT PRICE</FieldLabel>
               <Input style={s.modalInput} value={unitPrice} onChangeText={(v) => setUnitPrice(sanitizeNumberInput(v))}
                 keyboardType="decimal-pad" placeholder="0.00" placeholderTextColor={C.textDim} />
             </View>
@@ -245,7 +245,7 @@ export default function ExpenseEntryScreen() {
         ) : (
           <PressBtn style={s.catChipAdd}
             onPress={() => { selectionHaptic(); setShowNewCat(true); }} activeOpacity={0.7}>
-            <PlusIcon color={C.text} size={14} />
+            <PlusCircleIcon color={C.text} size={14} />
             <Text style={s.catChipAddText}>Add</Text>
           </PressBtn>
         )}
@@ -290,7 +290,7 @@ const s = StyleSheet.create({
 
   header: {
     flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 18, paddingTop: 10, paddingBottom: 6, gap: 10,
+    paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 6, gap: 10,
   },
   titleText: { color: C.text, ...Type.h3, letterSpacing: 0.5 },
   titleInput: {
@@ -300,7 +300,7 @@ const s = StyleSheet.create({
 
   catsScroll: { flexGrow: 0 },
   catsRow: {
-    flexDirection: 'row', gap: 8, paddingHorizontal: 16,
+    flexDirection: 'row', gap: 8, paddingHorizontal: Spacing.screen,
     paddingVertical: 8, alignItems: 'center',
   },
   catChip: {
@@ -328,7 +328,7 @@ const s = StyleSheet.create({
   newCatConfirm: { padding: 2 },
 
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
+  content: { paddingHorizontal: Spacing.screen, paddingTop: 8, paddingBottom: 8 },
   sectionLabel: {
     color: C.textSub, ...Type.fieldLabel,
     marginBottom: 6,
@@ -359,7 +359,7 @@ const s = StyleSheet.create({
 
   subtotalRow: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: 16, paddingVertical: 14, marginTop: 12,
+    paddingHorizontal: Spacing.screen, paddingVertical: 14, marginTop: 12,
     borderTopWidth: 1, borderTopColor: C.border,
   },
   subtotalLabel: { color: C.text, ...Type.cardTitle },
@@ -374,15 +374,14 @@ const s = StyleSheet.create({
 
   footer: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
-    paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8,
+    paddingHorizontal: Spacing.screen, paddingTop: 8, paddingBottom: 8,
   },
   nextBtn: { flex: 1 },
-  errorText: { color: C.error, textAlign: 'center', paddingHorizontal: 16, paddingBottom: 4, fontSize: 13 },
+  errorText: { color: C.error, textAlign: 'center', paddingHorizontal: Spacing.screen, paddingBottom: 4, fontSize: 13 },
 
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   modalCard: { backgroundColor: C.bg, borderRadius: 20, padding: 24, width: '100%', maxWidth: 400, gap: 12 },
   modalTitle: { color: C.text, ...Type.h3, letterSpacing: 0.5 },
-  modalLabel: { color: C.textSub, fontSize: 11, fontFamily: 'Poppins_500Medium', marginBottom: 6 },
   modalInput: {},
   modalSubtotal: { color: C.textSub, ...Type.cardDesc, textAlign: 'right' },
   modalBtns: { flexDirection: 'row', gap: 10, marginTop: 4, justifyContent: 'flex-end' },

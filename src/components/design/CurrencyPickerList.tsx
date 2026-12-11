@@ -1,40 +1,38 @@
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon } from '@/components/FigmaIcons';
-import { PersonChip } from '@/components/PersonChip';
-import { PressBtn } from '@/components/PressBtn';
+import { ChevronButton } from './Chevron';
 import { CURRENCIES } from '@/constants/currencies';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { currencyLabel } from '@/utils/calculator';
 import { Type } from '@/constants/typography';
 import { Dropdown } from './Dropdown';
-import { DropdownRow } from './DropdownRow';
+import { DropdownRow, DropdownCheck } from './DropdownRow';
 import { SearchInput } from './SearchInput';
 import { Text, type TextInput } from './Text';
 
-// The currency pickers: the selected currencies as chips, a search field, and a list of rows.
+// The currency pickers: a search field showing what's picked, and a list of rows to tick.
 
 type Selection = { selected: string[]; onToggle: (code: string) => void };
 
-// Laid out like the rats picker: the chips, then the search field under them. The chips are filled like a text box.
-function CurrencySearch({ selected, onRemove, inputRef, ...input }: {
+// What's picked is written in the field itself (one: "USD · US dollar"; several: "USD · EUR"); typing to search replaces it, and the list's checks add or take one off.
+function CurrencySearch({ selected, inputRef, ...input }: {
   selected: string[];
-  /** Tapping a chip takes that currency off; unset = the chips only show what's picked. */
-  onRemove?: (code: string) => void;
   inputRef?: React.Ref<TextInput>;
 } & React.ComponentProps<typeof SearchInput>) {
+  const one = selected.length === 1 ? CURRENCIES.find((x) => x.code === selected[0]) : undefined;
   return (
-    <>
-      <View style={s.chips}>
-        {selected.map((code, i) => (
-          <PersonChip key={code} name={currencyLabel(code)} index={i} muted
-            removable={!!onRemove && selected.length > 1}
-            onPress={onRemove ? () => onRemove(code) : undefined} />
-        ))}
-      </View>
-      <SearchInput ref={inputRef} placeholder="Search currency or country" autoCapitalize="none" autoCorrect={false} {...input} />
-    </>
+    <View>
+      <SearchInput ref={inputRef} autoCapitalize="none" autoCorrect={false} noIcon
+        placeholder={selected.length ? undefined : 'Search currency or country'} {...input} />
+      {!input.value && selected.length > 0 && (
+        <View pointerEvents="none" style={s.value}>
+          <Text style={s.rowText} numberOfLines={1}>
+            {selected.map(currencyLabel).join(' · ')}{one ? ` · ${one.name}` : ''}
+          </Text>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -48,7 +46,7 @@ function CurrencyRows({ search, selected, onToggle }: Selection & { search: stri
     <>
       {filtered.map((c, i) => (
         <DropdownRow key={c.code} divider={i > 0} onPress={() => onToggle(c.code)}
-          trailing={selected.includes(c.code) ? <CheckCircleIcon size={15} color={C.text} filled fillColor={C.yellow} /> : undefined}>
+          trailing={selected.includes(c.code) ? <DropdownCheck /> : undefined}>
           <Text style={s.rowText} numberOfLines={1}><Text style={s.rowCode}>{currencyLabel(c.code)}</Text> · {c.name}</Text>
         </DropdownRow>
       ))}
@@ -57,7 +55,7 @@ function CurrencyRows({ search, selected, onToggle }: Selection & { search: stri
 }
 
 /** A form's currency field: tap it to drop the list down, and pick as many as needed. */
-export function CurrencyField({ selected, onToggle }: Selection) {
+export function CurrencyField({ selected, onToggle, outlined }: Selection & { outlined?: boolean }) {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
   const inputRef = useRef<TextInput>(null);
@@ -66,8 +64,8 @@ export function CurrencyField({ selected, onToggle }: Selection) {
     <View>
       <CurrencySearch
         inputRef={inputRef}
+        outlined={outlined}
         selected={selected}
-        onRemove={toggle}
         value={search}
         onChangeText={(v) => { setSearch(v); setOpen(true); }}
         onFocus={() => setOpen(true)}
@@ -76,13 +74,11 @@ export function CurrencyField({ selected, onToggle }: Selection) {
         // Delayed so a tap on a row lands before the list goes.
         onBlur={() => setTimeout(() => { if (!inputRef.current?.isFocused()) setOpen(false); }, 150)}
         trailing={(
-          <PressBtn hitSlop={8} activeOpacity={0.7} accessibilityLabel={open ? 'Close currencies' : 'Show currencies'}
+          <ChevronButton open={open} accessibilityLabel={open ? 'Close currencies' : 'Show currencies'}
             onPress={() => {
               if (open) { setOpen(false); inputRef.current?.blur(); }
               else { setOpen(true); inputRef.current?.focus(); }
-            }}>
-            {open ? <ChevronUpCircleIcon color={C.text} size={15} /> : <ChevronDownCircleIcon color={C.text} size={15} />}
-          </PressBtn>
+            }} />
         )}
       />
       <Dropdown mode="inline" visible={open} position={{ top: 4 }} maxHeight={260} onClose={() => setOpen(false)}>
@@ -108,9 +104,10 @@ export function CurrencyPickerList({ selected, onToggle }: Selection) {
 }
 
 const s = StyleSheet.create({
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
   popupSearch: { paddingHorizontal: 14, paddingBottom: Spacing.sm },
   rowText: { ...Type.bodySmall, color: C.text },
   rowCode: { fontFamily: Type.cardTitle.fontFamily },
+  // Lines up with the field's own text: its 14 padding plus the 1.5 stroke.
+  value: { position: 'absolute', left: 15.5, right: 44, top: 0, bottom: 0, justifyContent: 'center' },
   emptyText: { ...Type.cardDesc, color: C.textSub, textAlign: 'center', padding: 16 },
 });

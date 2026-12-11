@@ -18,21 +18,25 @@ const BORDER_WIDTH = 1.5;
 export const SearchInput = forwardRef<TextInput, TextInputProps & {
   style?: StyleProp<ViewStyle>;
   trailing?: React.ReactNode;
-}>(function SearchInput({ style, trailing, onFocus, onBlur, placeholderTextColor, ...props }, ref) {
+  /** White fill with a gray stroke — see Input's `outlined`. */
+  outlined?: boolean;
+  /** Leaves off the magnifying glass, for a field that holds a value as well as searching. */
+  noIcon?: boolean;
+}>(function SearchInput({ style, trailing, outlined, noIcon, onFocus, onBlur, placeholderTextColor, ...props }, ref) {
   const [focused, setFocused] = useState(false);
   return (
     <View
       style={[
         {
-          flexDirection: 'row', alignItems: 'center', backgroundColor: C.card,
+          flexDirection: 'row', alignItems: 'center', backgroundColor: outlined ? C.white : C.card,
           borderRadius: InputMetrics.radius, height: InputMetrics.height,
-          borderWidth: BORDER_WIDTH, borderColor: focused ? C.text : 'transparent',
+          borderWidth: BORDER_WIDTH, borderColor: focused ? C.text : outlined ? C.card : 'transparent',
           paddingLeft: 14, paddingRight: 8,
         },
         style,
       ]}
     >
-      <SearchIcon color={C.text} size={15} />
+      {!noIcon && <SearchIcon color={C.text} size={15} />}
       <TextInput
         ref={ref}
         style={[
@@ -40,6 +44,7 @@ export const SearchInput = forwardRef<TextInput, TextInputProps & {
             flex: 1, minWidth: 0, ...Type.bodySmall,
             color: C.text, height: '100%', textAlignVertical: 'center', paddingHorizontal: 10,
           },
+          noIcon && { paddingLeft: 0 },
           { outlineWidth: 0 } as any,
         ]}
         placeholderTextColor={placeholderTextColor ?? C.textDim}

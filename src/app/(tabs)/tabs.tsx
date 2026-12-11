@@ -15,7 +15,7 @@ import { JoinCodeModal } from '@/components/JoinCodeModal';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { C } from '@/constants/colors';
-import { Badge, InputMetrics } from '@/constants/spacing';
+import { Badge, InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
@@ -723,17 +723,17 @@ const qst = StyleSheet.create({
 const st = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg, paddingBottom: 90 },
 
-  header: { backgroundColor: 'transparent', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10 },
-  searchRow: { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: 'transparent' },
+  header: { backgroundColor: 'transparent', paddingHorizontal: Spacing.screen, paddingTop: 10, paddingBottom: 10 },
+  searchRow: { paddingHorizontal: Spacing.screen, paddingVertical: 10, backgroundColor: 'transparent' },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerTitle: { ...Type.display, color: '#000000' },
 
-  filterRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: 'transparent' },
+  filterRow: { flexDirection: 'row', gap: 8, paddingHorizontal: Spacing.screen, paddingVertical: 10, backgroundColor: 'transparent' },
 
   scroll: { flex: 1 },
   scrollContent: { paddingTop: 16, paddingBottom: 32, flexGrow: 1 },
 
-  section: { paddingHorizontal: 16, paddingBottom: 16 },
+  section: { paddingHorizontal: Spacing.screen, paddingBottom: 16 },
 
   dateGroupLabel: { ...Type.fieldLabel, color: C.textSub, textTransform: 'uppercase', marginBottom: 6, marginTop: 4 },
   rowList: { gap: 8 },

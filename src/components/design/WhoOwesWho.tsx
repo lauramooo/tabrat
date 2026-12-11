@@ -4,7 +4,8 @@ import { Swipeable } from 'react-native-gesture-handler';
 
 import { ActionPill } from '@/components/ActionPill';
 import { PressBtn } from '@/components/PressBtn';
-import { CheckCircleIcon, ChevronDownCircleIcon, ChevronUpCircleIcon, ReopenIcon, SendIcon } from '@/components/FigmaIcons';
+import { CheckCircleIcon, ReopenIcon, SendIcon } from '@/components/FigmaIcons';
+import { Chevron } from './Chevron';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -89,8 +90,12 @@ export function WhoOwesWho({ heading, title, subtitle, people, myName, currency,
         <>
           <PressBtn style={s.paidToggle} onPress={() => { selectionHaptic(); setShowPaid((v) => !v); }}
             hitSlop={10} activeOpacity={0.6} noShadow accessibilityState={{ expanded: showPaid }}>
-            <Text style={s.paidToggleText}>{showPaid ? 'Hide settled' : 'Show settled'}</Text>
-            {showPaid ? <ChevronUpCircleIcon color={C.textDim} size={15} /> : <ChevronDownCircleIcon color={C.textDim} size={15} />}
+            {({ pressed }: { pressed: boolean }) => (
+              <>
+                <Text style={s.paidToggleText}>{showPaid ? 'Hide settled' : 'Show settled'}</Text>
+                <Chevron open={showPaid} pressed={pressed} color={C.textDim} size="small" />
+              </>
+            )}
           </PressBtn>
           {showPaid && paid.map((p) => (
             <PaidCard key={p.id} payment={p} people={people} myName={myName} currency={currency}

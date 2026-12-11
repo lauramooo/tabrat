@@ -28,11 +28,88 @@ export function cardChargeName(label?: string): string {
   return named.charAt(0).toUpperCase() + named.slice(1);
 }
 
+/**
+ * What the receipt calls the other way of paying, as a way of paying rather than as a charge:
+ * "Non-cash charge" is the charge, "Non-cash" is the button. Receipts word this every which way —
+ * "Credit", "Card Price", "Non-Cash" — and a bill is only checkable against the paper it came
+ * from if the app says it back exactly, so nothing here is normalised to "Card" but an unnamed one.
+ */
+export function cardMethodName(c?: ExtraCharge): string {
+  const stripped = (c?.name ?? '').replace(/\b(charge|fee|surcharge|price)\b/gi, '').replace(/\s+/g, ' ').trim();
+  if (!stripped) return 'Card';
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1).toLowerCase();
+}
+
 /** How the bill is being paid — a bill with no card surcharge on it is always 'cash'. */
 export const paymentMethodOf = (charges: ExtraCharge[] = []): 'cash' | 'card' => {
   const c = cardCharge(charges);
   return c && !c.skipped ? 'card' : 'cash';
 };
+
+// A charge the restaurant adds in place of a tip. Named every which way on paper — "Service
+// Charge 18%", "SERVICE FEE", "Gratuity", "Servicio" — so it's matched on the word, not the whole
+// name.
+const SERVICE_CHARGE_RE = /\b(service|gratuity|servicio|propina)\b/i;
+
+/** Is this charge the tip under another name — one the restaurant has already added? */
+export const isServiceCharge = (c: ExtraCharge) =>
+  !c.cardOnly && !c.isDiscount && SERVICE_CHARGE_RE.test(c.name);
+
+/** The service charge on a bill, if the receipt printed one. */
+export const serviceCharge = (charges: ExtraCharge[] = []) => charges.find(isServiceCharge);
+
+/**
+ * A service charge's own name, as printed but tidied: the rate comes out — "Service Charge 18%"
+ * becomes "Service charge" — because the rate has its own box beside the amount.
+ */
+export function serviceChargeName(c: ExtraCharge): string {
+  const stripped = c.name.replace(/\(?\s*\d+(\.\d+)?\s*%\s*\)?/g, '').replace(/\s+/g, ' ').trim();
+  const lower = (stripped || 'service charge').toLowerCase();
+  return `${lower.charAt(0).toUpperCase()}${lower.slice(1)}`;
+}
+
+/**
+ * What a charge is called on screen: the receipt's own word for it, tidied. A service charge is
+ * never relabelled as a tip — whoever reads the bill reads "Service charge" or "Gratuity" on
+ * paper, and seeing the same words back is what makes the figure checkable. That it stands in for
+ * the tip is said once, by the notice over the line items, not carried on every label.
+ */
+export function chargeLabel(c: ExtraCharge): string {
+  return isServiceCharge(c) ? serviceChargeName(c) : c.name;
+}
+
+/**
+ * A charge said both ways at once — "18% ($9.00)" — since a receipt prints one of the two and
+ * whoever is checking it wants the other. `base` is what the rate is a rate of: the subtotal for
+ * a service charge, the cash total for a card surcharge. A whole number stays whole, because a
+ * bill printing "18%" shouldn't come back as "18.0%"; with no base to measure against, the amount
+ * stands alone. Shared so the page and every pop-up quoting the same charge quote it identically.
+ */
+export function rateAndAmount(amount: number, base: number, currency?: string): string {
+  const money = fmt(amount, currency);
+  const rate = rateOf(amount, base);
+  return rate ? `${rate} (${money})` : money;
+}
+
+/**
+ * Just the rate from the above — "4%" — or '' when there's no base to measure against. Exported
+ * for the charges list on the Items tab, which sets the rate and the money in two different
+ * weights and so can't take them as one string; it still has to work the rate out the same way.
+ */
+export function rateOf(amount: number, base: number): string {
+  if (!(base > 0) || !(amount > 0)) return '';
+  const pct = (amount / base) * 100;
+  return `${pct.toFixed(Math.abs(pct % 1) < 0.05 ? 0 : 1)}%`;
+}
+
+/**
+ * Is the whole bill being split equally — every item against every rat, nobody with items of their
+ * own? A receipt for that bill is read differently: there's no point itemising the same divided
+ * fractions on everyone's copy, so it prints the bill as the restaurant printed it and divides once
+ * at the bottom.
+ */
+export const isEvenSplit = (items: ReceiptItem[] = [], people: Person[] = []) =>
+  people.length > 1 && items.length > 0 && items.every((i) => i.assignedTo.length === people.length);
 
 export function calculateSplits(
   items: ReceiptItem[],

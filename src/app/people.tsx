@@ -7,10 +7,11 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useSubmitRat } from '@/components/AccountMatches';
 import { BillHeader, BillSwipe, FlowSteps } from '@/components/FlowSteps';
-import { ChevronDownCircleIcon, ChevronUpCircleIcon, PlusCircleIcon, TagIcon, UserMultipleIcon } from '@/components/FigmaIcons';
+import { PlusCircleIcon, TagIcon, UserMultipleIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
-import { Button, Dropdown, DropdownRow, FieldLabel, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
+import { Button, ChevronButton, Dropdown, DropdownRow, FieldLabel, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { sortWithMeFirst } from '@/utils/sortPeople';
@@ -144,11 +145,7 @@ export default function PeopleScreen() {
                   <PlusCircleIcon color={C.primary} size={15} strokeWidth={1.8} filled={addPressed} />
                 </PressBtn>
               ) : (
-                <PressBtn onPress={() => setFriendDropOpen((o) => !o)} hitSlop={8} activeOpacity={0.7}>
-                  {friendDropOpen
-                    ? <ChevronUpCircleIcon color={C.text} size={15} />
-                    : <ChevronDownCircleIcon color={C.text} size={15} />}
-                </PressBtn>
+                <ChevronButton open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
               )}
             />
             <Dropdown mode="inline" visible={showDrop} position={{ top: 6 }} onClose={() => setFriendDropOpen(false)}>
@@ -193,7 +190,7 @@ export default function PeopleScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   scroll: { flex: 1 },
-  content: { padding: 16, gap: 16 },
+  content: { paddingHorizontal: Spacing.screen, paddingVertical: 16, gap: 16 },
 
   chipsSection: { gap: 10 },
   chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -205,5 +202,5 @@ const styles = StyleSheet.create({
   emptyTitle: { ...Type.button, color: C.text },
   emptyText: { ...Type.cardDesc, color: C.textSub, textAlign: 'center' },
 
-  footer: { padding: 16, paddingTop: 8 },
+  footer: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8 },
 });

@@ -1,13 +1,14 @@
 import { Avatar } from '@/components/Avatar';
 import { PressBtn } from '@/components/PressBtn';
-import { ChevronDownCircleIcon, ChevronUpCircleIcon, HomeTypeIcon, PlusCircleIcon } from '@/components/FigmaIcons';
+import { HomeTypeIcon, PlusCircleIcon } from '@/components/FigmaIcons';
 import { Stack, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
+import { Button, ChevronButton, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useSubmitRat } from '@/components/AccountMatches';
 import { PersonChip } from '@/components/PersonChip';
@@ -137,11 +138,7 @@ export default function NewHomeScreen() {
                 <PlusCircleIcon color={C.primary} size={15} strokeWidth={1.8} filled={addPressed} />
               </PressBtn>
             ) : (
-              <PressBtn onPress={() => setFriendDropOpen((o) => !o)} hitSlop={8} activeOpacity={0.7}>
-                {friendDropOpen
-                  ? <ChevronUpCircleIcon color={C.text} size={15} />
-                  : <ChevronDownCircleIcon color={C.text} size={15} />}
-              </PressBtn>
+              <ChevronButton open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
             )}
           />
           <Dropdown mode="inline" visible={showDrop} position={{ top: 4 }} onClose={() => setFriendDropOpen(false)}>
@@ -175,7 +172,7 @@ export default function NewHomeScreen() {
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
-  content: { padding: 20, paddingTop: 16 },
+  content: { paddingHorizontal: Spacing.screen, paddingVertical: 20, paddingTop: 16 },
 
   input: { marginBottom: 16 },
 
@@ -185,5 +182,5 @@ const s = StyleSheet.create({
 
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 8 },
 
-  footer: { paddingHorizontal: 16, paddingBottom: 8, paddingTop: 8 },
+  footer: { paddingHorizontal: Spacing.screen, paddingBottom: 8, paddingTop: 8 },
 });

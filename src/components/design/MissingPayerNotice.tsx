@@ -34,7 +34,7 @@ export function MissingPayerNotice({ expenses, onOpen }: {
 const s = StyleSheet.create({
   // Same horizontal inset as the sections below it on both balance screens, so the cards line up
   // with "who owes who" instead of running to the screen edge.
-  wrap: { gap: Spacing.sm, marginBottom: Spacing.md, paddingHorizontal: Spacing.lg },
+  wrap: { gap: Spacing.sm, marginBottom: Spacing.md, paddingHorizontal: Spacing.screen },
   title: { ...Type.cardTitle, color: C.text },
   desc: { ...Type.cardDesc, color: C.textSub },
 });

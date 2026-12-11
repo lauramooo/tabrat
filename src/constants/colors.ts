@@ -21,6 +21,12 @@ export const C = {
   // Pale fills for owes / is owed chips, under errorFg and success text.
   errorSoft: '#FADAD5',
   successSoft: '#E4EBCB',
+  // The same pale treatment for yellow — the fill under a notice saying what a bill already
+  // includes, stroked in `yellow` and written in `text`.
+  yellowSoft: '#FDF1D0',
+  // And the same for blue, stroked in `homeBg` — the second notice tone, so a bill carrying two
+  // of them tells them apart at a glance instead of reading as one long block of colour.
+  blueSoft: '#E6EDF9',
   white: '#FFFFFF',
   billBg: '#B9C886',
   billFg: '#57613B',

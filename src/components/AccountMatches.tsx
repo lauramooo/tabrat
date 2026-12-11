@@ -217,9 +217,18 @@ export function useSubmitRat(add: (name: string) => void) {
   return { submit, notFound };
 }
 
+/** Whether a rat of a trip or home isn't on Tab Rat: not you, not linked to an account there, and
+ * not one of your rats who has one. */
+export function useIsGuest(links?: Record<string, string>) {
+  const friends = useSplitStore((s) => s.friends);
+  const myName = useMyName();
+  return (n: string) => !(myName && sameName(n, myName)) && !links?.[n]
+    && !friends.some((f) => f.userId && sameName(f.name, n));
+}
+
 /**
  * Under an add-a-rat search: says when an @username matched nobody, and which of the people added
- * are guests. Their chips stay just their names.
+ * are guests.
  */
 export function RatSearchNote({ query = '', notFound, names = [], links }: {
   query?: string;
@@ -228,10 +237,8 @@ export function RatSearchNote({ query = '', notFound, names = [], links }: {
   /** The trip or home's name → account links. */
   links?: Record<string, string>;
 }) {
-  const friends = useSplitStore((s) => s.friends);
-  const myName = useMyName();
-  const guests = names.filter((n) => !(myName && sameName(n, myName)) && !links?.[n]
-    && !friends.some((f) => f.userId && sameName(f.name, n)));
+  const isGuest = useIsGuest(links);
+  const guests = names.filter(isGuest);
   const missed = !!notFound && notFound === query.trim();
   if (!missed && guests.length === 0) return null;
   return (

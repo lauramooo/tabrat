@@ -1,0 +1,35 @@
+import { forwardRef } from 'react';
+import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { PlusCircleIcon } from '@/components/FigmaIcons';
+import { PressBtn } from '@/components/PressBtn';
+import { C } from '@/constants/colors';
+import { InputMetrics } from '@/constants/spacing';
+import { Type } from '@/constants/typography';
+import { Text } from './Text';
+
+/**
+ * An empty dashed outline the width of the list, the height of a text field, offering room for one
+ * more row: the bill's "Add a charge or discount", onboarding's "Add another". Unfilled, since
+ * there's nothing in it to read until it's been tapped.
+ */
+export const AddRowButton = forwardRef<View, { label: string; onPress: () => void; style?: StyleProp<ViewStyle> }>(
+  function AddRowButton({ label, onPress, style }, ref) {
+    return (
+      <View ref={ref} collapsable={false} style={style}>
+        <PressBtn style={s.btn} onPress={onPress} activeOpacity={0.7} noShadow>
+          <PlusCircleIcon color={C.textSub} size={15} />
+          <Text style={s.text}>{label}</Text>
+        </PressBtn>
+      </View>
+    );
+  },
+);
+
+const s = StyleSheet.create({
+  btn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    borderWidth: 1.5, borderColor: C.border, borderStyle: 'dashed',
+    borderRadius: InputMetrics.radius, height: InputMetrics.height,
+  },
+  text: { ...Type.bodySmall, color: C.textSub },
+});

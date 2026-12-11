@@ -1,5 +1,9 @@
 export const Spacing = {
   xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, xxxl: 32,
+  // The one left/right margin between a screen's content and the screen edge, app-wide. Use it for
+  // every screen-level inset. (Sign in/up and profile set-up narrow their fields with
+  // InputMetrics.formWidth instead.)
+  screen: 16,
 } as const;
 
 export const Radius = {
@@ -14,4 +18,6 @@ export const Badge = {
 // same rectangle, same rounded corners, same height everywhere.
 export const InputMetrics = {
   height: 46, radius: Radius.sm,
+  // The widest a stack of fields gets (sign in/up, profile set-up), centred on the page.
+  formWidth: 340,
 } as const;

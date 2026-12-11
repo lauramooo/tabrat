@@ -7,9 +7,11 @@ import { Text } from '@/components/design/Text';
 
 // Shared person/friend chip: selected = light fill, unselected = no fill — always black stroke + black text.
 export function PersonChip({
-  name, index, selected = true, removable = false, muted = false, size = 'md', onPress, style,
+  name, index, selected = true, removable = false, muted = false, guest = false, size = 'md', onPress, style,
 }: {
   name: string;
+  /** Says "(guest)" after the name: someone who isn't on Tab Rat. */
+  guest?: boolean;
   index: number;
   selected?: boolean;
   removable?: boolean;
@@ -36,6 +38,7 @@ export function PersonChip({
       ]}
     >
       <Text style={{ color: C.text, fontFamily: 'Poppins_600SemiBold', fontSize }}>{name}</Text>
+      {guest && <Text style={{ color: C.textSub, fontFamily: 'Poppins_500Medium', fontSize: fontSize - 2 }}>(guest)</Text>}
       {removable && <XMarkIcon color={C.text} size={10} />}
     </PressBtn>
   );
