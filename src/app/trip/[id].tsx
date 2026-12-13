@@ -196,7 +196,7 @@ export default function TripExpensesScreen() {
   // Edit picked from the Balance tab's ⋮ menu lands back here with the edit form open.
   useFocusEffect(useCallback(() => { if (takeGroupEditRequest(tripId!)) setEditModalVisible(true); }, [tripId]));
 
-  const { trip, currency: tripCurrency, currencyOptions, setCurrency, fromOwn, convertedTabs, needsConversion, settlement } = useTripSettleUp(tripId);
+  const { trip, currency: tripCurrency, currencyOptions, setCurrency, fromOwn, convertedTabs, settlement } = useTripSettleUp(tripId);
   const tabs = history
     .filter((r) => r.tripId === tripId)
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -288,7 +288,7 @@ export default function TripExpensesScreen() {
         {/* ── The total in view (with, on a multi-currency trip, the currency it's shown in), and the rat it's filtered to ── */}
         <View style={s.totalBar}>
           <View>
-            <Text style={s.totalBarLabel}>TOTAL SPENT{needsConversion ? ' · CONVERTED' : ''}</Text>
+            <Text style={s.totalBarLabel}>TOTAL SPENT</Text>
             <View style={s.totalBarAmtRow}>
               <Text style={s.totalBarAmt}>{fmtWhole(catTotal, tripCurrency)}</Text>
               {currencyOptions.length > 1 && <CurrencyDropdown options={currencyOptions} value={tripCurrency} onChange={setCurrency} />}

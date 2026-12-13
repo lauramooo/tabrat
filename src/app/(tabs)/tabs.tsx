@@ -609,7 +609,7 @@ export default function TabsScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={st.section}>
-          <SectionLabel style={{ marginBottom: 10 }}>OPEN</SectionLabel>
+          <SectionLabel style={{ marginBottom: Spacing.sm }}>OPEN</SectionLabel>
           <View style={st.rowList}>
             {activeFilter === 'bills' ? billMonths.map(({ key, label, items }) => (
               <View key={key} style={{ gap: 8 }}>
@@ -628,7 +628,7 @@ export default function TabsScreen() {
         {/* Settled section */}
         {closedList.length > 0 && (
           <View style={st.section}>
-            <SectionLabel style={{ marginBottom: 10 }}>SETTLED</SectionLabel>
+            <SectionLabel style={{ marginBottom: Spacing.sm }}>SETTLED</SectionLabel>
             <View style={st.rowList}>
               {closedList.map((e) => renderEntry(e, true))}
             </View>

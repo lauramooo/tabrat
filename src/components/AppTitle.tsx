@@ -47,7 +47,10 @@ export function AppTitle({ style, size = Type.hero.fontSize, stacked, cheeseStyl
   // Stacked, the two lines sit closer together. The cheese keeps its place against the baseline
   // however tall the line is: the line's bottom is (lh / 2 - 0.35) font-sizes under it.
   const lh = stacked ? 0.9 : 1.05;
-  const text = { fontSize: fs, lineHeight: fs * lh };
+  // A line height under the font's own clips the tops of the letters on a phone, so the text gets a
+  // roomy one and negative margins pull its box back to `lh` for the layout (and the cheese).
+  const TEXT_LH = 1.3;
+  const text = { fontSize: fs, lineHeight: fs * TEXT_LH, marginVertical: -fs * (TEXT_LH - lh) / 2 };
   const crumb = fs * CRUMB_EM;
   const cheese = (
     <View style={{ marginLeft: fs * 0.04, marginBottom: fs * (lh / 2 - 0.425) }}>

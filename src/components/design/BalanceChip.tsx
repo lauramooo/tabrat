@@ -14,14 +14,14 @@ export function balanceChipLabel(balance: number, currency?: string) {
 }
 
 /** The owes / is owed / settled pill — one version for the Rats section and the receipts it shares. */
-export function BalanceChip({ balance, currency, style }: { balance: number; currency?: string; style?: StyleProp<ViewStyle> }) {
+export function BalanceChip({ balance, currency, style, label, mono }: { balance: number; currency?: string; style?: StyleProp<ViewStyle>; /** DM Mono capitals, for a chip on a receipt. */ mono?: boolean; /** In place of the owes / is owed words, tinted the same by `balance`. */ label?: string }) {
   const tone = balance > 0.005 ? { bg: C.successSoft, color: C.success }
-    : balance < -0.005 ? { bg: C.errorSoft, color: C.errorFg }
+    : balance < -0.005 ? { bg: C.oweSoft, color: C.oweFg }
     : { bg: C.card, color: C.textSub };
   return (
     <View style={[s.chip, { backgroundColor: tone.bg }, style]}>
-      <Text style={[s.text, { color: tone.color }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-        {balanceChipLabel(balance, currency)}
+      <Text style={[s.text, { color: tone.color }, mono && s.mono]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+        {label ?? balanceChipLabel(balance, currency)}
       </Text>
     </View>
   );
@@ -30,4 +30,5 @@ export function BalanceChip({ balance, currency, style }: { balance: number; cur
 const s = StyleSheet.create({
   chip: { maxWidth: '100%', borderRadius: Radius.pill, paddingHorizontal: Spacing.sm, paddingVertical: 2 },
   text: { ...Type.caption },
+  mono: { fontFamily: 'DMMono_400Regular', textTransform: 'uppercase' },
 });

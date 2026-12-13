@@ -223,6 +223,15 @@ export function syncProfileIdentity(patch: Partial<{ displayName: string; photoU
   }));
 }
 
+// -- Profile: how this account likes to be paid --
+
+export function syncProfilePayMethods(payHandles: Record<string, string>, defaultPayApp: string | null) {
+  queue('update:profiles', null, (user_id) => ({
+    kind: 'update', table: 'profiles', match: { id: user_id },
+    patch: { pay_handles: payHandles, default_pay_app: defaultPayApp },
+  }));
+}
+
 // -- Join by code (trip/home/bill share codes) -------------------------------------
 
 // Not queued: this is a request whose answer the caller needs now, not a write to replay later.

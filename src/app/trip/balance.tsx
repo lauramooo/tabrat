@@ -124,11 +124,11 @@ export default function TripBalanceScreen() {
           <Text style={s.noSettlementNote}>Set a payer on each expense to see who owes who.</Text>
         )}
 
-        {/* ── Rats — where each rat stands; tap one for their statement and receipt ── */}
+        {/* ── Balances — where each rat stands; tap one for their statement and receipt ── */}
         <View style={s.section}>
           {tripPeople.length === 0 || records.length === 0 ? (
             <>
-              {heading('RATS')}
+              {heading('BALANCES')}
               <View style={{ marginTop: 10 }}><EmptyHint text="Nothing here yet" /></View>
             </>
           ) : (

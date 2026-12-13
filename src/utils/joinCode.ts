@@ -21,3 +21,9 @@ export function joinInviteMessage(kind: 'bill' | 'trip' | 'home', code: string, 
   const what = kind === 'bill' ? 'bill split' : `${kind}${name ? ` "${name}"` : ''}`;
   return `Join my ${what} on Tab Rat! Tap to join: ${joinLink(code)}\n(or enter tab code ${code})`;
 }
+
+// The code in a scanned join link (the page above, or tabrat://join/<code>), or null if it isn't one.
+export function parseJoinCode(text: string): string | null {
+  const m = /\/tabrat\/join(?:\.html)?\/?\?(?:.*&)?code=(\d+)/.exec(text.trim()) ?? /^tabrat:\/\/join\/(\d+)/.exec(text.trim());
+  return m ? m[1] : null;
+}

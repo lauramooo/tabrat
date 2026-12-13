@@ -7,7 +7,7 @@ import { Spacing } from '@/constants/spacing';
 import { currencyLabel } from '@/utils/calculator';
 import { Type } from '@/constants/typography';
 import { Dropdown } from './Dropdown';
-import { DropdownRow, DropdownCheck } from './DropdownRow';
+import { DropdownRow } from './DropdownRow';
 import { SearchInput } from './SearchInput';
 import { Text, type TextInput } from './Text';
 
@@ -44,9 +44,9 @@ function CurrencyRows({ search, selected, onToggle }: Selection & { search: stri
   if (filtered.length === 0) return <Text style={s.emptyText}>No currencies match “{search}”</Text>;
   return (
     <>
-      {filtered.map((c, i) => (
-        <DropdownRow key={c.code} divider={i > 0} onPress={() => onToggle(c.code)}
-          trailing={selected.includes(c.code) ? <DropdownCheck /> : undefined}>
+      {filtered.map((c) => (
+        <DropdownRow key={c.code} onPress={() => onToggle(c.code)}
+          selected={selected.includes(c.code)}>
           <Text style={s.rowText} numberOfLines={1}><Text style={s.rowCode}>{currencyLabel(c.code)}</Text> · {c.name}</Text>
         </DropdownRow>
       ))}

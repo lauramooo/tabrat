@@ -10,7 +10,7 @@ import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import type { SettlePayment } from '@/types';
-import { fmt, getCurrencySymbol, sanitizeNumberInput, type Settlement } from '@/utils/calculator';
+import { fmt, getCurrencySymbol, sanitizeNumberInput, type Settlement, parseAmount } from '@/utils/calculator';
 import { fmtMonthDay } from '@/utils/date';
 import { selectionHaptic } from '@/utils/haptics';
 import { sameName } from '@/utils/sortPeople';
@@ -206,7 +206,7 @@ export function SettleForm({ debt, people, myName, currency, onSettle }: Who & {
   onSettle: (amount: number) => void;
 }) {
   const [text, setText] = useState('');
-  const typed = parseFloat(text.replace(/,/g, ''));
+  const typed = parseAmount(text);
   const amount = typed > 0 ? Math.min(typed, debt.amount) : debt.amount;
   const partial = amount < debt.amount - 0.005;
   return (

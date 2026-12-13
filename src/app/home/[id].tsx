@@ -7,7 +7,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActionPill } from '@/components/ActionPill';
-import { ExpenseRowText, Button, Card, Chevron, CircleIconButton, ConfirmModal, DateRangeField, Dropdown, DropdownRow, EmptyPie, FieldLabel, IconBadge, Input, SectionLabel, ModalBackdrop, RatDropdown, SpendingPie, DropdownCheck } from '@/components/design';
+import { ExpenseRowText, Button, Card, Chevron, CircleIconButton, ConfirmModal, DateRangeField, Dropdown, DropdownRow, EditSheet, EmptyPie, FieldLabel, IconBadge, Input, SectionLabel, ModalBackdrop, RatDropdown, SpendingPie } from '@/components/design';
 import { HeaderMonthPicker } from '@/components/GroupHeader';
 import { AddExpenseMenu } from '@/components/AddExpenseMenu';
 import { GroupPageTop } from '@/components/GroupPageTop';
@@ -64,24 +64,20 @@ function HomeQuickEditModal({ exp, categories, onClose }: {
     onClose();
   };
 
-  return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <ModalBackdrop style={s.modalBackdrop} onPress={onClose}>
-        <Pressable style={s.modalSheet} onPress={() => setCatOpen(false)}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-            <Text style={[s.modalTitle, { ...Type.cardTitle, marginBottom: 0, lineHeight: 20 }]}>Edit expense</Text>
-            <CircleIconButton variant="close" size={20} color={C.text} onPress={onClose} />
-          </View>
+  const changed = name !== (exp.restaurantName ?? '') || date !== (exp.receiptDate ?? '') || endDate !== (exp.receiptEndDate ?? '') || category !== (exp.expenseCategory ?? null);
 
-          <FieldLabel style={{ marginBottom: 6 }}>NAME</FieldLabel>
+  return (
+    <EditSheet visible onClose={onClose} title="Edit expense">
+      <Pressable onPress={() => setCatOpen(false)} style={{ gap: 2 }}>
+          <FieldLabel>NAME</FieldLabel>
           <Input
             style={[s.editInput, { marginBottom: 14, outlineWidth: 0 } as any]}
             value={name} onChangeText={setName}
             placeholder="Expense name" placeholderTextColor={C.textDim}
-            autoFocus returnKeyType="done"
+            returnKeyType="done"
           />
 
-          <FieldLabel style={{ marginBottom: 6 }}>DATES</FieldLabel>
+          <FieldLabel>DATES</FieldLabel>
           <DateRangeField
             startDate={date}
             endDate={endDate}
@@ -90,7 +86,7 @@ function HomeQuickEditModal({ exp, categories, onClose }: {
             style={{ marginBottom: 14 }}
           />
 
-          <FieldLabel style={{ marginBottom: 6 }}>CATEGORY</FieldLabel>
+          <FieldLabel>CATEGORY</FieldLabel>
           <Card row={false} padding={0} radius={10} style={{ marginBottom: 16, overflow: 'hidden' }}>
             <PressBtn
               ref={catBtnRef}
@@ -117,25 +113,22 @@ function HomeQuickEditModal({ exp, categories, onClose }: {
             </PressBtn>
           </Card>
           <Dropdown visible={catOpen} position={catDropPos} onClose={() => setCatOpen(false)}>
-            {categories.map((cat, i) => (
+            {categories.map((cat) => (
               <DropdownRow
                 key={cat}
                 onPress={() => { selectionHaptic(); setCategory(cat); setCatOpen(false); }}
-                divider={i > 0}
-                trailing={category === cat ? <DropdownCheck /> : undefined}
+                selected={category === cat}
               >
                 <Text style={[s.expText, category === cat && { color: C.primary, fontFamily: 'Poppins_600SemiBold' }]}>{cat}</Text>
               </DropdownRow>
             ))}
           </Dropdown>
 
-          <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
-            <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
-            <Button variant="primary" size="small" label="Save" onPress={handleSave} />
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+            <Button variant="primary" size="small" label="Save" onPress={handleSave} disabled={!changed} />
           </View>
-        </Pressable>
-      </ModalBackdrop>
-    </Modal>
+      </Pressable>
+    </EditSheet>
   );
 }
 
@@ -308,7 +301,7 @@ export default function HomeExpensesScreen() {
             <View style={{ gap: 24 }}>
               {groupedExpenses.map((group) => (
                 <View key={group.iso}>
-                  <SectionLabel style={{ marginBottom: 10 }}>{group.label}</SectionLabel>
+                  <SectionLabel style={{ marginBottom: Spacing.sm }}>{group.label}</SectionLabel>
                   <View style={{ gap: 8 }}>
                     {group.items.map((exp) => (
                       <HomeExpenseRow

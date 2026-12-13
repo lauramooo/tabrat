@@ -18,7 +18,7 @@ import { Text } from './Text';
  * the picks, so a hidden section never changes the split. Shared by trip expenses and itemized
  * bills so both pick gifts the same way.
  */
-export function GiftPicker({ people, coverers = people, colorIndex, covered, coveredBy, onChange, defaultCoverer, preview, currency, style }: {
+export function GiftPicker({ people, coverers = people, colorIndex, covered, coveredBy, onChange, defaultCoverer, preview, currency, style, bare }: {
   /** Everyone on the expense, by name. */
   people: string[];
   /** Everyone who could cover them — the whole group, on the expense or not. */
@@ -34,10 +34,12 @@ export function GiftPicker({ people, coverers = people, colorIndex, covered, cov
   preview?: { name: string; amount: number }[];
   currency?: string;
   style?: object;
+  /** Shown open with no "was any of this a gift?" toggle, for when it's already its own sheet. */
+  bare?: boolean;
 }) {
   // Also open whenever there are picks (e.g. an existing expense loaded after mount).
   const [openPicked, setOpen] = useState(false);
-  const open = openPicked || covered.length > 0;
+  const open = bare || openPicked || covered.length > 0;
 
   const toggleCovered = (name: string) => {
     selectionHaptic();
@@ -59,7 +61,7 @@ export function GiftPicker({ people, coverers = people, colorIndex, covered, cov
   if (people.length === 0 || coverers.length < 2) return null;
   return (
     <View style={style}>
-      <PressBtn style={s.toggle} onPress={() => { selectionHaptic(); if (open) onChange([], []); setOpen(!open); }} activeOpacity={0.7} noShadow>
+      {!bare && <PressBtn style={s.toggle} onPress={() => { selectionHaptic(); if (open) onChange([], []); setOpen(!open); }} activeOpacity={0.7} noShadow>
         {({ pressed }: { pressed: boolean }) => (
           <>
             <GiftIcon size={14} color={C.textSub} />
@@ -67,10 +69,10 @@ export function GiftPicker({ people, coverers = people, colorIndex, covered, cov
             <Chevron open={open} pressed={pressed} color={C.textSub} size="small" />
           </>
         )}
-      </PressBtn>
+      </PressBtn>}
       {open && (
         <>
-          <FieldLabel style={{ marginTop: 12 }}>{"WHO'S BEING TREATED?"}</FieldLabel>
+          <FieldLabel style={{ marginTop: bare ? 0 : 12 }}>{"WHO'S BEING TREATED?"}</FieldLabel>
           <View style={s.chips}>
             {people.map((name) => (
               <PersonChip key={name} name={name} index={colorIndex(name)} selected={covered.includes(name)} onPress={() => toggleCovered(name)} />

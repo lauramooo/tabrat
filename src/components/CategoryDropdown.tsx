@@ -1,16 +1,18 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { CloseCircleIcon, PlusCircleIcon, SearchIcon } from '@/components/FigmaIcons';
+import { ScrollView, StyleSheet } from 'react-native';
+import { CloseCircleIcon, PlusCircleIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
-import { Dropdown, DropdownCheck, type DropdownPosition } from '@/components/design';
-import { Text, TextInput } from '@/components/design/Text';
+import { Dropdown, DropdownRow, SearchInput, type DropdownPosition, ChevronSize } from '@/components/design';
+import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { selectionHaptic } from '@/utils/haptics';
 
 /**
- * A trip or home expense's category list: search or create, None, then each category to pick.
+ * A trip or home expense's category list: the app's search bar (not focused, so the list shows
+ * without the keyboard coming up), each category to pick (the field's X takes it off). Typing narrows the list; a name
+ * that isn't one yet gets a + inside the field to add it.
  * Renaming or removing one is the trip or home's edit form (Edit group), not here.
  */
 export function CategoryDropdown({ kind, visible, position, value, onChange, onClose }: {
@@ -25,96 +27,62 @@ export function CategoryDropdown({ kind, visible, position, value, onChange, onC
   const categories = kind === 'home' ? store.homeExpenseCategories : store.expenseCategories;
   const addCategory = kind === 'home' ? store.addHomeExpenseCategory : store.addExpenseCategory;
   const [filter, setFilter] = useState('');
-  const [filterFocused, setFilterFocused] = useState(false);
+  const [addPressed, setAddPressed] = useState(false);
 
-  const filtered = filter.trim()
-    ? categories.filter((c) => c.toLowerCase().includes(filter.toLowerCase()))
-    : categories;
+  const query = filter.trim();
+  const filtered = query ? categories.filter((c) => c.toLowerCase().includes(query.toLowerCase())) : categories;
+  const isNew = !!query && !categories.some((c) => c.toLowerCase() === query.toLowerCase());
 
-  const showCreate = filter.trim().length > 0 && !filtered.find((c) => c.toLowerCase() === filter.toLowerCase());
-  // No line under the list's last row.
-  const lastLine = (isLast: boolean) => isLast && !showCreate && s.lastOption;
-
+  const pick = (category: string | null) => { selectionHaptic(); onChange(category); onClose(); setFilter(''); };
   const submit = () => {
-    const t = filter.trim(); if (!t) return;
-    const existing = categories.find((c) => c.toLowerCase() === t.toLowerCase());
-    onChange(existing ?? t);
-    if (!existing) addCategory(t);
-    onClose(); setFilter('');
+    if (!query) return;
+    const existing = categories.find((c) => c.toLowerCase() === query.toLowerCase());
+    if (!existing) addCategory(query);
+    pick(existing ?? query);
   };
 
+  // The search bar sits on the side nearest the field — at the bottom when the list opens upward — so it
+  // stays put while typing shrinks the list away from it.
+  const upward = position?.bottom !== undefined;
+  const search = (
+      <SearchInput
+        style={upward ? s.searchBelow : s.search}
+        value={filter}
+        onChangeText={setFilter}
+        placeholder="Search or add…"
+        returnKeyType="done"
+        onSubmitEditing={submit}
+        trailing={isNew ? (
+          // The people pickers' add button, inside the field.
+          <PressBtn onPress={submit} onPressIn={() => setAddPressed(true)} onPressOut={() => setAddPressed(false)}
+            hitSlop={8} activeOpacity={0.7} accessibilityLabel={`Add ${query}`}>
+            <PlusCircleIcon color={C.primary} size={ChevronSize.medium} strokeWidth={1.8} filled={addPressed} />
+          </PressBtn>
+        ) : filter.length > 0 ? (
+          <PressBtn onPress={() => setFilter('')} hitSlop={8} accessibilityLabel="Clear search">
+            <CloseCircleIcon size={ChevronSize.medium} color={C.textDim} />
+          </PressBtn>
+        ) : null}
+      />
+  );
+
   return (
-    <Dropdown
-      visible={visible}
-      position={position}
-      onClose={() => { onClose(); setFilter(''); }}
-      scroll={false}
-      style={{ paddingHorizontal: 14, paddingBottom: 6 }}
-    >
-      <View style={[s.filterRow, filterFocused && s.filterRowFocused]}>
-        <SearchIcon color={C.text} size={14} />
-        <TextInput
-          style={[s.filterInput, { outlineWidth: 0, outlineStyle: 'none' } as any]}
-          value={filter}
-          onChangeText={setFilter}
-          onFocus={() => setFilterFocused(true)}
-          onBlur={() => setFilterFocused(false)}
-          placeholder="Search or create…"
-          placeholderTextColor={C.textDim}
-          autoFocus
-          returnKeyType="done"
-          onSubmitEditing={submit}
-        />
-        {filter.length > 0 && (
-          <PressBtn onPress={() => setFilter('')} hitSlop={8}>
-            <CloseCircleIcon size={15} color={C.textDim} />
-          </PressBtn>
-        )}
-      </View>
+    <Dropdown visible={visible} position={position} onClose={() => { onClose(); setFilter(''); }} scroll={false}>
+      {!upward && search}
       <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <View style={[s.catOption, lastLine(filtered.length === 0)]}>
-          <PressBtn style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-            onPress={() => { onChange(null); onClose(); setFilter(''); }} activeOpacity={0.7}>
-            <Text style={[s.catOptionText, !value && { color: C.primary, fontFamily: 'Poppins_600SemiBold' }]}>None</Text>
-            {!value && <DropdownCheck />}
-          </PressBtn>
-        </View>
-        {filtered.map((cat, i) => (
-          <View key={cat} style={[s.catOption, lastLine(i === filtered.length - 1)]}>
-            <PressBtn style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
-              onPress={() => { selectionHaptic(); onChange(cat); onClose(); setFilter(''); }} activeOpacity={0.7}>
-              <Text style={[s.catOptionText, value === cat && { color: C.primary, fontFamily: 'Poppins_600SemiBold' }]}>{cat}</Text>
-              {value === cat && <DropdownCheck />}
-            </PressBtn>
-          </View>
+        {filtered.map((cat) => (
+          <DropdownRow key={cat} onPress={() => pick(cat)} selected={value === cat}>
+            <Text style={s.option}>{cat}</Text>
+          </DropdownRow>
         ))}
-        {showCreate && (
-          <PressBtn style={s.catCreateRow} onPress={submit} activeOpacity={0.7}>
-            <PlusCircleIcon color={C.primary} size={15} strokeWidth={1.8} />
-            <Text style={s.catCreateText}>Create "{filter.trim()}"</Text>
-          </PressBtn>
-        )}
       </ScrollView>
+      {upward && search}
     </Dropdown>
   );
 }
 
 const s = StyleSheet.create({
-  // Category dropdown
-  filterRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: C.border,
-  },
-  filterRowFocused: { borderBottomColor: C.text },
-  filterInput: {
-    flex: 1, minWidth: 0, ...Type.bodySmall, color: C.text, padding: 0,
-  },
-  catOption: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.border,
-  },
-  lastOption: { borderBottomWidth: 0 },
-  catOptionText: { ...Type.labelMedium, color: C.text },
-  catCreateRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 12 },
-  catCreateText: { ...Type.labelMedium, color: C.primary },
+  search: { marginBottom: 4 },
+  searchBelow: { marginTop: 4 },
+  option: { ...Type.labelMedium, color: C.text },
 });

@@ -22,6 +22,8 @@ export interface PaymentStatus {
   personId: string;
   paid: boolean;
   amountPaid: number;
+  /** When they were marked settled (ISO), for the settled card's "binks paid laura Nov 3". */
+  paidAt?: string;
 }
 
 // A settle-up payment recorded in a trip or home ("mark as paid"). One the payer records waits
@@ -57,6 +59,17 @@ export interface ExtraCharge {
   // reducing over `amount`, or a skipped charge gets billed anyway.
   cardOnly?: boolean;
   skipped?: boolean;
+  // A discount that isn't shared out across the whole bill: `itemId` takes it off one item (so only
+  // the people on that item feel it), `personIds` gives it to those people alone, split evenly — a
+  // coupon, gift card or credit someone is using. Either way it's still part of `chargesTotal`; the
+  // split in `calculateSplits` is what gives it to the right people.
+  itemId?: string;
+  personIds?: string[];
+  // How a `personIds` discount is divided between them: by what each ordered, or the same amount each (the default).
+  splitBy?: 'proportional' | 'equal';
+  // Read off the receipt rather than added here: it's already in the bill's total, which is worth
+  // saying where it's shown.
+  onBill?: boolean;
 }
 
 export interface ParsedReceipt {
@@ -82,6 +95,8 @@ export interface PersonSplit {
   taxShare: number;
   tipShare: number;
   extraShare: number;
+  /** Discounts that went to this person alone (an item's, a coupon's), as negative amounts; already in `total`. */
+  adjustments?: { id: string; label: string; amount: number }[];
   total: number;
 }
 

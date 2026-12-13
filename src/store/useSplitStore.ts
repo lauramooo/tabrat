@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ActivityItem, ExtraCharge, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentStatus, Person, ReceiptItem, SettlePayment, SplitRecord, Trip } from '@/types';
-import { applyGifts, cardChargeName, chargesTotal, fmt, splitWithGifts } from '@/utils/calculator';
+import { applyGifts, calculateSplits, cardChargeName, chargesTotal, fmt, setDisplayCurrency, splitWithGifts } from '@/utils/calculator';
 import { fmtDate } from '@/utils/date';
 import { extrasTotal } from '@/utils/items';
 import { generateJoinCode } from '@/utils/joinCode';
@@ -91,8 +91,8 @@ interface SplitState {
   setTip: (tip: number) => void;
   addExtraCharge: () => void;
   addDiscount: () => void;
-  addExtraChargeWithDetails: (name: string, amount: number, isDiscount?: boolean) => void;
-  updateExtraCharge: (id: string, name: string, amount: number) => void;
+  addExtraChargeWithDetails: (name: string, amount: number, isDiscount?: boolean, target?: ChargeTarget) => void;
+  updateExtraCharge: (id: string, name: string, amount: number, target?: ChargeTarget) => void;
   removeExtraCharge: (id: string) => void;
   // How this bill is being paid, on a receipt that printed a separate cash and card total:
   // 'card' counts the card surcharge, 'cash' leaves it out. No-op on a bill without one.
@@ -212,6 +212,9 @@ interface SplitState {
   setActiveTripId: (id: string | null) => void;
 }
 
+/** Who a discount is for, when it isn't the whole bill: one item, or some of the people. Both unset = everyone. */
+export type ChargeTarget = { itemId?: string; personIds?: string[]; splitBy?: 'proportional' | 'equal' };
+
 // The parts of a saved bill derived from what's being edited — shared by saveSplit (a new
 // record) and the subscription at the bottom of this file (keeping an already-saved bill in step).
 type BillSource = Pick<SplitState, 'items' | 'people' | 'tax' | 'tip' | 'extraCharges' | 'restaurantName' | 'receiptDate' | 'imageUri' | 'imageUrl' | 'paidBy' | 'payers' | 'currency' | 'coveredPeople' | 'coveredBy'>;
@@ -221,26 +224,18 @@ function billContent(s: BillSource) {
   const extraTotal = chargesTotal(extraCharges);
   const total = subtotal + tax + tip + extraTotal;
 
-  // Compute per-person totals for trip settlement
-  const personSubtotals: Record<string, number> = {};
-  people.forEach((p) => (personSubtotals[p.id] = 0));
-  for (const item of items) {
-    if (item.assignedTo.length === 0) continue;
-    const share = item.price / item.assignedTo.length;
-    for (const pid of item.assignedTo) {
-      if (pid in personSubtotals) personSubtotals[pid] += share;
-    }
-  }
-  const grandSub = Object.values(personSubtotals).reduce((a, b) => a + b, 0);
+  // Per-person totals for trip settlement: the same split the screens show.
   const names = people.map((p) => p.name);
   // Gift picks for people no longer on the bill are dropped.
   const coveredPeople = s.coveredPeople.filter((n) => names.includes(n));
   const coveredBy = s.coveredBy.filter((n) => names.includes(n) && !coveredPeople.includes(n));
-  const personAmounts = applyGifts(people.map((p) => {
-    const sub = personSubtotals[p.id];
-    const ratio = grandSub > 0 ? sub / grandSub : 1 / (people.length || 1);
-    return { name: p.name, amount: sub + tax * ratio + tip * ratio + extraTotal * ratio };
-  }), coveredPeople, coveredBy);
+  const splits = calculateSplits(items, people, tax, tip, extraCharges);
+  const anyAssigned = splits.some((sp) => sp.subtotal > 0);
+  const personAmounts = applyGifts(splits.map((sp) => ({
+    name: sp.person.name,
+    // Nothing assigned yet: the bill is shared evenly, as it always was.
+    amount: anyAssigned ? sp.total : total / (people.length || 1),
+  })), coveredPeople, coveredBy);
 
   return {
     restaurantName: s.restaurantName || undefined,
@@ -500,6 +495,7 @@ export const useSplitStore = create<SplitState>()(
           id: uid(),
           name: c.name,
           amount: c.amount,
+          onBill: true,
           ...(c.isDiscount ? { isDiscount: true } : {}),
         }));
         // A receipt printing both a cash and a card total: the gap between them becomes a charge
@@ -511,13 +507,15 @@ export const useSplitStore = create<SplitState>()(
             name: cardChargeName(data.cardTotalLabel),
             amount: Math.round((data.cardTotal - data.cashTotal) * 100) / 100,
             cardOnly: true,
+            onBill: true,
             skipped: true,
           });
         }
         set({
           items,
           extraCharges,
-          restaurantName: data.restaurantName ?? '',
+          // The name printed on the receipt becomes the bill's; none printed leaves the bill's own.
+          restaurantName: data.restaurantName?.trim() || get().restaurantName,
           receiptDate: data.receiptDate ? (fmtDate(data.receiptDate) || data.receiptDate) : '',
           subtotal: data.subtotal,
           tax: data.tax,
@@ -648,22 +646,22 @@ export const useSplitStore = create<SplitState>()(
 
       addExtraCharge: () =>
         set((s) => ({
-          extraCharges: [...s.extraCharges, { id: uid(), name: '', amount: 0 }],
+          extraCharges: [...s.extraCharges, { id: uid(), name: '', amount: 0, onBill: false }],
         })),
 
       addDiscount: () =>
         set((s) => ({
-          extraCharges: [...s.extraCharges, { id: uid(), name: 'Discount', amount: 0, isDiscount: true }],
+          extraCharges: [...s.extraCharges, { id: uid(), name: 'Discount', amount: 0, isDiscount: true, onBill: false }],
         })),
 
-      addExtraChargeWithDetails: (name, amount, isDiscount) =>
+      addExtraChargeWithDetails: (name, amount, isDiscount, target) =>
         set((s) => ({
-          extraCharges: [...s.extraCharges, { id: uid(), name: name.trim(), amount, isDiscount }],
+          extraCharges: [...s.extraCharges, { id: uid(), name: name.trim(), amount, isDiscount, onBill: false, ...target }],
         })),
 
-      updateExtraCharge: (id, name, amount) =>
+      updateExtraCharge: (id, name, amount, target) =>
         set((s) => ({
-          extraCharges: s.extraCharges.map((c) => (c.id === id ? { ...c, name, amount } : c)),
+          extraCharges: s.extraCharges.map((c) => (c.id === id ? { ...c, name, amount, ...(target ? { itemId: target.itemId, personIds: target.personIds, splitBy: target.splitBy } : {}) } : c)),
         })),
 
       removeExtraCharge: (id) =>
@@ -753,7 +751,7 @@ export const useSplitStore = create<SplitState>()(
         return { pinned: was ? rest : { ...rest, [id]: Date.now() } };
       }),
 
-      reset: () => set({ ...initial, receiptDate: fmtDate(new Date()) }),
+      reset: () => set({ ...initial, currency: get().defaultCurrency ?? DEFAULT_CURRENCY, receiptDate: fmtDate(new Date()) }),
 
       saveSplit: () => {
         const state = get();
@@ -813,8 +811,8 @@ export const useSplitStore = create<SplitState>()(
             const existing = r.paymentStatuses ?? [];
             const has = existing.some((ps) => ps.personId === personId);
             const paymentStatuses = has
-              ? existing.map((ps) => (ps.personId === personId ? { ...ps, paid, amountPaid } : ps))
-              : [...existing, { personId, paid, amountPaid }];
+              ? existing.map((ps) => (ps.personId === personId ? { ...ps, paid, amountPaid, paidAt: paid ? (ps.paid && ps.paidAt ? ps.paidAt : new Date().toISOString()) : undefined } : ps))
+              : [...existing, { personId, paid, amountPaid, paidAt: paid ? new Date().toISOString() : undefined }];
             const nonPayerStatuses = r.paidById
               ? paymentStatuses.filter((ps) => ps.personId !== r.paidById)
               : paymentStatuses;
@@ -1308,6 +1306,15 @@ export const useSplitStore = create<SplitState>()(
     },
   ),
 );
+
+// The account's currency is what amounts show in unless a trip, home or bill says otherwise, and what a
+// new bill starts in. Followed as it loads from storage or the server, and when it's changed.
+setDisplayCurrency(useSplitStore.getState().defaultCurrency);
+useSplitStore.subscribe((s, prev) => {
+  if (s.defaultCurrency === prev.defaultCurrency) return;
+  setDisplayCurrency(s.defaultCurrency);
+  if (!s.savedSplitId && s.items.length === 0) useSplitStore.setState({ currency: s.defaultCurrency });
+});
 
 // Keeps a bill that's already in history in step with edits made after opening it (items, people,
 // tax/tip, payer…) — before this, those edits only lived in the in-progress state and were lost.

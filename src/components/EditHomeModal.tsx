@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Dimensions, StyleSheet, View } from 'react-native';
-import { Button, CenteredModal, ConfirmModal, DateRangeField, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
+import { Button, EditSheet, ConfirmModal, DateRangeField, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { CategoriesField, RatsField } from '@/components/GroupEditFields';
 import { C } from '@/constants/colors';
@@ -43,6 +43,10 @@ export function EditHomeModal({
     setEndDate(home.endDate ? toDay(home.endDate) : '');
   }, []);
 
+  const changed = JSON.stringify([name, emoji, members, startDate, endDate]) !== JSON.stringify([
+    home.name ?? '', home.emoji ?? '🏠', home.members, home.createdAt ? toDay(home.createdAt) : '', home.endDate ? toDay(home.endDate) : '',
+  ]);
+
   const requestDeleteCategory = (cat: string) => {
     const inUse = history.some((r) => r.homeId === home.id && r.expenseCategory === cat);
     if (inUse) { setDeleteCatConfirm(cat); return; }
@@ -55,7 +59,7 @@ export function EditHomeModal({
 
   return (
     <>
-    <CenteredModal visible onClose={onClose} title={<Text style={s.title}>Edit group</Text>}>
+    <EditSheet visible onClose={onClose} title={<Text style={s.title}>Edit group</Text>}>
       <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ maxHeight: SCREEN_H * 0.6 }}>
         <FieldLabel>NAME</FieldLabel>
         <Input value={name} onChangeText={setName} placeholder="Home name" placeholderTextColor={C.textDim} style={s.field} />
@@ -77,12 +81,11 @@ export function EditHomeModal({
         <View style={{ height: 4 }} />
       </KeyboardAwareScrollView>
       <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
-        <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
-        <Button variant="primary" size="small" label="Save"
+        <Button variant="primary" size="small" label="Save" disabled={!changed}
           onPress={() => { if (!name.trim()) return; mediumHaptic(); onSave(name.trim(), emoji, members, startDate !== toDay(home.createdAt ?? '') ? startDate : '', endDate); onClose(); }}
         />
       </View>
-    </CenteredModal>
+    </EditSheet>
     <ConfirmModal
       visible={!!deleteCatConfirm}
       onClose={() => setDeleteCatConfirm(null)}
@@ -93,7 +96,7 @@ export function EditHomeModal({
         setDeleteCatConfirm(null);
       }}
       title="Delete category?"
-      body={`This category is used on ${deleteCatCount} expense${deleteCatCount !== 1 ? 's' : ''} in this home. Deleting it won't remove those expenses.`}
+      body={`This category is used on ${deleteCatCount} expense${deleteCatCount !== 1 ? 's' : ''} in this home. ${deleteCatCount !== 1 ? "Those expenses won't be deleted — they'll" : "That expense won't be deleted — it'll"} just be uncategorized.`}
       confirmLabel="Delete"
       confirmVariant="destructive"
     />

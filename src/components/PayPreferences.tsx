@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Dimensions, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { ActionPill } from '@/components/ActionPill';
-import { AddRowButton, Chevron, ChevronSize, Dropdown, DropdownCheck, DropdownRow, FieldLabel, Input, type DropdownPosition } from '@/components/design';
+import { AddRowButton, Chevron, ChevronSize, Dropdown, DropdownRow, FieldLabel, Input, type DropdownPosition } from '@/components/design';
 import { CloseCircleIcon, PayAppLogoIcon, StarIcon, TrashIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
@@ -11,6 +11,7 @@ import { Type } from '@/constants/typography';
 import { getStorageItem, setStorageItem } from '@/app/settings';
 import { lightHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
+import { syncProfilePayMethods } from '@/lib/sync';
 
 // The pay preferences: asked on the second page of onboarding, and edited later from the Account
 // tab (app/payment-preferences.tsx). Both draw PayPreferencesFields over one usePayPreferences().
@@ -158,7 +159,10 @@ export function usePayPreferences({ load = false }: { load?: boolean } = {}) {
     const handles = Object.fromEntries(chosenApps.map((id) => [id, payHandles[id]!.trim()]));
     await setStorageItem(PAYMENT_HANDLES_KEY, JSON.stringify(handles));
     await setStorageItem(PAY_SEND_APPS_KEY, JSON.stringify(inOrder(sendApps)));
-    await setStorageItem(DEFAULT_PAY_APP_KEY, defaultApp && chosenApps.includes(defaultApp) ? defaultApp : '');
+    const preferred = defaultApp && chosenApps.includes(defaultApp) ? defaultApp : '';
+    await setStorageItem(DEFAULT_PAY_APP_KEY, preferred);
+    // Up to the account too, so whoever owes you sees where to pay.
+    syncProfilePayMethods(handles, preferred || null);
   };
 
   return {
@@ -226,10 +230,10 @@ function AppDropdown({ position, onClose, selected, onPick }: {
 }) {
   return (
     <Dropdown visible={!!position} position={position} onClose={onClose} maxHeight={DROP_MAX_H}>
-      {PAY_APPS.map(({ id }, i) => (
-        <DropdownRow key={id} divider={i > 0} icon={<View style={s.logoSlot}><PayAppLogoIcon app={id} size={LOGO_SIZE} /></View>}
+      {PAY_APPS.map(({ id }) => (
+        <DropdownRow key={id} icon={<View style={s.logoSlot}><PayAppLogoIcon app={id} size={LOGO_SIZE} /></View>}
           onPress={() => { selectionHaptic(); onPick(id); }}
-          trailing={selected.includes(id) ? <DropdownCheck /> : undefined}>
+          selected={selected.includes(id)}>
           <Text style={s.selectText}>{appName(id)}</Text>
         </DropdownRow>
       ))}

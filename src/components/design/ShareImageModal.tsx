@@ -52,13 +52,13 @@ export function ReceiptFrame({ children, fluid = false }: { children: ReactNode;
 }
 
 /** Centered title / date / share-code block at the top of a share card. */
-export function ShareCardHeader({ title, subtitle, code }: { title?: string; subtitle?: string; code?: string }) {
-  if (!title && !code) return null;
+export function ShareCardHeader({ title, subtitle, code, mono }: { title?: string; subtitle?: string; code?: string; /** Set in the receipt's DM Mono capitals. */ mono?: boolean }) {
+  if (!title && !subtitle && !code) return null;
   return (
     <View style={{ alignItems: 'center', marginBottom: 4 }}>
-      {!!title && <Text style={shareCardStyles.title}>{title}</Text>}
-      {!!subtitle && <Text style={shareCardStyles.date}>{subtitle}</Text>}
-      {!!code && <Text style={shareCardStyles.code}>Tab code: {code}</Text>}
+      {!!title && <Text style={[shareCardStyles.title, mono && shareCardStyles.mono, mono && { fontFamily: 'DMMono_500Medium' }]}>{title}</Text>}
+      {!!subtitle && <Text style={[shareCardStyles.date, mono && shareCardStyles.mono]}>{subtitle}</Text>}
+      {!!code && <Text style={[shareCardStyles.code, mono && shareCardStyles.mono]}>Tab code: {code}</Text>}
     </View>
   );
 }
@@ -70,9 +70,11 @@ export const shareCardStyles = StyleSheet.create({
   date: { ...Type.cardDesc, color: C.textSub, marginTop: 2 },
   code: { ...Type.fieldLabel, color: C.textSub, marginTop: 4, letterSpacing: 0.3 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  personName: { flex: 1, ...Type.pillLabel, color: '#1a1a1a' },
-  bigAmount: { fontFamily: 'Poppins_900Black', fontSize: 18, color: '#1a1a1a' },
+  // The same two sizes as a line item: the name in the body weight, the amount bold.
+  personName: { flex: 1, ...Type.cardDesc, color: '#1a1a1a' },
+  bigAmount: { ...Type.cardTitle, color: '#1a1a1a' },
   sep: { height: 1, backgroundColor: '#eee', marginVertical: 8 },
+  mono: { fontFamily: 'DMMono_400Regular', textTransform: 'uppercase' },
 });
 
 // -- Share image modal ---------------------------------------------------------
@@ -115,6 +117,13 @@ export async function captureView(node: View): Promise<string> {
 export async function shareImage(uri: string | null, fileName: string, text: string) {
   if (!uri) { await Share.share({ message: text }); return; }
   if (Platform.OS === 'web') {
+    // Where the browser can share files (phones, some desktops), that's what Share means; otherwise it downloads.
+    try {
+      const file = new File([await (await fetch(uri)).blob()], fileName, { type: 'image/png' });
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') return;
+    }
     const a = document.createElement('a');
     a.href = uri;
     a.download = fileName;

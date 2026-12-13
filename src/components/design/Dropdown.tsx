@@ -71,6 +71,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: C.border,
     overflow: 'hidden',
+    // Rows sit inset, so a chosen one's fill reads as its own rounded pill.
+    padding: 6,
     boxShadow: '0px 4px 12px rgba(0,0,0,0.12)',
     elevation: 6,
   },

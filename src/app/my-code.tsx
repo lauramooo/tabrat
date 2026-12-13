@@ -14,6 +14,7 @@ import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
+import { parseJoinCode } from '@/utils/joinCode';
 import { addRatLink, parseRatHandle } from '@/utils/ratLinks';
 import { useMyName } from '@/utils/sortPeople';
 import { useInviteRats } from '@/utils/useInviteRats';
@@ -24,8 +25,8 @@ const QR_SIZE = 200;
 
 // "My code", from the top right of the Account page (like WhatsApp's): your QR code, which adds you
 // as a rat when scanned (by this screen's scanner or the iPhone Camera), with your username above it
-// (tap to copy) and your invite link below (tap to share). "Scan or add" scans another rat's code, or adds them by
-// typing their username.
+// (tap to copy) and your invite link below (tap to share). "Scan or add" scans another rat's code (or a tab's join
+// link, which joins it), or adds them by typing their username.
 export default function MyCodeScreen() {
   const [view, setView] = useState<View_>('code');
   return (
@@ -154,6 +155,14 @@ function ScanCode() {
               barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
               onBarcodeScanned={({ data }) => {
                 if (handled.current) return;
+                // A tab's join link joins it (in place of this screen, so back doesn't scan it again).
+                const code = parseJoinCode(data);
+                if (code) {
+                  handled.current = true;
+                  mediumHaptic();
+                  router.replace({ pathname: '/join/[code]', params: { code } });
+                  return;
+                }
                 const handle = parseRatHandle(data);
                 if (!handle) { setNotRatCode(true); return; }
                 handled.current = true;
@@ -162,7 +171,7 @@ function ScanCode() {
               }}
             />
           </View>
-          <Text style={s.body}>{notRatCode ? "That isn't a Tab Rat code — try another." : "Point at a rat's code to add them."}</Text>
+          <Text style={s.body}>{notRatCode ? "That isn't a Tab Rat code — try another." : "Point at a rat's code to add them, or a tab's to join it."}</Text>
         </>
       ) : permission ? (
         <View style={s.permission}>

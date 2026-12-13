@@ -6,7 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, ChevronButton, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
+import { Button, ChevronButton, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -135,7 +135,7 @@ export default function NewHomeScreen() {
                 hitSlop={8}
                 activeOpacity={0.7}
               >
-                <PlusCircleIcon color={C.primary} size={15} strokeWidth={1.8} filled={addPressed} />
+                <PlusCircleIcon color={C.primary} size={ChevronSize.medium} strokeWidth={1.8} filled={addPressed} />
               </PressBtn>
             ) : (
               <ChevronButton open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
@@ -161,7 +161,7 @@ export default function NewHomeScreen() {
           variant="primary"
           size="big"
           label="Create home"
-          icon={<HomeTypeIcon size={18} color={C.text} />}
+          icon={<HomeTypeIcon size={ChevronSize.medium} color={C.text} />}
           onPress={handleCreate}
         />
       </View>

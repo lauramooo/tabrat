@@ -138,8 +138,8 @@ export function EmptyPie({ text }: { text: string }) {
 }
 
 const s = StyleSheet.create({
-  // Nudged right as a whole.
-  pieRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: Spacing.md, paddingLeft: Spacing.xxxl * 2 },
+  // Nudged right as a whole, but not far.
+  pieRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: Spacing.md, paddingLeft: Spacing.md },
   // The donut against the legend, a little left of the middle; the legend gets the rest.
   donutSide: { flex: 2, alignItems: 'flex-end', paddingRight: Spacing.xxxl },
   pieLegend: { flex: 3, flexDirection: 'row', alignItems: 'center', gap: Spacing.xxxl },

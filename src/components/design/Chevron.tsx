@@ -35,11 +35,13 @@ export type ChevronDirection = 'up' | 'down' | 'left' | 'right';
  * function, `{({ pressed }) => <>… <Chevron open={open} pressed={pressed} /></>}`.
  * `open` picks the up (open) or down (closed) chevron for a dropdown; `direction` overrides it.
  */
-export function Chevron({ open, direction, pressed = false, color = C.text, size = 'medium' }: {
+export function Chevron({ open, direction, pressed = false, color = C.text, size = 'medium', restFill }: {
   open?: boolean; direction?: ChevronDirection; pressed?: boolean; color?: string; size?: ChevronSizeName;
+  /** A fill it keeps while not pressed (white on a coloured card); pressed it's still yellow. */
+  restFill?: string;
 }) {
   const dir = direction ?? (open ? 'up' : 'down');
-  const props = { color, size: ChevronSize[size], filled: pressed, fillColor: C.yellow };
+  const props = { color, size: ChevronSize[size], filled: pressed || !!restFill, fillColor: pressed ? C.yellow : restFill ?? C.yellow };
   // Left and right are the up and down chevrons turned a quarter, as the calendar has always drawn them.
   if (dir === 'left' || dir === 'right') {
     return (

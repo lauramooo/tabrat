@@ -49,11 +49,19 @@ export const paymentMethodOf = (charges: ExtraCharge[] = []): 'cash' | 'card' =>
 // A charge the restaurant adds in place of a tip. Named every which way on paper — "Service
 // Charge 18%", "SERVICE FEE", "Gratuity", "Servicio" — so it's matched on the word, not the whole
 // name.
-const SERVICE_CHARGE_RE = /\b(service|gratuity|servicio|propina)\b/i;
+const SERVICE_CHARGE_RE = /\b(service|gratuity|grat|servicio|propina|tip|large party|big party|party size|auto[- ]?grat\w*)\b/i;
 
 /** Is this charge the tip under another name — one the restaurant has already added? */
 export const isServiceCharge = (c: ExtraCharge) =>
   !c.cardOnly && !c.isDiscount && SERVICE_CHARGE_RE.test(c.name);
+
+/**
+ * Was this charge printed on the receipt, rather than added here? The card surcharge only ever comes
+ * from the receipt's two totals; a charge says so itself (`onBill`) unless it was read before that was
+ * recorded, which on a scanned bill means it was printed. Targeted discounts are always the user's.
+ */
+export const isOnBill = (c: ExtraCharge, scanned: boolean): boolean =>
+  !c.itemId && !c.personIds?.length && (!!c.cardOnly || (c.onBill ?? scanned));
 
 /** The service charge on a bill, if the receipt printed one. */
 export const serviceCharge = (charges: ExtraCharge[] = []) => charges.find(isServiceCharge);
@@ -75,7 +83,10 @@ export function serviceChargeName(c: ExtraCharge): string {
  * the tip is said once, by the notice over the line items, not carried on every label.
  */
 export function chargeLabel(c: ExtraCharge): string {
-  return isServiceCharge(c) ? serviceChargeName(c) : c.name;
+  if (isServiceCharge(c)) return serviceChargeName(c);
+  // Any rate the receipt printed in the name is already in the rate column beside the amount.
+  const stripped = c.name.replace(/\(?\s*\d+(\.\d+)?\s*%\s*\)?/g, '').replace(/\s+/g, ' ').trim();
+  return stripped || c.name;
 }
 
 /**
@@ -99,7 +110,8 @@ export function rateAndAmount(amount: number, base: number, currency?: string): 
 export function rateOf(amount: number, base: number): string {
   if (!(base > 0) || !(amount > 0)) return '';
   const pct = (amount / base) * 100;
-  return `${pct.toFixed(Math.abs(pct % 1) < 0.05 ? 0 : 1)}%`;
+  // One decimal at most, and none when it rounds to a whole number: 17.96 reads as 18%, not 18.0%.
+  return `${Math.round(pct * 10) / 10}%`;
 }
 
 /**
@@ -108,18 +120,42 @@ export function rateOf(amount: number, base: number): string {
  * fractions on everyone's copy, so it prints the bill as the restaurant printed it and divides once
  * at the bottom.
  */
-export const isEvenSplit = (items: ReceiptItem[] = [], people: Person[] = []) =>
-  people.length > 1 && items.length > 0 && items.every((i) => i.assignedTo.length === people.length);
+export const isEvenSplit = (items: ReceiptItem[] = [], people: Person[] = [], charges: ExtraCharge[] = []) =>
+  people.length > 1 && items.length > 0 && items.every((i) => i.assignedTo.length === people.length)
+  // A discount that went to some people (or one item) means the bill total isn't what each person divides.
+  && !charges.some(isTargeted);
 
+/** A discount that goes to one item or to some of the people, rather than being shared out over the bill. */
+export function isTargeted(c: ExtraCharge): boolean {
+  return !!c.isDiscount && !c.skipped && !c.cardOnly && (!!c.itemId || !!c.personIds?.length);
+}
+
+/** The charges that are shared out over everyone in proportion to what they ordered. */
+export const sharedCharges = (charges: ExtraCharge[] = []): ExtraCharge[] => charges.filter((c) => !isTargeted(c));
+
+/**
+ * Each person's share of the bill. `charges` is the bill's own list (or, as it used to be, the one
+ * figure they came to): the ordinary ones are shared out by what each person ordered; a discount on
+ * one item comes off that item for the people on it, and a coupon, gift card or credit for some
+ * people comes off just theirs, evenly. Tax and tip follow what each person ended up with.
+ */
 export function calculateSplits(
   items: ReceiptItem[],
   people: Person[],
   tax: number,
   tip: number,
-  extraChargesTotal = 0,
+  charges: ExtraCharge[] | number = 0,
 ): PersonSplit[] {
+  const list = Array.isArray(charges) ? charges : [];
+  const extraChargesTotal = Array.isArray(charges) ? chargesTotal(sharedCharges(charges)) : charges;
+  const targeted = list.filter(isTargeted);
+
   const subtotalByPerson: Record<string, number> = {};
-  people.forEach((p) => (subtotalByPerson[p.id] = 0));
+  // What's come off each person's own items, which tax and tip are then worked out after…
+  const itemOffByPerson: Record<string, number> = {};
+  // …and every discount that went to them, for the receipt.
+  const discountsByPerson: Record<string, { id: string; label: string; amount: number }[]> = {};
+  people.forEach((p) => { subtotalByPerson[p.id] = 0; itemOffByPerson[p.id] = 0; discountsByPerson[p.id] = []; });
 
   const itemSharesByPerson: Record<string, { item: ReceiptItem; share: number }[]> = {};
   people.forEach((p) => (itemSharesByPerson[p.id] = []));
@@ -127,21 +163,45 @@ export function calculateSplits(
   for (const item of items) {
     if (item.assignedTo.length === 0) continue;
     const share = item.price / item.assignedTo.length;
-    for (const personId of item.assignedTo) {
-      if (!(personId in subtotalByPerson)) continue;
+    const here = item.assignedTo.filter((id) => id in subtotalByPerson);
+    for (const personId of here) {
       subtotalByPerson[personId] += share;
       itemSharesByPerson[personId].push({ item, share });
     }
+    // Discounts on this item, but never more than it cost.
+    const onItem = targeted.filter((c) => c.itemId === item.id);
+    const asked = onItem.reduce((s, c) => s + c.amount, 0);
+    const scale = asked > item.price && asked > 0 ? item.price / asked : 1;
+    for (const c of onItem) {
+      for (const personId of here) {
+        const off = (c.amount * scale) / item.assignedTo.length;
+        itemOffByPerson[personId] += off;
+        discountsByPerson[personId].push({ id: c.id, label: chargeLabel(c), amount: -off });
+      }
+    }
+  }
+  // A coupon, gift card or credit for some people: the same amount each, or in line with what each ordered.
+  for (const c of targeted.filter((x) => !x.itemId)) {
+    const who = (c.personIds ?? []).filter((id) => id in discountsByPerson);
+    const weight = (id: string) => subtotalByPerson[id];
+    const weights = who.reduce((s, id) => s + weight(id), 0);
+    const byOrder = c.splitBy === 'proportional' && weights > 0;
+    for (const id of who) discountsByPerson[id].push({ id: c.id, label: chargeLabel(c), amount: -(byOrder ? (c.amount * weight(id)) / weights : c.amount / who.length) });
   }
 
-  const grandSubtotal = Object.values(subtotalByPerson).reduce((s, v) => s + v, 0);
+  const net = (id: string) => subtotalByPerson[id] - itemOffByPerson[id];
+  const grandSubtotal = people.reduce((s, p) => s + net(p.id), 0);
 
   return people.map((person) => {
     const personSubtotal = subtotalByPerson[person.id];
-    const ratio = grandSubtotal > 0 ? personSubtotal / grandSubtotal : 0;
+    const ratio = grandSubtotal > 0 ? net(person.id) / grandSubtotal : 0;
     const taxShare = tax * ratio;
     const tipShare = tip * ratio;
     const extraShare = extraChargesTotal * ratio;
+    const adjustments = discountsByPerson[person.id];
+    const adjusted = adjustments.reduce((s, d) => s + d.amount, 0);
+    // A coupon can't take someone below nothing.
+    const total = Math.max(0, personSubtotal + taxShare + tipShare + extraShare + adjusted);
     return {
       person,
       itemShares: itemSharesByPerson[person.id],
@@ -149,7 +209,8 @@ export function calculateSplits(
       taxShare,
       tipShare,
       extraShare,
-      total: personSubtotal + taxShare + tipShare + extraShare,
+      ...(adjustments.length ? { adjustments } : {}),
+      total,
     };
   });
 }
@@ -201,18 +262,36 @@ export function getCurrencySymbol(code: string): string {
 /** "$ USD"; just the code when that is also its symbol. */
 export const currencyLabel = (code: string) => (getCurrencySymbol(code) === code ? code : `${getCurrencySymbol(code)} ${code}`);
 
-export const fmt = (n: number, currency = 'USD') =>
+// The currency amounts are shown in when none is given: the one the account was set up with
+// (the store keeps it current), so a bill that has no currency of its own reads in the user's.
+let displayCurrency = 'USD';
+export const setDisplayCurrency = (code: string) => { displayCurrency = code || 'USD'; };
+export const getDisplayCurrency = () => displayCurrency;
+
+export const fmt = (n: number, currency = displayCurrency) =>
   `${getCurrencySymbol(currency)}${withCommas(n.toFixed(2))}`;
 
 /** `fmt` rounded to a whole amount, for the spending chart. */
-export const fmtWhole = (n: number, currency = 'USD') =>
+export const fmtWhole = (n: number, currency = displayCurrency) =>
   `${getCurrencySymbol(currency)}${withCommas(String(Math.round(n)))}`;
 
 // Thousands separators on the whole-number part. By hand so it reads the same on every device.
 const withCommas = (digits: string) => digits.replace(/^(-?\d+)/, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ','));
 
-/** Strips a typed value down to digits, '.', and ',' — for number-only fields (amounts, qty, %). */
-export const sanitizeNumberInput = (text: string) => text.replace(/[^0-9.,]/g, '');
+/**
+ * Strips a typed value down to digits and one decimal mark, for number-only fields (amounts, qty, %).
+ * Either '.' or ',' is taken as the mark (some countries write one, some the other), the first one
+ * typed wins, and no more than 2 digits follow it.
+ */
+export const sanitizeNumberInput = (text: string) => {
+  const cleaned = text.replace(/[^0-9.,]/g, '');
+  const at = cleaned.search(/[.,]/);
+  if (at < 0) return cleaned;
+  return `${cleaned.slice(0, at)}${cleaned[at]}${cleaned.slice(at + 1).replace(/[.,]/g, '').slice(0, 2)}`;
+};
+
+/** The number in a typed amount, whichever decimal mark it uses; NaN when there is none. */
+export const parseAmount = (text: string) => parseFloat(text.replace(',', '.'));
 
 export interface Settlement {
   from: string;

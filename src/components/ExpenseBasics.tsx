@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { PressBtn } from '@/components/PressBtn';
-import { BigAmountInput, Chevron, FieldLabel, Input } from '@/components/design';
+import { BigAmountInput, Chevron, ChevronSize, FieldLabel, Input } from '@/components/design';
+import { CloseCircleIcon } from '@/components/FigmaIcons';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { InputMetrics } from '@/constants/spacing';
@@ -14,7 +15,7 @@ import { Type } from '@/constants/typography';
  */
 export function ExpenseBasics({
   amount, onChangeAmount, currency, amountTrailing, trailingReveal, autoFocus,
-  name, onChangeName, onSubmitName, category, categoryOpen, onPressCategory, categoryRef,
+  name, onChangeName, onSubmitName, category, categoryOpen, onPressCategory, onClearCategory, categoryRef,
 }: {
   amount: string; onChangeAmount: (v: string) => void; currency: string;
   /** Beside the amount (a trip's other currencies). */
@@ -24,6 +25,8 @@ export function ExpenseBasics({
   autoFocus?: boolean;
   name: string; onChangeName: (v: string) => void; onSubmitName?: () => void;
   category: string | null; categoryOpen: boolean; onPressCategory: () => void;
+  /** Takes the category off: the field's chevron turns into an X once one is picked. */
+  onClearCategory: () => void;
   /** The category field, to open its list under it. */
   categoryRef?: React.Ref<View>;
 }) {
@@ -44,7 +47,16 @@ export function ExpenseBasics({
               {({ pressed }: { pressed: boolean }) => (
                 <>
                   <Text style={[s.catText, !category && { color: C.textDim }]} numberOfLines={1}>{category ?? 'Category'}</Text>
-                  <Chevron open={categoryOpen} pressed={pressed} size="small" />
+                  {category ? (
+                    // One tap clears it, in the chevron's place and at its size.
+                    <PressBtn onPress={onClearCategory} hitSlop={10} noShadow activeOpacity={1} accessibilityLabel="Clear category">
+                      {({ pressed: xPressed }: { pressed: boolean }) => (
+                        <CloseCircleIcon size={ChevronSize.medium} color={C.text} filled={xPressed} fillColor={C.yellow} />
+                      )}
+                    </PressBtn>
+                  ) : (
+                    <Chevron open={categoryOpen} pressed={pressed} />
+                  )}
                 </>
               )}
             </PressBtn>

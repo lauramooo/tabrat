@@ -5,7 +5,7 @@ import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNo
 import { ChevronDownCircleIcon, ChevronUpCircleIcon, PlusCircleIcon, XMarkIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
-import { Card, Divider, Dropdown, DropdownRow, Input, SearchInput } from '@/components/design';
+import { Card, Divider, Dropdown, DropdownRow, Input, SearchInput, ChevronSize } from '@/components/design';
 import { Text, TextInput } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { InputMetrics } from '@/constants/spacing';
@@ -86,7 +86,7 @@ export function RatsField({ names, onChange, myName, links }: {
                 hitSlop={8}
                 activeOpacity={0.7}
               >
-                <PlusCircleIcon color={C.primary} size={15} strokeWidth={1.8} filled={addPressed} />
+                <PlusCircleIcon color={C.primary} size={ChevronSize.medium} strokeWidth={1.8} filled={addPressed} />
               </PressBtn>
             ) : (
               <PressBtn onPress={() => setOpen((o) => !o)} hitSlop={8} activeOpacity={0.7}>
@@ -167,7 +167,7 @@ export function CategoriesField({ categories, onAdd, onRename, onRemove, countUs
             </View>
             {renameCount > 0 && (
               <Text style={s.note}>
-                Renaming this category changes it on every expense that has it ({renameCount} expense{renameCount !== 1 ? 's' : ''}).
+                Also renames it on {renameCount} expense{renameCount !== 1 ? 's' : ''}.
               </Text>
             )}
           </View>
@@ -192,7 +192,7 @@ export function CategoriesField({ categories, onAdd, onRename, onRemove, countUs
             hitSlop={8}
             noShadow
           >
-            <PlusCircleIcon color={C.text} size={15} filled={addPressed} />
+            <PlusCircleIcon color={C.text} size={ChevronSize.medium} filled={addPressed} />
           </PressBtn>
         ) : null}
       </View>

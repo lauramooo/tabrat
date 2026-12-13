@@ -9,7 +9,6 @@ import type { ExtraCharge } from '@/types';
 import { cardCharge, cardMethodName, fmt, paymentMethodOf, rateAndAmount } from '@/utils/calculator';
 import { lightHaptic } from '@/utils/haptics';
 import { Card } from './Card';
-import { CenteredModal } from './CenteredModal';
 import { IconBadge } from './IconBadge';
 import { NoticeCard } from './NoticeCard';
 import { Text } from './Text';
@@ -19,11 +18,9 @@ import { Text } from './Text';
  * the surcharge between the two printed totals, so the bill — and everyone's share of it — adds
  * up to the figure they'll actually be charged. Nothing shows on a bill without one.
  *
- * It's asked outright, in a pop-up, as soon as a scan turns out to print two totals — the choice
- * changes every figure on every tab, so it isn't something to be noticed in passing. After that it
- * stays on the Items tab as a select inside its notice, so which way the bill is being read can be
- * seen and changed where the figures it governs are; it's not on the Split tab at all, since by
- * then it's settled and only in the way.
+ * It's a select inside a notice on the Items tab, so which way the bill is being read can be seen
+ * and changed where the figures it governs are; it's not on the Split tab at all, since by then
+ * it's settled and only in the way.
  */
 
 // Cash and card keep one color each wherever they appear, so the row and the pop-up match.
@@ -87,59 +84,32 @@ export function PaymentMethodRows({ charges, baseTotal, currency, onPick, style 
   );
 }
 
-/** The question itself, put outright as soon as a scan turns out to print two totals. */
-export function PaymentMethodModal({ visible, charges, baseTotal, currency, onPick, onClose }: {
-  visible: boolean;
-  charges: ExtraCharge[];
-  /** The bill total paying cash — i.e. with the card surcharge left out. */
-  baseTotal: number;
-  currency?: string;
-  onPick: (method: 'cash' | 'card') => void;
-  onClose: () => void;
-}) {
-  if (!cardCharge(charges)) return null;
-  return (
-    <CenteredModal visible={visible} onClose={onClose} title={<Text style={s.title}>How are you paying?</Text>}>
-      <PaymentMethodRows charges={charges} baseTotal={baseTotal} currency={currency}
-        onPick={(m) => { onPick(m); onClose(); }} />
-    </CenteredModal>
-  );
-}
-
 /**
  * The choice standing open at the top of the bill: a line for each total the receipt printed, the
  * set one checked. It sits over the line items because it changes every figure under it — a bill
  * read as cash and a bill read as card are two different bills, and which one you're looking at
  * shouldn't have to be remembered from a line of text further down.
  *
- * `ask` also puts it as a pop-up straight away (the bill's choice hasn't been made yet), since a
- * fresh scan's figures are being read before anyone scrolls; `onAsked` says it's been put,
- * answered or not, so it isn't asked twice. Nothing shows on a bill that printed one total.
+ * Nothing pops up: the bill reads as cash until it's changed here. Nothing shows on a bill that
+ * printed one total.
  */
-export function PaymentMethodChooser({ charges, baseTotal, currency, ask, onChange, onAsked, style }: {
+export function PaymentMethodChooser({ charges, baseTotal, currency, onChange, style }: {
   charges: ExtraCharge[];
   /** The bill total paying cash — i.e. with the card surcharge left out. */
   baseTotal: number;
   currency?: string;
-  /** Open the pop-up as soon as there's a choice to make. */
-  ask?: boolean;
   onChange: (method: 'cash' | 'card') => void;
-  onAsked?: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
   const card = cardCharge(charges);
   if (!card) return null;
   const method = paymentMethodOf(charges);
-  // Waving the pop-up away leaves the bill as it stands (cash until they say otherwise), and
-  // counts as having been asked — the select on the page is there to change it.
-  const close = () => { onAsked?.(); };
   const pick = (m: 'cash' | 'card') => { lightHaptic(); onChange(m); };
 
   // The same notice as the service charge over it — both are the restaurant's decision about what
   // this bill comes to — with the choice it's about carried underneath: one line per way of
   // paying, each with what the bill comes to that way. By the time the bill is being read this is
-  // a setting to glance at, not a question; the pop-up that opened on the scan is where the two
-  // totals get laid out side by side and explained.
+  // a setting to glance at, not a question.
   const cardName = cardMethodName(card);
   // 23, not 18: the wallet's artboard is 19×14, so it needs the extra to stand as tall as the
   // megaphone in the notice above it (17×16 at 18). See NoticeCard's icon slot. Outlined in the
@@ -167,8 +137,6 @@ export function PaymentMethodChooser({ charges, baseTotal, currency, ask, onChan
           </View>
         }
       />
-      <PaymentMethodModal visible={!!ask} charges={charges} baseTotal={baseTotal} currency={currency}
-        onPick={onChange} onClose={close} />
     </>
   );
 }
@@ -180,8 +148,8 @@ export function PaymentMethodChooser({ charges, baseTotal, currency, ask, onChan
  * one in force is bold, and the figure sits straight after the label rather than out at the right
  * edge: the two are read as one phrase — "cash, £42" — not as a column of totals to compare.
  */
-function MethodOption({ label, amount, note, chosen, currency, onPress }: {
-  label: string; amount: number; note?: string; chosen: boolean;
+export function MethodOption({ label, amount, note, chosen, currency, onPress }: {
+  label: string; amount?: number; note?: string; chosen: boolean;
   currency?: string; onPress: () => void;
 }) {
   const text = chosen ? s.optionOn : s.optionOff;
@@ -191,7 +159,7 @@ function MethodOption({ label, amount, note, chosen, currency, onPress }: {
         ? <CheckCircleIcon size={16} color={C.text} filled fillColor={C.yellow} />
         : <CircleIcon size={16} color={C.textDim} />}
       <Text style={text}>{label}</Text>
-      <Text style={text}>{fmt(amount, currency)}</Text>
+      {amount !== undefined && <Text style={text}>{fmt(amount, currency)}</Text>}
       {/* What paying this way adds, after the total it's already in — the figure comes first
           because it's what the bill comes to; the uplift only explains it. */}
       {!!note && <Text style={s.rowNote}>{note}</Text>}

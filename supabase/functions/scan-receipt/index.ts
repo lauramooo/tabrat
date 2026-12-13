@@ -114,7 +114,7 @@ function json(body: unknown, status: number) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...corsHeaders } });
 }
 
-async function callAnthropic(anthropicKey: string, base64Image: string, model: string) {
+async function callAnthropic(anthropicKey: string, base64Image: string, model: string, stream = false) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -125,6 +125,7 @@ async function callAnthropic(anthropicKey: string, base64Image: string, model: s
     body: JSON.stringify({
       model,
       max_tokens: MAX_TOKENS,
+      ...(stream ? { stream: true } : {}),
       // Thinking stays on at medium effort: with it off (or at low), long multi-guest receipts
       // came back with standalone upcharge lines dropped, so items stopped summing to the
       // subtotal. MAX_TOKENS has to leave room for it — at 4096 the thinking could use the whole
@@ -146,7 +147,32 @@ async function callAnthropic(anthropicKey: string, base64Image: string, model: s
     const err = await res.json().catch(() => ({}));
     throw new Error((err as { error?: { message?: string } })?.error?.message ?? `Anthropic API error ${res.status}`);
   }
-  return await res.json();
+  return stream ? res : await res.json();
+}
+
+// Sends one streamed Anthropic reply on to the app as it arrives (server-sent events, untouched), and
+// returns the text of the answer, for judging it once it's whole.
+async function pipeStream(res: Response, write: (chunk: Uint8Array) => Promise<void>): Promise<string> {
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    await write(value);
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+      try {
+        const ev = JSON.parse(line.slice(5).trim());
+        if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') text += ev.delta.text ?? '';
+      } catch { /* a line that isn't JSON */ }
+    }
+  }
+  return text;
 }
 
 Deno.serve(async (req) => {
@@ -156,7 +182,7 @@ Deno.serve(async (req) => {
   const authHeader = req.headers.get('Authorization');
   if (!authHeader) return json({ error: 'Missing Authorization header' }, 401);
 
-  let body: { image?: string };
+  let body: { image?: string; stream?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -184,6 +210,38 @@ Deno.serve(async (req) => {
 
   const anthropicKey = Deno.env.get('ANTHROPIC_API_KEY');
   if (!anthropicKey) return json({ error: 'Server is not configured with a shared key' }, 500);
+
+  // Streamed: the app is sent the reply as it's written, so it can show each item as it's read. A
+  // reply that doesn't add up is followed by `retry` and the stronger model's, which replaces it.
+  if (body.stream) {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    const encoder = new TextEncoder();
+    const write = (chunk: Uint8Array) => writer.write(chunk);
+    (async () => {
+      try {
+        const firstRes = await callAnthropic(anthropicKey, base64Image, HAIKU_MODEL, true) as Response;
+        const firstText = await pipeStream(firstRes, write);
+        const firstParsed = tryExtractReceipt({ content: [{ type: 'text', text: firstText }] });
+        if (!(firstParsed && isReceiptSane(firstParsed))) {
+          try {
+            const retryRes = await callAnthropic(anthropicKey, base64Image, SONNET_MODEL, true) as Response;
+            await write(encoder.encode('data: {"type":"retry"}\n\n'));
+            await pipeStream(retryRes, write);
+          } catch { /* keep the first read */ }
+        }
+      } catch (e) {
+        const message = e instanceof Error ? e.message : 'Unknown error';
+        await write(encoder.encode(`data: ${JSON.stringify({ type: 'error', error: { message } })}\n\n`)).catch(() => {});
+      } finally {
+        await writer.close().catch(() => {});
+      }
+    })();
+    return new Response(readable, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', ...corsHeaders },
+    });
+  }
 
   try {
     const first = await callAnthropic(anthropicKey, base64Image, HAIKU_MODEL);

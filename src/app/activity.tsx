@@ -133,7 +133,7 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   content: { paddingTop: 12, paddingBottom: Spacing.xxxl },
   section: { marginBottom: Spacing.xxxl },
-  label: { marginHorizontal: Spacing.screen, marginBottom: 10 },
+  label: { marginHorizontal: Spacing.screen, marginBottom: Spacing.sm },
   list: { gap: 8, paddingHorizontal: Spacing.screen },
   divider: { marginHorizontal: Spacing.screen, marginBottom: Spacing.xxxl },
   // Marks something new that somebody else did.

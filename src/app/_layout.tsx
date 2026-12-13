@@ -7,6 +7,7 @@ import {
   Poppins_700Bold,
   Poppins_900Black,
 } from '@expo-google-fonts/poppins';
+import { DMMono_400Regular, DMMono_500Medium } from '@expo-google-fonts/dm-mono';
 import { useFonts } from 'expo-font';
 import * as Linking from 'expo-linking';
 import * as SplashScreen from 'expo-splash-screen';
@@ -94,6 +95,9 @@ function markIntroSeen() {
   try { window.sessionStorage.setItem(INTRO_SEEN_KEY, '1'); } catch {}
 }
 
+// The bill's tabs (see the Stack below).
+const BILL_SHEET = { headerShown: false, presentation: 'transparentModal', animation: 'none' } as const;
+
 export default function RootLayout() {
   const router = useRouter();
   const [fontsLoaded] = useFonts({
@@ -102,6 +106,8 @@ export default function RootLayout() {
     Poppins_500Medium,
     Poppins_600SemiBold,
     Poppins_700Bold,
+    DMMono_400Regular,
+    DMMono_500Medium,
   });
 
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -148,8 +154,10 @@ export default function RootLayout() {
   }, [openedUrl]);
 
   useEffect(() => {
-    if (fontsLoaded) SplashScreen.hideAsync().catch(() => {});
-  }, [fontsLoaded]);
+    // While the opening screen is up, it takes the splash away itself, once its picture is drawn
+    // over it; hiding it any sooner shows a blank frame and the logo jumping in.
+    if (fontsLoaded && introDone) SplashScreen.hideAsync().catch(() => {});
+  }, [fontsLoaded, introDone]);
 
   useEffect(() => {
     getStorageItem(WELCOME_SEEN_KEY).then((v) => setWelcomeSeen(!!v));
@@ -159,9 +167,13 @@ export default function RootLayout() {
   // decide whether to show the sign-in gate or the app. Also drives the pull-on-login/
   // guest-migration sync in the background once signed in.
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    let signedInUser: string | undefined;
+    supabase.auth.getSession().then(({ data }) => { signedInUser = data.session?.user.id; setSession(data.session); });
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
-      if (event === 'SIGNED_IN') justSignedIn.current = true;
+      // Supabase repeats SIGNED_IN whenever the browser tab regains focus; that's the same person
+      // still signed in, not a fresh sign-in, so it mustn't send them back to the home screen.
+      if (event === 'SIGNED_IN' && s?.user.id !== signedInUser) justSignedIn.current = true;
+      signedInUser = s?.user.id;
       setSession(s);
     });
     const stopSync = bootstrapAuthSync();
@@ -282,24 +294,20 @@ export default function RootLayout() {
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="settings" options={{ title: 'Settings', presentation: 'modal' }} />
-          {/* A bill's five steps are tabs of one page, not five pages: moving between them
-              replaces the screen, so without this each tap slid in like a whole new screen.
-              Same reasoning as trip/home Balance below. */}
-          <Stack.Screen name="upload" options={{ title: 'Upload', animation: 'none' }} />
-          <Stack.Screen name="review" options={{ title: 'Review items', animation: 'none' }} />
-          <Stack.Screen name="people" options={{ title: 'Add rats', animation: 'none' }} />
-          <Stack.Screen name="assign" options={{ title: 'Assign items', animation: 'none' }} />
-          <Stack.Screen name="summary" options={{ title: 'Summary', animation: 'none' }} />
+          {/* A bill's four steps are tabs of one page, not four pages: moving between them
+              replaces the screen, so without animation: 'none' each tap slid in like a whole new screen.
+              The page is a full-height card over wherever the bill was opened from (BillSheet in
+              FlowSteps), which animates itself, rising in and dropping out, like group-expense below. */}
+          <Stack.Screen name="(bill)" options={BILL_SHEET} />
           <Stack.Screen name="activity" options={{ title: 'Activity' }} />
           <Stack.Screen name="trip/new" options={{ title: 'New trip' }} />
           <Stack.Screen name="trip/[id]" options={{ title: 'Trips', headerBackTitle: 'Trips' }} />
           {/* The Balance tab of a trip/home — switching tabs is instant, not a slide to a new page. */}
           <Stack.Screen name="trip/balance" options={{ animation: 'none' }} />
           <Stack.Screen name="home/balance" options={{ animation: 'none' }} />
-          {/* A pop-up over the group's page (FullModal), fading in like every modal. */}
-          <Stack.Screen name="group-expense" options={{ headerShown: false, presentation: 'transparentModal', animation: 'fade' }} />
+          {/* A sheet over the group's page (FullModal): it animates itself, rising in and dropping out. */}
+          <Stack.Screen name="group-expense" options={{ headerShown: false, presentation: 'transparentModal', animation: 'none' }} />
           <Stack.Screen name="trip/edit-categories" options={{ title: 'Edit categories' }} />
-          <Stack.Screen name="expense-entry" options={{ title: 'New expense' }} />
           <Stack.Screen name="home/new" options={{ title: 'New home' }} />
           <Stack.Screen name="home/[id]" options={{ title: 'Home' }} />
           <Stack.Screen name="home/edit-categories" options={{ title: 'Edit categories' }} />

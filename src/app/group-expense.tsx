@@ -5,10 +5,10 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { BillCard } from '@/components/BillCard';
 import { useExpenseForm } from '@/components/ExpenseForm';
 import { ReceiptIcon, TrashIcon } from '@/components/FigmaIcons';
-import { PressBtn } from '@/components/PressBtn';
-import { Button, ConfirmModal, FullModal, KeyboardAwareScrollView } from '@/components/design';
+import { Button, ConfirmModal, FullModal, KeyboardAwareScrollView, useSheetRise } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import type { SplitRecord } from '@/types';
@@ -18,8 +18,8 @@ import { billFitsGroup } from '@/utils/sortPeople';
 import { useMyBalances } from '@/utils/useMyBalances';
 
 // A trip or home expense as a full pop-up over the group's page: editing one (`expenseId`), or
-// `mode: 'link'` for the bills already split that can be linked in. Adding one is the group's Add
-// expense card (AddExpenseMenu), which grows to this same size and shape with Show more.
+// `mode: 'link'` for the bills already split that can be linked in. Both are the group's Add expense
+// sheet (AddExpenseMenu) as it is grown with Show more: full width, rising from the bottom.
 export default function GroupExpenseScreen() {
   const { tripId, homeId, expenseId, mode } = useLocalSearchParams<{
     tripId?: string; homeId?: string; expenseId?: string; mode?: string;
@@ -31,11 +31,13 @@ export default function GroupExpenseScreen() {
   const trip = trips.find((t) => t.id === tripId);
   const home = homes.find((h) => h.id === homeId);
 
-  // Back to the trip or home this was opened from; the replace is only for a cold deep link.
-  const goBack = () => {
+  // The sheet rises on opening and drops before going back to the trip or home this was opened
+  // from; the replace is only for a cold deep link.
+  const sheet = useSheetRise();
+  const goBack = () => sheet.close(() => {
     if (router.canGoBack()) router.back();
     else router.replace({ pathname: homeId ? '/home/[id]' : '/trip/[id]', params: { id: homeId ?? tripId! } } as any);
-  };
+  });
   const form = useExpenseForm({ tripId, homeId, expenseId, onDone: goBack });
 
   // Standalone bills that can be linked in. For a trip, only those where everyone on the bill is on
@@ -57,7 +59,7 @@ export default function GroupExpenseScreen() {
 
   if (mode === 'link') {
     return (
-      <FullModal title="Link a bill" onClose={goBack}>
+      <FullModal title="From my bills" enter={sheet.enter} onClose={goBack}>
         <ScrollView style={s.scroll} contentContainerStyle={s.linkList} showsVerticalScrollIndicator={false}>
           <Text style={s.linkHint}>
             {home ? 'Bills you have already split.' : 'Bills where all rats are on this trip. Anyone already marked settled stays settled.'}
@@ -78,12 +80,7 @@ export default function GroupExpenseScreen() {
   }
 
   return (
-    <FullModal title="Edit expense" onClose={goBack}
-      right={!!expenseId && (
-        <PressBtn onPress={() => setConfirmDelete(true)} activeOpacity={0.5} hitSlop={12} accessibilityLabel="Delete expense">
-          <TrashIcon color={C.text} size={20} />
-        </PressBtn>
-      )}>
+    <FullModal title="Edit expense" enter={sheet.enter} onClose={goBack}>
       <View style={s.scroll}>
         <KeyboardAwareScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {form.basics()}
@@ -93,6 +90,11 @@ export default function GroupExpenseScreen() {
       </View>
       {form.errorText}
       <View style={s.footer}>
+        {/* PayModal's Delete and Save pair. */}
+        {!!expenseId && (
+          <Button variant="destructive" size="small" label="Delete" icon={<TrashIcon color={C.text} size={13} />}
+            onPress={() => setConfirmDelete(true)} />
+        )}
         <Button variant="primary" size="small" label="Update" onPress={form.save} />
       </View>
 
@@ -113,7 +115,7 @@ export default function GroupExpenseScreen() {
 const s = StyleSheet.create({
   scroll: { flex: 1 },
   fade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 28, pointerEvents: 'none' },
-  footer: { flexDirection: 'row', justifyContent: 'flex-end' },
+  footer: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.sm },
 
   // Link a bill
   linkList: { paddingVertical: 4, gap: 8 },

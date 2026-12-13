@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { CHEESE, CHEESE_RATIO } from '@/components/AppTitle';
-import { CheckCircleIcon, ReadingRatArt, ScissorIcon } from '@/components/FigmaIcons';
+import { CheckCircleIcon, ScissorIcon } from '@/components/FigmaIcons';
+import { ReadingRat } from '@/components/ReadingRat';
 import { PressBtn } from '@/components/PressBtn';
 import { fmt } from '@/utils/calculator';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { Text } from '@/components/design/Text';
 
@@ -87,31 +89,10 @@ const SCAN_LINE_H = 3;
 const SCAN_GLOW_H = 28;
 // Drawn at the scale of Home's balance card rat (RatPeekBodyArt at 150 wide): their eyes and heads
 // come out the same size on screen.
-const READING_RAT_W = 212;
-// The items found so far, newest last; only the latest few fit over the photo.
-const FOUND_SHOWN = 5;
+const READING_RAT_W = 230;
 
 /** A line item the scan has found so far. */
 export type FoundItem = { name: string; price: number };
-
-// The rat reading the receipt: its eyes run along a line, then flick back to start the next.
-function ReadingRat() {
-  const pupil = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    // The pupil is an SVG prop, which the native driver can't animate.
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pupil, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.sin), useNativeDriver: false }),
-        Animated.delay(250),
-        Animated.timing(pupil, { toValue: 0, duration: 260, easing: Easing.out(Easing.quad), useNativeDriver: false }),
-        Animated.delay(350),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pupil]);
-  return <ReadingRatArt width={READING_RAT_W} pupil={pupil} fillColor={C.homeBg} paperColor={C.tripBg} eyeColor={C.white} tongueColor={C.error} />;
-}
 
 // One found item, sliding in as it's found.
 function FoundChip({ item, currency }: { item: FoundItem; currency?: string }) {
@@ -129,17 +110,9 @@ function FoundChip({ item, currency }: { item: FoundItem; currency?: string }) {
   );
 }
 
-// Sits over the receipt photo while it's being read: dims the photo, sweeps a glowing scan line
-// up and down `frame` (the crop box, so it scans what's actually being sent), lists the items found
-// so far in the corner, and has the rat reading in the other. Absorbs touches so the crop handles
-// can't move mid-scan. What it's doing is said under the photo, by ScanStatus.
-export function ScanningOverlay({ frame, found = [], currency }: {
-  frame: { top: number; left: number; width: number; height: number };
-  found?: FoundItem[];
-  currency?: string;
-}) {
+// The scan line sweeping up and down its parent (which should clip), over the shrunken receipt.
+export function ScanSweep({ height }: { height: number }) {
   const sweep = useRef(new Animated.Value(0)).current;
-
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
@@ -150,31 +123,48 @@ export function ScanningOverlay({ frame, found = [], currency }: {
     loop.start();
     return () => loop.stop();
   }, [sweep]);
-
-  const lineY = sweep.interpolate({ inputRange: [0, 1], outputRange: [0, Math.max(0, frame.height - SCAN_LINE_H)] });
-  const shown = found.slice(-FOUND_SHOWN);
-  const firstShown = found.length - shown.length;
-
+  const lineY = sweep.interpolate({ inputRange: [0, 1], outputRange: [0, Math.max(0, height - SCAN_LINE_H)] });
   return (
-    <View style={[StyleSheet.absoluteFill, s.scanDim]} onStartShouldSetResponder={() => true}>
-      <View style={[s.scanFrame, frame]}>
-        <Animated.View style={[s.scanLineWrap, { transform: [{ translateY: lineY }] }]}>
-          <LinearGradient colors={[`${C.yellow}00`, `${C.yellow}55`]} style={s.scanGlow} />
-          <View style={s.scanLine} />
-          <LinearGradient colors={[`${C.yellow}55`, `${C.yellow}00`]} style={s.scanGlow} />
-        </Animated.View>
-      </View>
-      <View style={s.foundList} pointerEvents="none">
-        {shown.map((item, i) => <FoundChip key={firstShown + i} item={item} currency={currency} />)}
-      </View>
-      <View style={s.rat} pointerEvents="none">
-        <ReadingRat />
-      </View>
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Animated.View style={[s.scanLineWrap, { transform: [{ translateY: lineY }] }]}>
+        <LinearGradient colors={[`${C.yellow}00`, `${C.yellow}55`]} style={s.scanGlow} />
+        <View style={s.scanLine} />
+        <LinearGradient colors={[`${C.yellow}55`, `${C.yellow}00`]} style={s.scanGlow} />
+      </Animated.View>
+    </View>
+  );
+}
+
+/** Every item the scan has found so far, newest at the bottom, each sliding in as it's read. */
+export function FoundList({ found, currency, bottomRoom = 0 }: { found: FoundItem[]; currency?: string; bottomRoom?: number }) {
+  const ref = useRef<ScrollView>(null);
+  // The top fade only comes in as rows scroll up under it, so the first row isn't faded.
+  const [scrolled, setScrolled] = useState(0);
+  return (
+    <View style={s.foundScroll}>
+      <ScrollView ref={ref} style={s.foundScroll} contentContainerStyle={[s.foundList, { paddingBottom: bottomRoom }]}
+        onContentSizeChange={() => ref.current?.scrollToEnd({ animated: true })} showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16} onScroll={(e) => setScrolled(e.nativeEvent.contentOffset.y)}>
+        {found.map((item, i) => <FoundChip key={i} item={item} currency={currency} />)}
+      </ScrollView>
+      {/* Rows fade out at both edges rather than being cut off. */}
+      <LinearGradient pointerEvents="none" colors={[C.bg, `${C.bg}00`]} style={[s.fadeTop, { opacity: Math.min(1, Math.max(0, scrolled / FADE_H)) }]} />
+      <LinearGradient pointerEvents="none" colors={[`${C.bg}00`, C.bg]} style={[s.fadeBottom, { height: Math.max(FADE_H, bottomRoom * 0.7) }]} />
+    </View>
+  );
+}
+
+/** The reading rat, pinned to the bottom right of whatever it's placed in. */
+export function PinnedRat() {
+  return (
+    <View style={s.rat} pointerEvents="none">
+      <ReadingRat width={READING_RAT_W} />
     </View>
   );
 }
 
 const CHEESE_H = 24;
+const FADE_H = 28;
 
 // Three cheeses hopping one after another: the loading line under the scan.
 function CheeseLoader() {
@@ -205,15 +195,15 @@ function CheeseLoader() {
 }
 
 /** Under the photo while it's scanned: what the rat is up to, and the cheese. */
-export function ScanStatus() {
+export function ScanStatus({ align = 'center' }: { align?: 'center' | 'left' }) {
   const [step, setStep] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setStep((n) => Math.min(n + 1, SCAN_TITLES.length - 1)), SCAN_TITLE_MS);
     return () => clearInterval(id);
   }, []);
   return (
-    <View style={s.status}>
-      <Text style={s.statusTitle}>{SCAN_TITLES[step]}</Text>
+    <View style={[s.status, align === 'left' && s.statusLeft]}>
+      <Text style={[s.statusTitle, align === 'left' && s.statusTitleLeft]}>{SCAN_TITLES[step]}</Text>
       <CheeseLoader />
     </View>
   );
@@ -229,8 +219,6 @@ export function ScanPreviewDot({ onPress, style }: { onPress: () => void; style?
 }
 
 const s = StyleSheet.create({
-  scanDim: { backgroundColor: `${C.primary}40` },
-  scanFrame: { position: 'absolute', overflow: 'hidden' },
   scanLineWrap: { position: 'absolute', left: 0, right: 0, top: -SCAN_GLOW_H },
   scanGlow: { height: SCAN_GLOW_H },
   scanLine: {
@@ -241,7 +229,10 @@ const s = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 0 },
   },
-  foundList: { position: 'absolute', top: 12, right: 12, left: 12, alignItems: 'flex-end', gap: 6 },
+  foundScroll: { flex: 1 },
+  fadeTop: { position: 'absolute', top: 0, left: 0, right: 0, height: FADE_H },
+  fadeBottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
+  foundList: { alignItems: 'flex-start', gap: 6, paddingTop: 16 },
   foundChip: {
     flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%',
     backgroundColor: C.bg, borderRadius: 999, borderWidth: 1.5, borderColor: C.text,
@@ -249,9 +240,11 @@ const s = StyleSheet.create({
   },
   foundName: { flexShrink: 1, color: C.text, fontFamily: 'Poppins_600SemiBold', fontSize: 13 },
   foundPrice: { color: C.text, fontFamily: 'Poppins_600SemiBold', fontSize: 13 },
-  rat: { position: 'absolute', left: 0, right: 0, bottom: -6, alignItems: 'center' },
+  rat: { position: 'absolute', right: -Spacing.screen / 2, bottom: -6 },
   status: { alignItems: 'center', gap: 10 },
+  statusLeft: { alignItems: 'flex-start', flex: 1 },
   statusTitle: { ...Type.h3, color: C.text, textAlign: 'center' },
+  statusTitleLeft: { textAlign: 'left' },
   cheeseRow: { flexDirection: 'row', gap: 6, height: CHEESE_H + 10, alignItems: 'flex-end' },
   previewDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.error },
   card: {

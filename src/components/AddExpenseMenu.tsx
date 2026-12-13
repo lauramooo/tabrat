@@ -1,26 +1,25 @@
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Animated, Easing, Modal, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useExpenseForm } from '@/components/ExpenseForm';
 import { CameraIcon, LinkIcon, PlusCircleIcon } from '@/components/FigmaIcons';
-import { PressBtn } from '@/components/PressBtn';
 import {
-  Button, Chevron, FULL_MODAL_MAX_WIDTH, fullModalFrame, IconBadge, ItemCaption, ItemCard, KeyboardAwareScrollView,
-  ModalBackdrop, ModalHeaderRow, modalTitleStyle,
+  Button, ChevronSize, DetailsToggle, KeyboardAwareScrollView,
+  ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise,
 } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
-import { Radius, Spacing } from '@/constants/spacing';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { useKeyboardOverlap } from '@/utils/keyboard';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
 
 /**
- * A trip or home's footer — its Add expense button — and what that opens: the page dims, and an Add expense card
- * (amount, name, category) saves it split equally between everyone, paid by the user, dated today;
- * under it, the other ways to add — itemize a bill from a receipt, or link a bill already split.
+ * A trip or home's footer — its Add expense button — and what that opens: the page dims, and an Add expense
+ * sheet rises from the bottom (amount, name, category) to save it split equally between everyone, paid by the
+ * user, dated today; under it, the other ways to add — scan a receipt, or pick a bill from My bills.
  * Tapping outside closes it.
  */
 export function AddExpenseMenu({ tripId, homeId }: { tripId?: string; homeId?: string }) {
@@ -31,22 +30,22 @@ export function AddExpenseMenu({ tripId, homeId }: { tripId?: string; homeId?: s
     // The page's footer, the same on a trip and a home (the button centred in it).
     <View style={s.footer}>
       {/* Hidden while the menu's open, so it doesn't show through the dimmed page. */}
-      <Button variant="primary" size="big" label="Add expense" icon={<PlusCircleIcon color={C.text} size={18} />}
+      <Button variant="primary" size="big" label="Add expense" icon={<PlusCircleIcon color={C.text} size={ChevronSize.medium} />}
         style={open && s.hidden} onPress={() => { mediumHaptic(); setSession((n) => n + 1); setOpen(true); }} />
       <AddExpenseCard key={session} visible={open} onClose={() => setOpen(false)} tripId={tripId} homeId={homeId} />
     </View>
   );
 }
 
-type Frame = { x: number; y: number; w: number; h: number };
-// small: the card in its place, the other ways to add under it. big: as tall as the screen allows, with
-// the rest of the form (FullModal's size and place). Growing and shrinking move between the two.
+// small: the sheet at its own height, the other ways to add above it. big: as tall as the screen allows,
+// with the rest of the form. Growing and shrinking move between the two.
 type Stage = 'small' | 'growing' | 'big' | 'shrinking';
 
 /**
- * Show more grows this same card, nothing remounted, so the amount, name and category stay put (and
- * keep the keyboard) while the card stretches to the full pop-up's frame and the rest fades in under
- * them; a trip's currency slides in beside the amount. Show less runs it backwards.
+ * A sheet that rises from the bottom, with the other ways to add — scan a receipt, a bill from My bills — at
+ * the bottom of it, under an 'or'. Show more grows this same sheet upward, nothing remounted, so the amount, name and category
+ * stay put (and keep the keyboard) while the rest fades in under them and the other ways to add are
+ * pushed up off the screen; a trip's currency slides in beside the amount. Show less runs it backwards.
  */
 function AddExpenseCard({ visible, onClose, tripId, homeId }: {
   visible: boolean; onClose: () => void; tripId?: string; homeId?: string;
@@ -56,28 +55,25 @@ function AddExpenseCard({ visible, onClose, tripId, homeId }: {
   const overlap = useKeyboardOverlap();
   const win = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const form = useExpenseForm({ tripId, homeId, onDone: onClose });
+
+  // 0 → 1 as it opens: the page dims and the sheet rises; back to 0 to close.
+  const { enter, close: drop } = useSheetRise(visible);
+  const close = () => drop(onClose);
+  const form = useExpenseForm({ tripId, homeId, onDone: close });
 
   const [stage, setStage] = useState<Stage>('small');
   const [anim] = useState(() => new Animated.Value(0));
-  // The card's height when small, and where its column sits (window coordinates: the backdrop fills the window).
+  // The sheet's height when small (measured), and when big: up to just under the status bar.
   const [smallH, setSmallH] = useState(0);
-  const [col, setCol] = useState({ x: 0, y: 0, w: 0 });
-  // While it moves: the big frame it's going to or from (the small one is always the column's top).
-  const [path, setPath] = useState<Frame | null>(null);
+  // The 'or' row and the two ways to add under it, when small.
+  const [othersH, setOthersH] = useState(0);
+  const bigH = win.height - insets.top - Spacing.md - overlap;
   const scrollRef = useRef<ScrollView>(null);
 
-  // The card's frames, relative to its column: small at the column's top, big at FullModal's frame.
-  const smallFrame = (): Frame => ({ x: 0, y: 0, w: col.w, h: smallH });
-  const bigFrame = (): Frame => {
-    const f = fullModalFrame(win, insets, overlap);
-    return { x: f.x - col.x, y: f.y - col.y, w: f.w, h: f.h };
-  };
   // anim runs 0 → 1 growing and 1 → 0 shrinking: 0 is small, 1 is big.
   const run = (toValue: 0 | 1, next: Stage) => {
-    setPath(bigFrame());
     Animated.timing(anim, { toValue, duration: 260, easing: Easing.inOut(Easing.cubic), useNativeDriver: false })
-      .start(() => { setStage(next); setPath(null); });
+      .start(() => setStage(next));
   };
   const showMore = () => {
     selectionHaptic();
@@ -97,7 +93,7 @@ function AddExpenseCard({ visible, onClose, tripId, homeId }: {
     selectionHaptic();
     onClose();
     if (homeId) startHomeEntry(homeId); else startTripEntry(tripId!);
-    router.push('/upload');
+    router.push('/review');
   };
   const linkBill = () => {
     selectionHaptic();
@@ -106,29 +102,33 @@ function AddExpenseCard({ visible, onClose, tripId, homeId }: {
   };
 
   const small = stage === 'small';
-  const between = (a: number, b: number) => anim.interpolate({ inputRange: [0, 1], outputRange: [a, b] });
-  // Once it's left its place the card is drawn over it (a spacer keeps the column as it was, so the
-  // way back lands exactly): moving between the two frames, or held at the big one.
-  const sm = smallFrame();
-  const moving = path && {
-    position: 'absolute' as const,
-    left: between(sm.x, path.x), top: between(sm.y, path.y), width: between(sm.w, path.w), height: between(sm.h, path.h),
-  };
-  const big = bigFrame();
-  const held = stage === 'big' && { position: 'absolute' as const, left: big.x, top: big.y, width: big.w, height: big.h };
+  // Where it's heading: the toggle's label flips the moment it's tapped, not once the sheet's done moving.
+  const toSmall = small || stage === 'shrinking';
+  // Small, the sheet takes its own height; moving, it runs between that and the big one; big, it holds there.
+  const height = small ? undefined
+    : stage === 'big' ? bigH
+    : anim.interpolate({ inputRange: [0, 1], outputRange: [smallH, bigH] });
   // The rest of the form comes in over the second half, and goes over the first half of the way back.
   const detailsOpacity = anim.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 0, 1] });
-  const othersOpacity = anim.interpolate({ inputRange: [0, 0.3], outputRange: [1, 0], extrapolate: 'clamp' });
+  const othersOpacity = anim.interpolate({ inputRange: [0, 0.6], outputRange: [1, 0], extrapolate: 'clamp' });
+  // The other ways to add fold away as the sheet grows: their height goes with it, so the form above
+  // them keeps its room instead of jumping when they leave.
+  const othersHeight = small || !othersH ? undefined : anim.interpolate({ inputRange: [0, 1], outputRange: [othersH, 0] });
+  const rise = enter.interpolate({ inputRange: [0, 1], outputRange: [win.height, 0] });
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={small ? onClose : showLess}>
-      <ModalBackdrop style={s.backdrop} onPress={small ? onClose : () => {}}>
-        <View style={s.column} onLayout={(e) => { const l = e.nativeEvent.layout; setCol({ x: l.x, y: l.y, w: l.width }); }}>
-          {!small && <View style={{ height: smallH }} />}
-          {/* Claims its own taps, so a tap inside it doesn't reach the backdrop and close it. */}
-          <Animated.View style={[s.card, moving || held]} onStartShouldSetResponder={() => true}
+    <Modal visible={visible} transparent animationType="none" onRequestClose={small ? close : showLess}>
+      {/* The backdrop itself does nothing on a tap: a tap inside the sheet (a field, the amount) would
+          bubble up to it and close the sheet. Closing is this dim layer's job, a sibling behind the sheet. */}
+      <ModalBackdrop style={s.backdrop} onPress={() => {}}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={small ? close : undefined}>
+          <Animated.View style={[StyleSheet.absoluteFill, s.dim, { opacity: enter }]} />
+        </Pressable>
+        {/* Pinned to the bottom: as the sheet grows, it pushes the other ways to add up and off the top. */}
+        <Animated.View style={[s.column, { transform: [{ translateY: rise }] }]} pointerEvents="box-none">
+          <Animated.View style={[sheetCardStyle, { paddingBottom: (overlap > 0 ? 0 : insets.bottom) + Spacing.xl }, height !== undefined && { height }]}
             onLayout={small ? (e) => setSmallH(e.nativeEvent.layout.height) : undefined}>
-            <ModalHeaderRow title={<Text style={modalTitleStyle}>Add expense</Text>} onClose={onClose} />
+            <ModalHeaderRow title={<Text style={modalTitleStyle}>Add expense</Text>} onClose={close} />
             <KeyboardAwareScrollView ref={scrollRef} style={!small && s.fill} scrollEnabled={stage === 'big'}
               keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
               {form.basics({ currencyReveal: anim, onSubmitName: small ? form.save : undefined })}
@@ -137,32 +137,33 @@ function AddExpenseCard({ visible, onClose, tripId, homeId }: {
             {stage === 'big' && form.errorText}
             {/* The Edit item pop-up's button row: a small Add on the right, and Show more / less across from it. */}
             <View style={s.actions}>
-              {/* The gift picker's muted toggle, with its small chevron. */}
-              <PressBtn style={s.toggle} onPress={small ? showMore : stage === 'big' ? showLess : undefined}
-                activeOpacity={0.7} noShadow hitSlop={8}>
-                {({ pressed }: { pressed: boolean }) => (
-                  <>
-                    <Text style={s.toggleText}>{small || stage === 'growing' ? 'SHOW MORE' : 'SHOW LESS'}</Text>
-                    <Chevron open={!(small || stage === 'growing')} pressed={pressed} color={C.textSub} size="small" />
-                  </>
-                )}
-              </PressBtn>
+              <DetailsToggle open={!toSmall} onPress={small ? showMore : stage === 'big' ? showLess : undefined} />
               <Button variant="primary" size="small" label="Add" disabled={!form.canSave} onPress={form.save} />
             </View>
+            {/* The other ways to add, out of the keyboard's way while typing: an 'or', then the two side by side. */}
+            {overlap === 0 && (
+              <Animated.View style={[s.others, { opacity: othersOpacity }, othersHeight !== undefined && { height: othersHeight }]}
+                pointerEvents={small ? 'auto' : 'none'}
+                onLayout={small ? (e) => setOthersH(e.nativeEvent.layout.height) : undefined}>
+                <View style={s.orRow}>
+                  <View style={s.orLine} />
+                  <Text style={s.orText}>OR</Text>
+                  <View style={s.orLine} />
+                </View>
+                <View style={s.ways}>
+                  <View style={s.way}>
+                    <Button variant="secondary" size="small" label="Scan receipt" onPress={itemize}
+                      icon={<CameraIcon color={C.text} size={16} />} />
+                  </View>
+                  <View style={s.way}>
+                    <Button variant="secondary" size="small" label="From my bills" onPress={linkBill}
+                      icon={<LinkIcon color={C.text} size={16} />} />
+                  </View>
+                </View>
+              </Animated.View>
+            )}
           </Animated.View>
-          {/* The other ways to add, out of the way of the keyboard while typing: Home's bill cards. */}
-          {overlap === 0 && (
-            <Animated.View style={[s.others, { opacity: othersOpacity }]} pointerEvents={small ? 'auto' : 'none'}>
-              <Text style={s.or}>or</Text>
-              <ItemCard title="Itemize a bill" sub={<ItemCaption>Snap it · each pays for what they had</ItemCaption>}
-                badge={<IconBadge bg={C.billBg}><CameraIcon color={C.billFg} size={16} /></IconBadge>}
-                pressBorderColor={C.billBg} onPress={itemize} />
-              <ItemCard title="Link a bill" sub={<ItemCaption>Add one from My bills</ItemCaption>}
-                badge={<IconBadge bg={C.homeBg}><LinkIcon color={C.homeFg} size={16} /></IconBadge>}
-                pressBorderColor={C.homeBg} onPress={linkBill} />
-            </Animated.View>
-          )}
-        </View>
+        </Animated.View>
         {form.categoryList}
       </ModalBackdrop>
     </Modal>
@@ -172,16 +173,18 @@ function AddExpenseCard({ visible, onClose, tripId, homeId }: {
 const s = StyleSheet.create({
   footer: { paddingHorizontal: Spacing.screen, paddingVertical: 12 },
   hidden: { opacity: 0 },
-  // CenteredModal's backdrop, column and card, at FullModal's width.
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: Spacing.xxl },
-  column: { flexShrink: 1, width: '100%', maxWidth: FULL_MODAL_MAX_WIDTH },
-  card: { flexShrink: 1, backgroundColor: C.bg, width: '100%', borderRadius: Radius.xl, padding: Spacing.xl, gap: 12, overflow: 'hidden' },
+  // CenteredModal's dim, faded in on its own; the sheet sits on the bottom edge, full width.
+  backdrop: { flex: 1, justifyContent: 'flex-end' },
+  dim: { backgroundColor: 'rgba(0,0,0,0.45)' },
+  column: { width: '100%' },
   fill: { flex: 1 },
   // The Edit item pop-up's button row.
   actions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
-  toggle: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 },
-  toggleText: { ...Type.fieldLabel, color: C.textSub },
-  // Home's bills list.
-  others: { gap: Spacing.sm, marginTop: Spacing.xl },
-  or: { ...Type.cardTitle, color: C.bg, textAlign: 'center', marginBottom: Spacing.xs },
+  // The other ways to add, under the button row.
+  others: { overflow: 'hidden', gap: Spacing.md, paddingTop: Spacing.md },
+  orRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: C.border },
+  orText: { ...Type.fieldLabel, color: C.textSub },
+  ways: { flexDirection: 'row', gap: Spacing.sm },
+  way: { flex: 1, alignItems: 'center' },
 });

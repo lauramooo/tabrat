@@ -53,7 +53,7 @@ export function Button({
       bold = pressed;
       break;
     case 'secondary':
-      bg = pressed ? C.card : 'transparent';
+      bg = pressed ? C.yellow : 'transparent';
       borderWidth = 1.5;
       bold = pressed;
       break;

@@ -1,24 +1,27 @@
 import { PressBtn } from '@/components/PressBtn';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { ProgressBar } from 'react-native-paper';
-import { Button, Card, Chevron } from '@/components/design';
-import { BillHeader, BillSwipe, FlowSteps } from '@/components/FlowSteps';
-import { ScissorIcon } from '@/components/FigmaIcons';
+import { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { AddRats } from '@/components/AddRats';
+import { Button, Card, FieldLabel, ChevronSize, Chevron, DROPDOWN_REVEAL, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
+import { BillHeader, BillSheet, BillSwipe, FlowSteps, ReceiptButton, ScanReceiptButton } from '@/components/FlowSteps';
+import { WalletPaidIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { itemDetailLabels } from '@/utils/items';
-import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
 import { fmt } from '@/utils/calculator';
 import { errorHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 
-const ITEM_CATEGORIES = ['All', 'Drinks', 'Apps', 'Mains', 'Dessert', 'Sides', 'Other'];
+type SplitMode = 'item' | 'even';
+const SPLIT_MODES: { value: SplitMode; label: string }[] = [
+  { value: 'item', label: 'By item' },
+  { value: 'even', label: 'Equally' },
+];
+
 
 export default function AssignScreen() {
   const router = useRouter();
@@ -27,30 +30,23 @@ export default function AssignScreen() {
     toggleAssignment, setItemAssignees, splitItemQtyAssigned,
   } = useSplitStore();
 
-  const myName = useMyName();
-  const sortedPeople = sortWithMeFirst(people, myName);
+  const sortedPeople = people; // the order they were added, which is how they sat
   const [error, setError] = useState<string | null>(null);
-  const [activeCategory, setActiveCategory] = useState('All');
 
   // Local expand state — subAssigns[itemId][unitIdx] = personId[]
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [subAssigns, setSubAssigns] = useState<Record<string, string[][]>>({});
 
+  // The open card (one rat set per unit) and the closed card (one rat set for the whole item)
+  // each keep their own picks, and whichever is showing is the one that counts.
   const toggleExpand = (itemId: string, qty: number) => {
     selectionHaptic();
     setExpanded((prev) => {
       const next = new Set(prev);
-      if (next.has(itemId)) {
-        next.delete(itemId);
-      } else {
-        next.add(itemId);
-        setSubAssigns((s) => {
-          if (s[itemId]) return s;
-          return { ...s, [itemId]: Array.from({ length: qty }, () => []) };
-        });
-      }
+      if (next.has(itemId)) next.delete(itemId); else next.add(itemId);
       return next;
     });
+    setSubAssigns((s) => (s[itemId] ? s : { ...s, [itemId]: Array.from({ length: qty }, () => []) }));
   };
 
   const toggleSubAssign = (itemId: string, unitIdx: number, personId: string) => {
@@ -74,15 +70,6 @@ export default function AssignScreen() {
     });
   };
 
-  // Which categories actually appear in the items
-  const usedCategories = ['All', ...ITEM_CATEGORIES.slice(1).filter(
-    (cat) => items.some((i) => (i.category ?? 'Other') === cat || (cat === 'Other' && !i.category)),
-  )];
-
-  const filteredItems = activeCategory === 'All'
-    ? items
-    : items.filter((i) => (i.category ?? 'Other') === activeCategory);
-
   // Progress — expanded items count as assigned only if all sub-units are assigned
   const assignedCount = items.filter((i) => {
     if (expanded.has(i.id) && i.quantity > 1) {
@@ -102,10 +89,11 @@ export default function AssignScreen() {
       splitItemQtyAssigned(itemId, unitAssigns);
     }
     mediumHaptic();
-    router.replace('/summary');
+    router.replace('/pay');
   };
 
   const handleSplit = () => {
+    if (people.length < 2) { errorHaptic(); setError('Add at least 2 rats to split the bill.'); return; }
     const unassigned = items.filter((i) => {
       if (expanded.has(i.id) && i.quantity > 1) {
         const subs = subAssigns[i.id];
@@ -115,24 +103,37 @@ export default function AssignScreen() {
     });
     if (unassigned.length > 0) {
       errorHaptic();
-      setError(`${unassigned.length} item(s) unassigned. Tap Split again to continue anyway.`);
+      setError(`${unassigned.length} item(s) unassigned. Tap Pay again to continue anyway.`);
       return;
     }
     setError(null);
     bakeAndPush();
   };
 
-  // Every item on everyone — the whole bill split equally, tax and tip included.
+  // Split evenly puts every item on everyone — the whole bill split equally, tax and tip included —
+  // so the items themselves aren't shown. It always opens by item.
   const allIds = people.map((p) => p.id);
-  const evenlySplit = items.length > 0 && people.length > 0 && expanded.size === 0
-    && items.every((i) => i.assignedTo.length === people.length);
-  const splitEvenly = () => {
-    selectionHaptic();
+  const [mode, setMode] = useState<SplitMode>('item');
+  const pickMode = (next: SplitMode) => {
+    if (next === mode) return;
     setExpanded(new Set());
     setSubAssigns({});
-    for (const item of items) setItemAssignees(item.id, evenlySplit ? [] : allIds);
+    // Back to by item starts from a clean slate rather than everything on everyone.
+    for (const item of items) setItemAssignees(item.id, next === 'even' ? allIds : []);
+    setMode(next);
     setError(null);
   };
+  // A rat added (or taken off) while it's split evenly is on every item too.
+  const allKey = allIds.join(',');
+  useEffect(() => {
+    if (mode !== 'even') return;
+    const ids = allKey ? allKey.split(',') : [];
+    const { items: now, setItemAssignees: assign } = useSplitStore.getState();
+    for (const item of now) {
+      if (item.assignedTo.length !== ids.length || ids.some((id) => !item.assignedTo.includes(id))) assign(item.id, ids);
+    }
+  }, [mode, allKey]);
+  const subtotal = items.reduce((sum, i) => sum + i.price, 0);
 
   const handleSplitForce = () => {
     setError(null);
@@ -141,42 +142,38 @@ export default function AssignScreen() {
 
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <BillSheet>
       <BillHeader />
-      <FlowSteps active={2} />
+      <FlowSteps active={1} />
 
-      <BillSwipe active={2}>
-      <View style={styles.progressSection}>
-        <View style={styles.progressHeader}>
-          <Text style={styles.progressLabel}>{assignedCount} of {items.length} assigned</Text>
-          <Text style={styles.progressPct}>{Math.round(progress * 100)}%</Text>
-        </View>
-        <ProgressBar progress={progress} color={C.yellow} style={styles.progressBar} />
+      <BillSwipe active={1}>
+      <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} style={styles.scroll} keyboardShouldPersistTaps="handled">
+      <View style={styles.ratsSection}>
+        <AddRats onChange={() => setError(null)} />
       </View>
 
-      {/* Category filter */}
-      {usedCategories.length > 2 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.catRow} style={styles.catScroll}>
-          {usedCategories.map((cat) => (
-            <PressBtn
-              key={cat}
-              style={[styles.catChip, activeCategory === cat && styles.catChipActive]}
-              onPress={() => { selectionHaptic(); setActiveCategory(cat); }}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.catChipText, activeCategory === cat && styles.catChipTextActive]}>{cat}</Text>
-            </PressBtn>
+      <View style={styles.modeSection}>
+        <FieldLabel>HOW WILL IT BE SPLIT?</FieldLabel>
+        <View style={styles.modeRow}>
+          {SPLIT_MODES.map((m) => (
+            <PersonChip key={m.value} black name={m.label} index={0} selected={mode === m.value} onPress={() => { selectionHaptic(); pickMode(m.value); }} />
           ))}
-        </ScrollView>
-      )}
-
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        {/* First row of the list itself, so the item cards can never end up drawn over it. */}
-        <View style={{ flexDirection: 'row' }}>
-          <Button variant="filter" size="small" active={evenlySplit} label="Split evenly" onPress={splitEvenly} />
         </View>
-        {filteredItems.map((item) => {
+      </View>
+
+      {mode === 'even' ? (
+        <Text style={styles.evenNote}>
+          {people.length > 1
+            ? `Everything's split equally between ${people.length} rats: ${fmt(subtotal / people.length)} each before tax and tip.`
+            : 'Add the rats to split it between.'}
+        </Text>
+      ) : (
+      <>
+      <View style={styles.itemsSection}>
+        <FieldLabel>WHO HAD WHAT?</FieldLabel>
+      </View>
+      <View style={styles.content}>
+        {items.map((item) => {
           const isExpanded = expanded.has(item.id) && item.quantity > 1;
           const allAssigned = people.length > 0 && item.assignedTo.length === people.length;
           const unitPrice = item.price / item.quantity;
@@ -224,6 +221,7 @@ export default function AssignScreen() {
                     return (
                       <View key={unitIdx} style={[styles.subRow, unitIdx === 0 && styles.subRowFirst]}>
                         <Text style={styles.subRowPrice}>{fmt(unitPrice)}</Text>
+                        <View style={styles.subMain}>
                         <View style={styles.subChips}>
                           {sortedPeople.map((person, i) => {
                             const selected = unitAssignees.includes(person.id);
@@ -238,6 +236,12 @@ export default function AssignScreen() {
                               />
                             );
                           })}
+                        </View>
+                        {unitAssignees.length > 1 && (
+                          <Text style={styles.splitNote}>
+                            Split {unitAssignees.length} ways · {fmt(unitPrice / unitAssignees.length)} each
+                          </Text>
+                        )}
                         </View>
                         <PressBtn
                           style={[styles.allBtn, allUnitAssigned && styles.allBtnActive]}
@@ -285,49 +289,50 @@ export default function AssignScreen() {
             </Card>
           );
         })}
-      </ScrollView>
+      </View>
+      <ProgressSummary style={styles.progressSection} left={`${assignedCount} of ${items.length} assigned`} right={`${Math.round(progress * 100)}%`} progress={progress} />
+      </>
+      )}
+      </KeyboardAwareScrollView>
 
-      <View style={styles.footer}>
+      <View style={[styles.footer, { flexDirection: 'row', gap: 10 }]}>
+        <ReceiptButton />
+        <ScanReceiptButton />
+        <View style={{ flex: 1 }}>
         {error ? (
           <View style={{ gap: 8 }}>
             <Text style={styles.errorText}>{error}</Text>
-            <Button variant="primary" size="big" label="Split Anyway" icon={<ScissorIcon color={C.text} size={18} />} onPress={handleSplitForce} />
+            <Button variant="primary" size="big" label="Pay anyway" icon={<WalletPaidIcon color={C.text} size={ChevronSize.medium} />} onPress={handleSplitForce} />
           </View>
         ) : (
-          <Button variant="primary" size="big" label="Split" icon={<ScissorIcon color={C.text} size={18} />} onPress={handleSplit} />
+          <Button variant="primary" size="big" label="Pay" icon={<WalletPaidIcon color={C.text} size={ChevronSize.medium} />} onPress={handleSplit} />
         )}
+        </View>
       </View>
       </BillSwipe>
-    </SafeAreaView>
+    </BillSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: C.bg },
-  progressSection: { paddingHorizontal: Spacing.screen, paddingTop: 14, paddingBottom: 10, gap: 8 },
-  progressHeader: { flexDirection: 'row', justifyContent: 'space-between' },
-  // group-expense.tsx's exact-amounts bar uses the same two.
-  progressLabel: { ...Type.labelMedium, color: C.textSub },
-  progressPct: { ...Type.labelMedium, color: C.text, fontFamily: 'Poppins_700Bold' },
-  progressBar: { height: 6, borderRadius: 3, backgroundColor: C.border },
-
-  catScroll: { maxHeight: 46 },
-  catRow: { flexDirection: 'row', gap: 8, paddingHorizontal: Spacing.screen, paddingBottom: 10, alignItems: 'center' },
-  catChip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, backgroundColor: C.card, borderWidth: 1.5, borderColor: C.border },
-  catChipActive: { backgroundColor: C.primary, borderColor: C.primary },
-  catChipText: { ...Type.labelMedium, color: C.textSub },
-  catChipTextActive: { color: '#fff', fontFamily: 'Poppins_600SemiBold' },
+  ratsSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.xl },
+  // The split's two chips, over the progress bar.
+  modeSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.xxl },
+  modeRow: { flexDirection: 'row', gap: 8 },
+  itemsSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.xxl },
+  evenNote: { ...Type.note, color: C.textDim, paddingHorizontal: Spacing.screen, paddingTop: Spacing.md },
+  progressSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: 10 },
 
   scroll: { flex: 1 },
-  content: { padding: 12, gap: 8, paddingBottom: 8 },
+  content: { padding: 12, paddingTop: 0, gap: 8, paddingBottom: 8 },
   card: { gap: 10 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
   nameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  itemName: { color: C.text, ...Type.cardTitle },
+  itemName: { color: C.text, ...Type.cardDesc },
   itemModifiers: { color: C.textDim, ...Type.caption, marginTop: 2 },
   itemPrice: { color: C.text, ...Type.cardTitle },
-  qtyChip: { backgroundColor: C.tripBg, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1, flexShrink: 0 },
-  qtyChipText: { color: C.tripFg, ...Type.pillLabel },
+  qtyChip: { backgroundColor: C.tripBg, borderRadius: 999, paddingHorizontal: 6, marginVertical: -4, flexShrink: 0 },
+  qtyChipText: { color: C.tripFg, ...Type.pillLabel, lineHeight: 18 },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   expandBtn: { paddingLeft: 4 },
 
@@ -338,7 +343,7 @@ const styles = StyleSheet.create({
   allBtnActive: { backgroundColor: C.yellow, borderColor: '#1A1A1A' },
   allBtnText: { ...Type.pillLabel, color: C.textSub },
   allBtnTextActive: { color: C.text },
-  splitNote: { color: C.textSub },
+  splitNote: { ...Type.cardDesc, color: C.textSub },
 
   // Sub-rows (expanded qty view)
   subRows: { gap: 0 },
@@ -349,9 +354,10 @@ const styles = StyleSheet.create({
   },
   subRowFirst: { marginTop: -4 },
   subRowNum: { ...Type.cardTitle, color: C.textDim, width: 14, textAlign: 'center' },
-  subRowPrice: { fontFamily: 'Poppins_500Medium', fontSize: 11, color: C.textSub, minWidth: 36 },
-  subChips: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  subRowPrice: { ...Type.cardDesc, color: C.textSub, minWidth: 52 },
+  subMain: { flex: 1, gap: 6 },
+  subChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 
   footer: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8 },
-  errorText: { color: C.error, ...Type.cardDesc, textAlign: 'center' },
+  errorText: { color: C.error, ...Type.cardDesc },
 });

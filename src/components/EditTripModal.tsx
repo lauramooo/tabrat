@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Dimensions, StyleSheet, View } from 'react-native';
-import { Button, Card, CenteredModal, ConfirmModal, CurrencyField, DateRangeField, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
+import { Button, Card, EditSheet, ConfirmModal, CurrencyField, DateRangeField, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { CategoriesField, RatsField } from '@/components/GroupEditFields';
 import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
-import { getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
+import { getCurrencySymbol, sanitizeNumberInput, parseAmount } from '@/utils/calculator';
 import { sortWithMeFirst } from '@/utils/sortPeople';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text, TextInput } from '@/components/design/Text';
@@ -67,11 +67,17 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
     setCurrencies((prev) => prev.includes(code) ? (prev.length > 1 ? prev.filter((c) => c !== code) : prev) : [...prev, code]);
   };
 
+  const changed = !!trip && JSON.stringify([name, emoji, startDate, endDate, currencies, people, myBudget, groupBudget]) !== JSON.stringify([
+    trip.name ?? '', trip.emoji ?? '✈️', trip.startDate ?? '', trip.endDate ?? '',
+    trip.currencies ?? (trip.currency ? [trip.currency] : ['USD']), sortWithMeFirst(trip.people ?? [], myName),
+    trip.budget ? String(trip.budget) : '', trip.groupBudget ? String(trip.groupBudget) : '',
+  ]);
+
   if (!visible) return null;
 
   return (
     <>
-    <CenteredModal
+    <EditSheet
       visible={visible}
       onClose={onClose}
       title={<Text style={s.title}>Edit group</Text>}
@@ -125,13 +131,12 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
         <View style={{ height: 4 }} />
       </KeyboardAwareScrollView>
       <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
-        <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
-        <Button variant="primary" size="small" label="Save"
+        <Button variant="primary" size="small" label="Save" disabled={!changed}
           onPress={() => {
             if (!name.trim()) return;
             mediumHaptic();
-            const myBudgetNum = parseFloat(myBudget);
-            const groupBudgetNum = parseFloat(groupBudget);
+            const myBudgetNum = parseAmount(myBudget);
+            const groupBudgetNum = parseAmount(groupBudget);
             onSave({
               name: name.trim(), emoji, startDate, endDate, people, currencies,
               budget: myBudgetNum > 0 ? myBudgetNum : undefined,
@@ -140,7 +145,7 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
             onClose();
           }} />
       </View>
-    </CenteredModal>
+    </EditSheet>
     <ConfirmModal
       visible={!!deleteCatConfirm}
       onClose={() => setDeleteCatConfirm(null)}
@@ -151,7 +156,7 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
         setDeleteCatConfirm(null);
       }}
       title="Delete category?"
-      body={`This category is used on ${deleteCatCount} expense${deleteCatCount !== 1 ? 's' : ''} in this trip. Deleting it won't remove those expenses.`}
+      body={`This category is used on ${deleteCatCount} expense${deleteCatCount !== 1 ? 's' : ''} in this trip. ${deleteCatCount !== 1 ? "Those expenses won't be deleted — they'll" : "That expense won't be deleted — it'll"} just be uncategorized.`}
       confirmLabel="Delete"
       confirmVariant="destructive"
     />

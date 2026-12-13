@@ -48,7 +48,7 @@ export function Statement({ ledger, balance, currency, onPressLine, canPressLine
             <Text style={s.sub}>{fmtMonthDay(l.date)}</Text>
             <View style={s.row}>
               <Text style={[s.name, { flex: 1 }]} numberOfLines={1}>{l.name}</Text>
-              <Text style={[s.name, l.payment && (l.amount > 0 ? s.received : s.made)]}>{lineAmount(l, currency)}</Text>
+              <Text style={[s.amount, l.payment && (l.amount > 0 ? s.received : s.made)]}>{lineAmount(l, currency)}</Text>
             </View>
             <View style={s.row}>
               <Text style={[s.sub, { flex: 1 }]} numberOfLines={1}>{lineSub(l, currency)}</Text>
@@ -91,7 +91,9 @@ export function statementText(ledger: LedgerLine[], balance: number, currency?: 
 export const receiptLineStyles = StyleSheet.create({
   line: { paddingVertical: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  name: { ...Type.pillLabel, color: C.text },
+  // A line item's own type: the name regular, the amount bold (assign.tsx's item rows).
+  name: { ...Type.cardDesc, color: C.text },
+  amount: { ...Type.cardTitle, color: C.text },
   sub: { ...Type.caption, fontFamily: 'Poppins_400Regular', color: C.textDim },
   divider: { backgroundColor: C.border },
 });
@@ -100,6 +102,7 @@ const s = StyleSheet.create({
   line: receiptLineStyles.line,
   row: receiptLineStyles.row,
   name: receiptLineStyles.name,
+  amount: receiptLineStyles.amount,
   sub: receiptLineStyles.sub,
   divider: receiptLineStyles.divider,
   chip: { alignSelf: 'center', marginBottom: 8 },

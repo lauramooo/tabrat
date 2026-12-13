@@ -8,7 +8,7 @@ import { Radius } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { selectionHaptic } from '@/utils/haptics';
 import { Dropdown, type DropdownPosition } from './Dropdown';
-import { DropdownRow, DropdownCheck } from './DropdownRow';
+import { DropdownRow } from './DropdownRow';
 import { Text } from './Text';
 
 export type ChipOption<T extends string> = {
@@ -47,13 +47,12 @@ export function ChipDropdown<T extends string>({ options, value, onChange, minWi
         )}
       </PressBtn>
       <Dropdown visible={!!position} position={position} onClose={() => setPosition(null)} style={{ minWidth }}>
-        {options.map((o, i) => (
+        {options.map((o) => (
           <DropdownRow
             key={o.value || '__none'}
             icon={o.icon?.(26)}
             onPress={() => { selectionHaptic(); onChange(o.value); setPosition(null); }}
-            divider={i > 0}
-            trailing={value === o.value ? <DropdownCheck /> : undefined}
+            selected={value === o.value}
           >
             <Text style={s.rowText}>{o.label}</Text>
           </DropdownRow>

@@ -42,22 +42,22 @@ export function GroupActionsMenu({ visible, onDismiss, closeLabel, closed, onEdi
             <PencilIcon color={C.textSub} size={17} />
             <Text style={s.rowText}>Edit</Text>
           </PressBtn>
-          <PressBtn style={[s.row, s.divider]} onPress={pick(onShare)} activeOpacity={0.6}>
+          <PressBtn style={s.row} onPress={pick(onShare)} activeOpacity={0.6}>
             <SendIcon color={C.textSub} size={17} />
             <Text style={s.rowText}>Share</Text>
           </PressBtn>
           {closed && onReopen ? (
-            <PressBtn style={[s.row, s.divider]} onPress={pick(onReopen)} activeOpacity={0.6}>
+            <PressBtn style={s.row} onPress={pick(onReopen)} activeOpacity={0.6}>
               <ReopenIcon size={17} color={C.textSub} />
               <Text style={s.rowText}>Reopen</Text>
             </PressBtn>
           ) : (
-            <PressBtn style={[s.row, s.divider]} onPress={pick(onCloseGroup)} activeOpacity={0.6}>
+            <PressBtn style={s.row} onPress={pick(onCloseGroup)} activeOpacity={0.6}>
               <CheckCircleIcon color={C.textSub} size={17} />
               <Text style={s.rowText}>{closeLabel}</Text>
             </PressBtn>
           )}
-          <PressBtn style={[s.row, s.divider]} onPress={pick(onDelete)} activeOpacity={0.6}>
+          <PressBtn style={s.row} onPress={pick(onDelete)} activeOpacity={0.6}>
             <TrashIcon color={C.error} size={17} />
             <Text style={[s.rowText, { color: C.error }]}>Delete</Text>
           </PressBtn>
@@ -69,8 +69,8 @@ export function GroupActionsMenu({ visible, onDismiss, closeLabel, closed, onEdi
 
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.08)' },
-  card: { position: 'absolute', right: 10, backgroundColor: C.bg, borderRadius: 14, width: 210, overflow: 'hidden' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 14 },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
+  // Every dropdown's card: inset rows, no lines between them.
+  card: { position: 'absolute', right: 10, backgroundColor: C.bg, borderRadius: 14, width: 210, overflow: 'hidden', padding: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 10 },
   rowText: { ...Type.bodySmall, color: C.text },
 });

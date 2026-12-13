@@ -20,6 +20,9 @@ export const C = {
   errorFg: '#6D2A23',
   // Pale fills for owes / is owed chips, under errorFg and success text.
   errorSoft: '#FADAD5',
+  // The owes chip's pink fill and text (an owes chip is pink, never the error red).
+  oweSoft: '#FBDCEC',
+  oweFg: '#8B1A5B',
   successSoft: '#E4EBCB',
   // The same pale treatment for yellow — the fill under a notice saying what a bill already
   // includes, stroked in `yellow` and written in `text`.
@@ -28,12 +31,20 @@ export const C = {
   // of them tells them apart at a glance instead of reading as one long block of colour.
   blueSoft: '#E6EDF9',
   white: '#FFFFFF',
+  // The camera window inside the + menu's black scanner card, a shade off it before the camera starts.
+  scanWindow: '#2A2A2A',
   billBg: '#B9C886',
   billFg: '#57613B',
   tripBg: '#F5B8DA',
   tripFg: '#90677E',
+  // The rubber stamp on a receipt's balance card: a deeper pink ink when someone owes (is owed uses billFg).
+  stampOwe: '#D4619B',
   homeBg: '#B6CAEE',
   homeFg: '#4F596B',
+  // The palettes' lilac, and its pale fill (like blueSoft for homeBg): joining a tab from the + menu.
+  purpleBg: '#C8B8E8',
+  purpleFg: '#725D9D',
+  purpleSoft: '#EEE8F8',
   // Swipe-action pill backgrounds — same colors as the bill/home badges (billBg/homeBg), paired
   // with the matching dark billFg/homeFg text at each call site (see ActionPill usages).
   pillPaid: '#B9C886',
@@ -45,12 +56,12 @@ export const PERSON_PALETTE = [
   { bg: '#D0F0E4', text: '#1A6B4A' }, // green
   { bg: '#FFD0E8', text: '#8B1A5B' }, // pink
   { bg: '#F5C09A', text: '#7A4A28' }, // peach
-  { bg: '#C8B8E8', text: '#725D9D' }, // purple
+  { bg: C.purpleBg, text: C.purpleFg }, // purple
   { bg: '#A9D6C5', text: '#48826C' }, // teal
 ] as const;
 
 // Friend/person selection chips — light fills reusing the same pink/green/blue as trip/bill/home badges, plus peach/purple.
-export const CHIP_PALETTE = [C.tripBg, C.billBg, C.homeBg, '#F5C09A', '#C8B8E8'] as const;
+export const CHIP_PALETTE = [C.tripBg, C.billBg, C.homeBg, '#F5C09A', C.purpleBg] as const;
 
 // Person avatar badges (e.g. split summary) — same light pink/green/blue + dark fg pairing as trip/bill/home badges, plus peach/purple.
 export const AVATAR_PALETTE = [
@@ -58,5 +69,5 @@ export const AVATAR_PALETTE = [
   { bg: C.billBg, text: C.billFg },
   { bg: C.homeBg, text: C.homeFg },
   { bg: '#F5C09A', text: '#7A4A28' },
-  { bg: '#C8B8E8', text: '#725D9D' },
+  { bg: C.purpleBg, text: C.purpleFg },
 ] as const;

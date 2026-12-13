@@ -1,21 +1,20 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
-import { ActionSheetIOS, Alert, Animated, Image, Platform, StyleSheet, View } from 'react-native';
-import { ProgressBar } from 'react-native-paper';
+import { ActionSheetIOS, Alert, Animated, Dimensions, Image, Keyboard, Platform, StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { CategoryDropdown } from '@/components/CategoryDropdown';
 import { ExpenseBasics } from '@/components/ExpenseBasics';
-import { CameraIcon, XMarkIcon } from '@/components/FigmaIcons';
+import { CameraIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
-import { Card, ChipDropdown, CurrencyDropdown, DateRangeField, FieldLabel, GiftPicker, type DropdownPosition } from '@/components/design';
+import { Card, ChipDropdown, RemoveChip, CurrencyDropdown, DateRangeField, FieldLabel, GiftPicker, ProgressSummary, type DropdownPosition } from '@/components/design';
 import { Text, TextInput } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
-import { fmt, getCurrencySymbol, sanitizeNumberInput, splitWithGifts } from '@/utils/calculator';
+import { fmt, getCurrencySymbol, sanitizeNumberInput, splitWithGifts, parseAmount } from '@/utils/calculator';
 import { fmtDate, parseLocalDate } from '@/utils/date';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { sameName, sortWithMeFirst, useMyName } from '@/utils/sortPeople';
@@ -119,7 +118,7 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
     }
   };
 
-  const amount = parseFloat(amountText) || 0;
+  const amount = parseAmount(amountText) || 0;
   // What the card's Add needs before Show more: the rest already has its defaults.
   const canSave = !!name.trim() && amount > 0 && people.length > 0;
 
@@ -148,7 +147,7 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
 
   // Exact amounts: everyone with an amount is on it, and what's typed has to add up to the total.
   const exactAmounts = people
-    .map((n) => ({ name: n, amount: parseFloat(exactText[n] ?? '') || 0 }))
+    .map((n) => ({ name: n, amount: parseAmount(exactText[n] ?? '') || 0 }))
     .filter((e) => e.amount > 0);
   const exactLeft = amount - exactAmounts.reduce((sum, e) => sum + e.amount, 0);
 
@@ -196,7 +195,24 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
   const toggleCategories = () => {
     selectionHaptic();
     if (catPos) { setCatPos(null); return; }
-    catRef.current?.measureInWindow((x, y, w, h) => setCatPos({ top: y + h + 4, left: x, width: w }));
+    // Below the field, unless it sits in the screen's lower half (the Add expense sheet): its search
+    // brings up the keyboard, which would cover a list opened there, so it opens upward instead.
+    const openAtField = () => catRef.current?.measureInWindow((x, y, w, h) => {
+      const winH = Dimensions.get('window').height;
+      setCatPos(y + h > winH / 2 ? { bottom: winH - y + 4, left: x, width: w } : { top: y + h + 4, left: x, width: w });
+    });
+    // With the keyboard up (the name was being typed) the Add expense sheet is lifted above it, and
+    // drops back as the keyboard goes: measured now, the list would be left hanging where the field
+    // used to be. So the keyboard goes first, and the field is measured once the sheet has settled.
+    if (Keyboard.isVisible()) {
+      let opened = false;
+      const open = () => { if (opened) return; opened = true; sub.remove(); clearTimeout(fallback); setTimeout(openAtField, 60); };
+      const sub = Keyboard.addListener('keyboardDidHide', open);
+      const fallback = setTimeout(open, 600);
+      Keyboard.dismiss();
+      return;
+    }
+    openAtField();
   };
 
   /** The amount, name and category. `currencyReveal` (0–1) slides a trip's currency in beside the amount. */
@@ -210,7 +226,8 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
       amountTrailing={currencyOptions.length > 1 && <CurrencyDropdown options={currencyOptions} value={currency} onChange={setCurrency} />}
       trailingReveal={currencyReveal}
       name={name} onChangeName={(v) => { setName(v); setError(null); }} onSubmitName={onSubmitName}
-      category={category} categoryOpen={!!catPos} onPressCategory={toggleCategories} categoryRef={catRef} />
+      category={category} categoryOpen={!!catPos} onPressCategory={toggleCategories} categoryRef={catRef}
+      onClearCategory={() => { selectionHaptic(); setCategory(null); setCatPos(null); }} />
   );
 
   // Dates, who paid, who's in (equally or exact amounts), treats, and the receipt.
@@ -262,17 +279,9 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
           </View>
           {/* How much of the total is handed out yet: the bill's assign-step bar. */}
           {exact && amount > 0 && (
-            <View style={s.exactProgress}>
-              <View style={s.exactProgressHeader}>
-                <Text style={s.exactProgressLabel}>{`${fmt(amount - exactLeft, currency)} of ${fmt(amount, currency)}`}</Text>
-                <Text style={[s.exactProgressLeft, exactLeft < -0.005 && { color: C.error }]}>
-                  {Math.abs(exactLeft) <= 0.005 ? 'All assigned'
-                    : exactLeft > 0 ? `${fmt(exactLeft, currency)} left` : `${fmt(-exactLeft, currency)} over`}
-                </Text>
-              </View>
-              <ProgressBar progress={Math.min(1, Math.max(0, (amount - exactLeft) / amount))}
-                color={exactLeft < -0.005 ? C.error : C.yellow} style={s.exactProgressBar} />
-            </View>
+            <ProgressSummary style={s.exactProgress} left={`${fmt(amount - exactLeft, currency)} of ${fmt(amount, currency)}`}
+              right={Math.abs(exactLeft) <= 0.005 ? 'All assigned' : exactLeft > 0 ? `${fmt(exactLeft, currency)} left` : `${fmt(-exactLeft, currency)} over`}
+              progress={(amount - exactLeft) / amount} over={exactLeft < -0.005} />
           )}
           {exact ? (
             <View style={s.exactList}>
@@ -332,10 +341,7 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
           <PressBtn onPress={attachReceipt} activeOpacity={0.85}>
             <Image source={{ uri: receiptUri }} style={s.receiptThumb} resizeMode="cover" />
           </PressBtn>
-          <PressBtn style={s.receiptRemoveBtn} onPress={() => { lightHaptic(); setReceiptUri(undefined); }} hitSlop={8}>
-            <XMarkIcon size={13} color={C.white} />
-            <Text style={s.receiptRemoveText}>Remove</Text>
-          </PressBtn>
+          <RemoveChip style={s.receiptRemove} onPress={() => setReceiptUri(undefined)} />
         </View>
       ) : (
         <PressBtn style={s.receiptDropZone} onPress={attachReceipt} activeOpacity={0.7} noShadow>
@@ -363,11 +369,7 @@ const s = StyleSheet.create({
   exactHeading: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginTop: 20, marginBottom: Spacing.sm },
 
   // assign.tsx's progress section.
-  exactProgress: { gap: 8, marginBottom: Spacing.md },
-  exactProgressHeader: { flexDirection: 'row', justifyContent: 'space-between' },
-  exactProgressLabel: { ...Type.labelMedium, color: C.textSub },
-  exactProgressLeft: { ...Type.labelMedium, color: C.text, fontFamily: 'Poppins_700Bold' },
-  exactProgressBar: { height: 6, borderRadius: 3, backgroundColor: C.border },
+  exactProgress: { marginBottom: Spacing.md },
   exactList: { gap: Spacing.sm },
   exactInputBox: { flexDirection: 'row', alignItems: 'center', gap: 4, width: 110, height: 40, paddingHorizontal: 10, borderRadius: 10, backgroundColor: C.bg },
   exactSymbol: { ...Type.bodySmall, color: C.textSub },
@@ -381,11 +383,7 @@ const s = StyleSheet.create({
   },
   receiptDropText: { ...Type.labelMedium, color: C.textSub },
   receiptThumb: { width: '100%', height: 160, borderRadius: 12, backgroundColor: C.card },
-  receiptRemoveBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start',
-    marginTop: 8, backgroundColor: C.error, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5,
-  },
-  receiptRemoveText: { ...Type.pillLabel, color: C.white },
+  receiptRemove: { alignSelf: 'flex-start', marginTop: 8 },
 
   detailInput: { flex: 1, minWidth: 0, ...Type.bodySmall, color: C.text, padding: 0 },
   detailText: { ...Type.bodySmall, color: C.text },

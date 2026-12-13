@@ -5,7 +5,7 @@ import { SendIcon, TrashIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { InputMetrics } from '@/constants/spacing';
-import { getCurrencySymbol, sanitizeNumberInput, type LedgerLine, type PersonReceipt, type Settlement } from '@/utils/calculator';
+import { getCurrencySymbol, sanitizeNumberInput, type LedgerLine, type PersonReceipt, type Settlement, parseAmount } from '@/utils/calculator';
 import { lightHaptic, mediumHaptic } from '@/utils/haptics';
 import { sameName, useMyName } from '@/utils/sortPeople';
 import { Button } from './Button';
@@ -59,7 +59,7 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
   const receiptRef = useRef<View>(null);
   // The payment line being edited (amount field + delete / save under it), and its typed amount.
   const [editing, setEditing] = useState<{ id: string; amount: string } | null>(null);
-  const editedAmount = parseFloat(editing?.amount ?? '');
+  const editedAmount = parseAmount(editing?.amount ?? '');
   const sym = getCurrencySymbol(currency ?? 'USD');
   const openSwipe = useRef<Swipeable | null>(null);
   const handleSwipeOpen = (ref: Swipeable) => {

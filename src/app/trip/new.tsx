@@ -8,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, ChevronButton, CurrencyField, DateRangeField, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
+import { Button, Card, ChevronButton, CurrencyField, DateRangeField, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { CURRENCIES } from '@/constants/currencies';
@@ -18,7 +18,7 @@ import { TripPhotoButton } from '@/components/TripPhotoButton';
 import { saveTripPhoto } from '@/lib/accountPhotos';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
-import { sanitizeNumberInput } from '@/utils/calculator';
+import { sanitizeNumberInput, parseAmount } from '@/utils/calculator';
 import { sortWithMeFirst } from '@/utils/sortPeople';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text, TextInput } from '@/components/design/Text';
@@ -88,8 +88,8 @@ export default function NewTripScreen() {
       people.length > 0 ? people : undefined,
       currencies[0] ?? 'USD',
       currencies,
-      parseFloat(myBudget) > 0 ? parseFloat(myBudget) : undefined,
-      parseFloat(groupBudget) > 0 ? parseFloat(groupBudget) : undefined,
+      parseAmount(myBudget) > 0 ? parseAmount(myBudget) : undefined,
+      parseAmount(groupBudget) > 0 ? parseAmount(groupBudget) : undefined,
     );
     if (photo) saveTripPhoto(id, photo);
     router.replace({ pathname: '/trip/[id]', params: { id } } as any);
@@ -176,7 +176,7 @@ export default function NewTripScreen() {
                 hitSlop={8}
                 activeOpacity={0.7}
               >
-                <PlusCircleIcon color={C.primary} size={15} strokeWidth={1.8} filled={addPressed} />
+                <PlusCircleIcon color={C.primary} size={ChevronSize.medium} strokeWidth={1.8} filled={addPressed} />
               </PressBtn>
             ) : (
               <ChevronButton open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
@@ -244,7 +244,7 @@ export default function NewTripScreen() {
           variant="primary"
           size="big"
           label="Create Trip"
-          icon={<TripTypeIcon color={C.text} size={18} />}
+          icon={<TripTypeIcon color={C.text} size={ChevronSize.medium} />}
           onPress={handleCreate}
         />
       </View>

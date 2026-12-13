@@ -1,18 +1,15 @@
 import { PressBtn } from '@/components/PressBtn';
-import { Tabs, useRouter } from 'expo-router';
-import { useCallback, useState, type ComponentProps } from 'react';
+import { Tabs } from 'expo-router';
+import { useCallback, useRef, useState, type ComponentProps } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BillTypeIcon, EmptyStateIcon, GroupsIcon, HomeTypeIcon, PlusIcon, ProfileIcon, RatIcon } from '@/components/FigmaIcons';
-import { ActionRow, CenteredModal, Divider } from '@/components/design';
-import { JoinCodeForm } from '@/components/JoinCodeModal';
+import { GroupsIcon, HomeTypeIcon, PlusIcon, ProfileIcon, RatIcon } from '@/components/FigmaIcons';
+import { fabCircleStyle, PlusMenu, type Point } from '@/components/PlusMenu';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { useSplitStore } from '@/store/useSplitStore';
 
 // What the tab bar is handed, taken from expo-router's own Tabs (v56 doesn't allow importing @react-navigation/*).
 type BottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0];
-import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 
 // -- Tab bar icons — each tab maps straight to its shared FigmaIcons component,
@@ -37,44 +34,6 @@ function TabIcon({ name, color }: { name: keyof typeof TAB_ICONS; color: string 
   );
 }
 
-// -- FAB action sheet ----------------------------------------------------------
-
-function FabSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const router = useRouter();
-  const { reset } = useSplitStore();
-
-  const ACTIONS = [
-    {
-      key: 'bill', label: 'Split a bill',
-      desc: 'Scan or enter a receipt to split',
-      badgeBg: C.billBg, iconColor: C.billFg,
-      Icon: BillTypeIcon,
-      onPress: () => { onClose(); mediumHaptic(); reset(); router.push('/upload'); },
-    },
-    {
-      key: 'group', label: 'Create a group',
-      desc: 'Track shared expenses with a group',
-      badgeBg: C.tripBg, iconColor: C.tripFg,
-      // The smiley notepad is the group's icon; it is drawn larger by default, so scale it to badge size.
-      Icon: ({ color }: { color?: string }) => <EmptyStateIcon color={color} size={16} />,
-      onPress: () => { onClose(); selectionHaptic(); router.push('/trip/new' as any); },
-    },
-  ];
-
-  return (
-    <CenteredModal visible={visible} onClose={onClose} title={<Text style={s.sheetTitle}>What do you want to do?</Text>}>
-      <View style={{ gap: 10 }}>
-        {ACTIONS.map((a) => (
-          <ActionRow key={a.key} label={a.label} desc={a.desc} badgeBg={a.badgeBg}
-            icon={<a.Icon color={a.iconColor} />} onPress={a.onPress} />
-        ))}
-      </View>
-      <Divider style={{ marginVertical: 14 }} />
-      <JoinCodeForm compact onDone={onClose} />
-    </CenteredModal>
-  );
-}
-
 // -- Custom tab bar ------------------------------------------------------------
 
 const TABS = [
@@ -87,8 +46,14 @@ const TABS = [
 // Slot order: Home(0) | Tabs(1) | FAB | Rats(2) | Me(3)
 const SLOTS: Array<number | null> = [0, 1, null, 2, 3];
 
-function CustomTabBar({ state, navigation, onFabPress }: BottomTabBarProps & { onFabPress: (activeIndex: number) => void }) {
+function CustomTabBar({ state, navigation, onFabPress, fabHidden }: BottomTabBarProps & {
+  /** Given the + button's centre on screen, where its menu's rolling button starts from. */
+  onFabPress: (at: Point) => void;
+  /** While its menu's open: the + has rolled into the menu. */
+  fabHidden: boolean;
+}) {
   const insets = useSafeAreaInsets();
+  const fabRef = useRef<View>(null);
   return (
     <View style={s.tabBarWrap}>
       <View style={[s.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
@@ -96,9 +61,12 @@ function CustomTabBar({ state, navigation, onFabPress }: BottomTabBarProps & { o
           if (routeIdx === null) {
             return (
               <View key="fab" style={s.fabSlot}>
-                <PressBtn style={s.fabBtn} onPress={() => onFabPress(state.index)} activeOpacity={0.85}>
-                  <PlusIcon color={C.white} size={18} />
-                </PressBtn>
+                <View ref={fabRef} collapsable={false} style={fabHidden && s.hidden}>
+                  <PressBtn style={fabCircleStyle} activeOpacity={0.85}
+                    onPress={() => fabRef.current?.measureInWindow((x, y, w, h) => onFabPress({ x: x + w / 2, y: y + h / 2 }))}>
+                    <PlusIcon color={C.white} size={18} />
+                  </PressBtn>
+                </View>
               </View>
             );
           }
@@ -132,12 +100,14 @@ function CustomTabBar({ state, navigation, onFabPress }: BottomTabBarProps & { o
 // -- Layout export -------------------------------------------------------------
 
 export default function TabsLayout() {
-  const [fabVisible, setFabVisible] = useState(false);
+  // The + menu, while open: where the + was, and a fresh menu each time.
+  const [menu, setMenu] = useState<{ from: Point; session: number } | null>(null);
   const tabBar = useCallback(
     (props: BottomTabBarProps) => (
-      <CustomTabBar {...props} onFabPress={() => setFabVisible(true)} />
+      <CustomTabBar {...props} fabHidden={menu != null}
+        onFabPress={(from) => setMenu((m) => ({ from, session: (m?.session ?? 0) + 1 }))} />
     ),
-    [],
+    [menu],
   );
 
   return (
@@ -148,14 +118,12 @@ export default function TabsLayout() {
         <Tabs.Screen name="rats" />
         <Tabs.Screen name="me" />
       </Tabs>
-      <FabSheet visible={fabVisible} onClose={() => setFabVisible(false)} />
+      {menu && <PlusMenu key={menu.session} from={menu.from} onClose={() => setMenu(null)} />}
     </>
   );
 }
 
 const s = StyleSheet.create({
-  sheetTitle: { ...Type.h3, color: C.text },
-
   tabBarWrap: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   // Flush against the bottom edge (no floating margin/pill shape). Background stays the
   // same light card color as the rest of the UI, but a top border + upward shadow keep it
@@ -177,10 +145,5 @@ const s = StyleSheet.create({
   tabLabel: { ...Type.caption, color: C.textDim },
   tabLabelActive: { color: C.text },
   fabSlot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  fabBtn: {
-    width: 44, height: 44, borderRadius: 22, backgroundColor: C.text,
-    justifyContent: 'center', alignItems: 'center',
-    boxShadow: '0px 4px 10px rgba(0,0,0,0.25)',
-    elevation: 8,
-  },
+  hidden: { opacity: 0 },
 });

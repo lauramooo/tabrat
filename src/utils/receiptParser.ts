@@ -1,3 +1,4 @@
+import { fetch as expoFetch } from 'expo/fetch';
 import { Platform } from 'react-native';
 import type { ParsedReceipt } from '@/types';
 import { fmtDate } from '@/utils/date';
@@ -200,30 +201,79 @@ export async function parseReceipt(
   }
 }
 
+/** A line item read so far while a scan streams in. */
+export type StreamedItem = { name: string; price: number };
+
+/**
+ * The line items already complete in the model's reply so far (which is JSON being written out):
+ * every `{…}` object finished inside the "items" array, in order. Whatever's half written is left for
+ * the next chunk.
+ */
+export function itemsSoFar(text: string): StreamedItem[] {
+  const at = text.indexOf('"items"');
+  const open = at < 0 ? -1 : text.indexOf('[', at);
+  if (open < 0) return [];
+  const out: StreamedItem[] = [];
+  let depth = 0, start = -1, inString = false, escaped = false;
+  for (let i = open + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') { if (depth === 0) start = i; depth++; }
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        try {
+          const o = JSON.parse(text.slice(start, i + 1)) as { name?: unknown; price?: unknown; quantity?: unknown };
+          if (typeof o.name === 'string' && typeof o.price === 'number'
+            && !(Math.abs(o.price) < 0.005 && FREE_WATER_RE.test(o.name))) {
+            const q = typeof o.quantity === 'number' && o.quantity > 1 ? ` ×${o.quantity}` : '';
+            out.push({ name: o.name + q, price: o.price });
+          }
+        } catch { /* not a whole item yet */ }
+        start = -1;
+      }
+    } else if (ch === ']' && depth === 0) break;
+  }
+  return out;
+}
+
 // Same result as parseReceipt, but routed through the scan-receipt Edge Function so the app
 // owner's shared Anthropic key never reaches this device — only their own Supabase session
 // token does, which the function uses to verify they're actually allowed to use it. The Edge
 // Function performs its own Haiku→Sonnet retry server-side, so this just normalizes whatever
 // final result it returns.
+//
+// Asked to stream, the function sends the model's reply as it's written (server-sent events), and
+// `onItems` is given the line items read so far each time another one is complete. A function that
+// doesn't stream yet just answers with the whole JSON, which is handled as before.
 export async function parseReceiptViaProxy(
   base64Image: string,
   supabaseUrl: string,
   accessToken: string,
   signal?: AbortSignal,
+  onItems?: (items: StreamedItem[]) => void,
 ): Promise<ParsedReceipt> {
   // Long multi-guest receipts legitimately take 20-30s (thinking is on for accuracy), so this is
   // only a backstop against a hung request — generous enough never to cut off a real read.
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 90_000);
   signal?.addEventListener('abort', () => controller.abort());
-  const response = await fetch(`${supabaseUrl}/functions/v1/scan-receipt`, {
+  // expo/fetch can hand the body over as it arrives; React Native's own fetch can't.
+  const doFetch = onItems && Platform.OS !== 'web' ? expoFetch : fetch;
+  const response = await doFetch(`${supabaseUrl}/functions/v1/scan-receipt`, {
     signal: controller.signal,
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       'Authorization': `Bearer ${accessToken}`,
     },
-    body: JSON.stringify({ image: base64Image }),
+    body: JSON.stringify({ image: base64Image, ...(onItems ? { stream: true } : {}) }),
   }).catch((e) => {
     // A user cancel (the caller's signal) rethrows as-is so the caller can stay silent; only our
     // own timeout turns into the friendly unreadable message.
@@ -236,6 +286,45 @@ export async function parseReceiptViaProxy(
     throw new Error((err as { error?: string }).error ?? `Server error ${response.status}`);
   }
 
-  const data = (await response.json()) as { content: { type: string; text: string }[] };
-  return normalizeReceipt(data);
+  const streaming = (response.headers.get('content-type') ?? '').includes('text/event-stream') && response.body;
+  if (!streaming) {
+    const data = (await response.json()) as { content: { type: string; text: string }[] };
+    return normalizeReceipt(data);
+  }
+
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  let shown = 0;
+  const handle = (line: string) => {
+    if (!line.startsWith('data:')) return;
+    let ev: { type?: string; delta?: { type?: string; text?: string }; error?: { message?: string } };
+    try { ev = JSON.parse(line.slice(5).trim()); } catch { return; }
+    if (ev.type === 'retry') { text = ''; shown = 0; }
+    else if (ev.type === 'error') throw new Error(ev.error?.message ?? UNREADABLE_RECEIPT);
+    else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
+      text += ev.delta.text ?? '';
+      const items = itemsSoFar(text);
+      if (items.length !== shown) { shown = items.length; onItems?.(items); }
+    }
+  };
+  const timer = setTimeout(() => controller.abort(), 90_000);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      lines.forEach(handle);
+    }
+    handle(buffer);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw controller.signal.aborted ? new Error(UNREADABLE_RECEIPT) : e;
+  } finally {
+    clearTimeout(timer);
+  }
+  return normalizeReceipt({ content: [{ type: 'text', text }] });
 }

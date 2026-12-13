@@ -7,7 +7,7 @@ import { useMemo, useRef, useState } from 'react';
 import { SectionList, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, CenteredModal, Dropdown, FieldLabel, IconBadge, Input, SearchInput, SectionLabel } from '@/components/design';
+import { Button, Card, EditSheet, Dropdown, FieldLabel, IconBadge, Input, SearchInput, SectionLabel, ChevronSize } from '@/components/design';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -40,7 +40,7 @@ function EditFriendModal({ friend, onClose }: { friend: Person | null; onClose: 
   };
 
   return (
-    <CenteredModal visible={!!friend} onClose={onClose} title={<Text style={{ ...Type.h3, color: C.text }}>Edit rat</Text>}>
+    <EditSheet visible={!!friend} onClose={onClose} title="Edit rat">
       <FieldLabel>NAME</FieldLabel>
       {linked ? (
         <Text style={s.linkedName}>{current?.name}</Text>
@@ -49,7 +49,6 @@ function EditFriendModal({ friend, onClose }: { friend: Person | null; onClose: 
           style={s.input}
           value={name}
           onChangeText={setName}
-          autoFocus
           placeholder="Rat's name"
           placeholderTextColor={C.textDim}
         />
@@ -57,11 +56,10 @@ function EditFriendModal({ friend, onClose }: { friend: Person | null; onClose: 
 
       {friend && <LinkAccountField friend={friend} />}
 
-      <View style={{ flexDirection: 'row', gap: 10, marginTop: 20, justifyContent: 'flex-end' }}>
-        <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
-        <Button variant="primary" size="small" label="Save" onPress={handleSave} />
+      <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+        <Button variant="primary" size="small" label="Save" onPress={handleSave} disabled={linked || name.trim() === (friend?.name ?? '').trim() || !name.trim()} />
       </View>
-    </CenteredModal>
+    </EditSheet>
   );
 }
 
@@ -252,7 +250,7 @@ export default function RatsTab() {
           autoCorrect={false}
           trailing={!!input.trim() && (
             <PressBtn onPress={handleAdd} onPressIn={() => setAddPressed(true)} onPressOut={() => setAddPressed(false)} hitSlop={8} activeOpacity={0.7}>
-              <PlusCircleIcon color={C.primary} size={15} strokeWidth={1.8} filled={addPressed} />
+              <PlusCircleIcon color={C.primary} size={ChevronSize.medium} strokeWidth={1.8} filled={addPressed} />
             </PressBtn>
           )}
         />

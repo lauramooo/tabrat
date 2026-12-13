@@ -9,21 +9,24 @@ import { mediumHaptic } from '@/utils/haptics';
 import { useRedeemJoinCode } from '@/utils/useRedeemJoinCode';
 import { Text } from '@/components/design/Text';
 
-// Redeems a trip/home/bill share code and jumps straight to what was joined. The "+" FAB sheet shows
-// the form inline (compact); the modal below wraps it for the Tabs page's empty state, so there's one
-// join flow, not two.
-export function JoinCodeForm({ onDone, compact }: { onDone: () => void; compact?: boolean }) {
+export const JOIN_CODE_LENGTH = 6;
+
+/**
+ * A tab code being typed and redeemed: it jumps straight to what was joined, then calls `onDone`.
+ * The + menu's Join a tab card and the Tabs page's pop-up below both use it, so there's one join flow.
+ */
+export function useJoinCode(onDone: () => void) {
   const redeem = useRedeemJoinCode();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const handleJoin = async () => {
-    if (!code.trim() || loading) return;
+  const join = async (value = code) => {
+    if (!value.trim() || loading) return;
     setError(null);
     setLoading(true);
     try {
-      await redeem(code);
+      await redeem(value);
       mediumHaptic();
       setCode('');
       onDone();
@@ -33,42 +36,37 @@ export function JoinCodeForm({ onDone, compact }: { onDone: () => void; compact?
       setLoading(false);
     }
   };
+  // Digits only; a mistyped code's error clears as soon as it's changed.
+  const onChangeText = (t: string) => { setCode(t.replace(/\D/g, '')); setError(null); };
 
-  const input = (
-    <Input
-      value={code}
-      onChangeText={(t) => { setCode(t.replace(/\D/g, '')); setError(null); }}
-      placeholder="123456"
-      keyboardType="number-pad"
-      autoCorrect={false}
-      maxLength={6}
-      onSubmitEditing={handleJoin}
-      returnKeyType="done"
-    />
-  );
-  const button = (
-    <Button
-      variant="primary" size="small"
-      label={loading ? 'Joining…' : 'Join'}
-      onPress={handleJoin}
-      disabled={loading || !code.trim()}
-      style={!compact && { alignSelf: 'flex-end' }}
-    />
-  );
+  return { code, onChangeText, error, loading, join };
+}
 
+export function JoinCodeForm({ onDone }: { onDone: () => void }) {
+  const { code, onChangeText, error, loading, join } = useJoinCode(onDone);
   return (
-    <View style={{ gap: compact ? 8 : 14 }}>
+    <View style={{ gap: 14 }}>
       <View style={{ gap: 6 }}>
-        <FieldLabel style={{ marginBottom: 0 }}>{compact ? 'JOIN WITH A TAB CODE' : 'TAB CODE'}</FieldLabel>
-        {compact ? (
-          <View style={s.inlineRow}>
-            <View style={{ flex: 1 }}>{input}</View>
-            {button}
-          </View>
-        ) : input}
+        <FieldLabel style={{ marginBottom: 0 }}>TAB CODE</FieldLabel>
+        <Input
+          value={code}
+          onChangeText={onChangeText}
+          placeholder="123456"
+          keyboardType="number-pad"
+          autoCorrect={false}
+          maxLength={JOIN_CODE_LENGTH}
+          onSubmitEditing={() => join()}
+          returnKeyType="done"
+        />
       </View>
       {!!error && <Text style={s.errorText}>{error}</Text>}
-      {!compact && button}
+      <Button
+        variant="primary" size="small"
+        label={loading ? 'Joining…' : 'Join'}
+        onPress={() => join()}
+        disabled={loading || !code.trim()}
+        style={{ alignSelf: 'flex-end' }}
+      />
     </View>
   );
 }
@@ -83,6 +81,5 @@ export function JoinCodeModal({ visible, onClose }: { visible: boolean; onClose:
 
 const s = StyleSheet.create({
   title: { ...Type.h3, color: C.text },
-  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   errorText: { ...Type.cardDesc, color: C.error },
 });

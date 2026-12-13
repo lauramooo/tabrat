@@ -7,7 +7,7 @@ import { Type } from '@/constants/typography';
 import { currencyLabel } from '@/utils/calculator';
 import { selectionHaptic } from '@/utils/haptics';
 import { Dropdown, type DropdownPosition } from './Dropdown';
-import { DropdownRow, DropdownCheck } from './DropdownRow';
+import { DropdownRow } from './DropdownRow';
 import { Text } from './Text';
 
 /**
@@ -36,10 +36,10 @@ export function CurrencyDropdown({ options, value, onChange }: {
         )}
       </PressBtn>
       <Dropdown visible={!!position} position={position} onClose={() => setPosition(null)} style={s.list}>
-        {options.map((code, i) => (
-          <DropdownRow key={code} divider={i > 0}
+        {options.map((code) => (
+          <DropdownRow key={code}
             onPress={() => { selectionHaptic(); onChange(code); setPosition(null); }}
-            trailing={value === code ? <DropdownCheck /> : undefined}>
+            selected={value === code}>
             <Text style={s.rowText}>{currencyLabel(code)}</Text>
           </DropdownRow>
         ))}

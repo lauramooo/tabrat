@@ -1,26 +1,24 @@
-import { PressBtn } from '@/components/PressBtn';
-import { CameraIcon, PencilIcon, ReceiptShapeIcon, ScanIcon, TrashIcon } from '@/components/FigmaIcons';
+import { ScanIcon } from '@/components/FigmaIcons';
+import { Asset } from 'expo-asset';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { Stack, useRouter } from 'expo-router';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionSheetIOS, Alert, Image, PanResponder, Platform,
-  ScrollView, StyleSheet, View,
+  StyleSheet, View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, CircleIconButton, ConfirmModal } from '@/components/design';
+import { Button, ChevronSize, CircleIconButton, ConfirmModal } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { BillHeader, BillSwipe, FlowSteps } from '@/components/FlowSteps';
-import { ScanningOverlay, ScanPreviewDot, ScanStatus, type FoundItem } from '@/components/ScanningOverlay';
+import { FoundList, PinnedRat, ScanStatus, ScanSweep, type FoundItem } from '@/components/ScanningOverlay';
 import { useSplitStore } from '@/store/useSplitStore';
-import { getStorageItem, setStorageItem } from './settings';
+import { getStorageItem, setStorageItem } from '@/app/settings';
 import { supabase } from '@/lib/supabase';
 import { parseReceiptViaProxy, UNREADABLE_RECEIPT } from '@/utils/receiptParser';
-import { deleteReceiptImage, readReceiptBase64, resolveReceiptUri, saveReceiptImage } from '@/utils/receiptImage';
-import { deleteReceiptPhoto, receiptPhotoUri, uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
+import { deleteReceiptImage, saveReceiptImage } from '@/utils/receiptImage';
+import { deleteReceiptPhoto, uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
+import type { Rect } from '@/utils/receiptFlight';
 import { errorMessage } from '@/utils/errors';
 import { lightHaptic, mediumHaptic, errorHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
@@ -34,9 +32,26 @@ const AI_SCAN_CONSENT_KEY = 'ai_scan_consent';
 const MAX_SCAN_EDGE = 1568;
 
 const MIN_DIM = 60;
+
+// Development only (the dot on the Items tab): the receipt a simulated scan reads, and what it finds.
+const SAMPLE_RECEIPT = require('../../assets/images/sample-receipt.png');
+// Where the sample is, on any platform (Image.resolveAssetSource doesn't exist on web).
+const sampleReceiptUri = () => { const a = Asset.fromModule(SAMPLE_RECEIPT); return a.localUri ?? a.uri; };
+const SAMPLE_ITEMS: FoundItem[] = [
+  { name: 'House salad', price: 9.5 }, { name: 'Calamari', price: 13 }, { name: 'Draft IPA ×2', price: 14 },
+  { name: 'Margherita pizza', price: 17.5 }, { name: 'Truffle fries', price: 9 }, { name: 'Chicken parm', price: 21 },
+  { name: 'Linguine vongole', price: 24.5 }, { name: 'Sparkling water ×2', price: 7 }, { name: 'Tiramisu', price: 10.5 },
+  { name: 'Espresso', price: 4 },
+];
 // L-bracket handle dimensions — positioned INSIDE the crop box, never extending outside
 const B = 28;   // bracket width/height
 const BI = 4;   // inset from crop box corner
+
+// The close X beside the photo: its width and the gap to it, kept out of the photo's room.
+const CLEAR_W = 22;
+const CLEAR_GAP = 10;
+// The photo and its X take this share of the column's width.
+const PHOTO_COLUMN = 0.85;
 
 function computeBounds(cw: number, ch: number, iw: number, ih: number) {
   const ia = iw / ih;
@@ -89,34 +104,39 @@ const ReceiptPhoto = memo(function ReceiptPhoto({ uri, onSize, onFail }: {
   );
 });
 
-export default function UploadScreen() {
-  const router = useRouter();
+/**
+ * Scanning a receipt, in place of the Items tab's list: picks a photo (camera or library, asked as
+ * soon as it opens), crops it, and reads it — the items land on the bill and `onScanned` is told
+ * where the receipt was on screen (in window coordinates) so it can fly up to the bill's header.
+ * `onCancel` is called if no photo is picked, or the X or Cancel is tapped.
+ */
+export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false }: {
+  onScanned: (from: Rect | null) => void; onCancel: () => void;
+  /** Told whether there's a photo to crop yet. Until there is, this draws nothing: the page it was
+   *  opened from stays as it is, under the camera / library choice the system puts up. */
+  onPhoto?: (has: boolean) => void;
+  /** Development only (the dot on the Items tab): plays a scan of a random receipt saved on this device instead of asking for a photo. */
+  simulate?: boolean;
+}) {
   const { imageUri: storeUri, imageUrl: storeUrl, items, setImage, setReceiptData } = useSplitStore();
 
-  // A scanned receipt stays on the bill (storeUri) for reference; `uri`/`base64` are only the
-  // photo being cropped for a new scan — empty until the user imports one or taps Rescan.
+  // `uri`/`base64` are the photo being cropped for the scan — empty until one is picked.
   const [uri, setUri] = useState<string | null>(null);
   const [base64, setBase64] = useState<string | null>(null);
-  const [rescanning, setRescanning] = useState(false);
   const [replaceVisible, setReplaceVisible] = useState(false);
-  const [removeVisible, setRemoveVisible] = useState(false);
-  const [savedMissing, setSavedMissing] = useState(false);
-  // This device's copy if it has one, otherwise the uploaded copy — so a bill someone else
-  // scanned, or one whose local file is gone, still shows its receipt.
-  const savedUri = receiptPhotoUri(resolveReceiptUri(storeUri), storeUrl);
-  const showSaved = !!savedUri && !rescanning;
-  // The saved receipt's own shape, so it can be shown at the full width of the column and scrolled
-  // down instead of being squeezed whole into whatever height is left (which made a long receipt
-  // far too small to read). Kept with the photo it was measured from, so a different photo falls
-  // back to a phone photo's usual 3:4 rather than briefly taking the old one's shape.
-  const [savedShape, setSavedShape] = useState<{ uri: string; ratio: number } | null>(null);
-  const savedRatio = savedShape && savedShape.uri === savedUri ? savedShape.ratio : 3 / 4;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [consentVisible, setConsentVisible] = useState(false);
   const scanAbortRef = useRef<AbortController | null>(null);
+  const thumbRef = useRef<View>(null);
   // Crop state
   const [containerSize, setContainerSize] = useState({ w: 0, h: 0 });
+  // The room the crop view's photo can take, before fitting it to its shape.
+  const [areaSize, setAreaSize] = useState({ w: 0, h: 0 });
+  // Where the photo sits in that room (its group's place plus its own place in the group), so the
+  // scanning overlay can cover the whole room and still line its scan line up with the crop box.
+  const [groupPos, setGroupPos] = useState({ x: 0, y: 0 });
+  const [photoPos, setPhotoPos] = useState({ x: 0, y: 0 });
   const [imgSize, setImgSize] = useState({ w: 1, h: 1 });
   const [cropBox, setCropBox] = useState({ x: 0, y: 0, w: 100, h: 100 });
   const [cropReady, setCropReady] = useState(false);
@@ -131,23 +151,17 @@ export default function UploadScreen() {
     ? computeBounds(containerSize.w, containerSize.h, imgSize.w, imgSize.h)
     : { displayW: 0, displayH: 0, offsetX: 0, offsetY: 0 };
 
+  // The photo's frame is exactly the photo, fitted to the room beside the X: no dark bars at its sides.
+  const photoFit = (areaSize.w > 0 && areaSize.h > 0)
+    ? computeBounds(Math.max(1, areaSize.w * PHOTO_COLUMN - CLEAR_W - CLEAR_GAP), areaSize.h, imgSize.w, imgSize.h)
+    : null;
+
   const cropBoxRef = useRef(cropBox);
   cropBoxRef.current = cropBox;
   const boundsRef = useRef(bounds);
   boundsRef.current = bounds;
   const imgSizeRef = useRef(imgSize);
   imgSizeRef.current = imgSize;
-
-  useEffect(() => {
-    if (!savedUri) return;
-    let live = true;
-    Image.getSize(
-      savedUri,
-      (w, h) => { if (live && w > 0 && h > 0) setSavedShape({ uri: savedUri, ratio: w / h }); },
-      () => {},
-    );
-    return () => { live = false; };
-  }, [savedUri]);
 
   // Get natural image size — web only, since <Image onLoad> below doesn't report `source` there.
   // On native this used to also run and could occasionally resolve with different dimensions than
@@ -228,13 +242,8 @@ export default function UploadScreen() {
     { key: 'BR', pan: pans.BR, top: cropBox.y + cropBox.h - BI - B, left: cropBox.x + cropBox.w - BI - B, bBottom: 4, bRight: 4, bTop: 0, bLeft: 0 },
   ];
 
-  const handleManualEntry = () => { lightHaptic(); router.replace('/review'); };
-
-  const clearImage = () => {
-    lightHaptic();
-    setUri(null); setBase64(null); setError(null);
-    setImgSize({ w: 1, h: 1 }); setCropReady(false); setUserAdjustedCrop(false); setPhotoFailed(false);
-  };
+  // Backing out of the photo goes back to the page it was opened from.
+  const clearImage = () => { lightHaptic(); onCancel(); };
 
   const pickImage = async (fromCamera: boolean) => {
     lightHaptic();
@@ -243,7 +252,10 @@ export default function UploadScreen() {
     if (fromCamera) {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
-        setError('Camera access is required to take a photo. Please allow it in Settings.');
+        const msg = 'Camera access is required to take a photo. Please allow it in Settings.';
+        if (Platform.OS === 'web') { setError(msg); return; }
+        Alert.alert('Camera access', msg);
+        if (!uriRef.current) onCancel();
         return;
       }
     }
@@ -265,9 +277,14 @@ export default function UploadScreen() {
       let b64 = asset.base64 ?? null;
       if (!b64 && Platform.OS === 'web') b64 = await uriToBase64Web(asset.uri);
       setBase64(b64);
+    } else if (!uriRef.current) {
+      // Nothing picked and nothing on screen: back to the page.
+      onCancel();
     }
   };
 
+  const uriRef = useRef<string | null>(null);
+  uriRef.current = uri;
   const handleImport = () => {
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
@@ -275,13 +292,14 @@ export default function UploadScreen() {
         (idx) => {
           if (idx === 1) pickImage(true);
           else if (idx === 2) pickImage(false);
+          else if (!uriRef.current) onCancel();
         },
       );
     } else if (Platform.OS === 'android') {
       Alert.alert('Import Receipt', undefined, [
         { text: 'Take Photo', onPress: () => pickImage(true) },
         { text: 'Choose from Library', onPress: () => pickImage(false) },
-        { text: 'Cancel', style: 'cancel' },
+        { text: 'Cancel', style: 'cancel', onPress: () => { if (!uriRef.current) onCancel(); } },
       ]);
     } else {
       pickImage(false);
@@ -300,32 +318,14 @@ export default function UploadScreen() {
     runScan();
   };
 
-  // Back into the crop view with the saved photo, so the user can crop tighter (or tap X to swap
-  // in a new photo) before scanning again.
-  const handleRescan = async () => {
-    lightHaptic();
-    const b64 = storeUri ? await readReceiptBase64(storeUri) : null;
-    setError(null);
-    setImgSize({ w: 1, h: 1 }); setCropReady(false); setUserAdjustedCrop(false); setPhotoFailed(false);
-    setUri(b64 ? savedUri : null);
-    setBase64(b64);
-    setRescanning(true);
-  };
-
-  const handleBackToSaved = () => {
-    lightHaptic();
-    setUri(null); setBase64(null); setError(null);
-    setRescanning(false);
-  };
-
-  const handleRemove = () => {
-    setRemoveVisible(false);
-    deleteReceiptImage(storeUri);
-    deleteReceiptPhoto(storeUrl);
-    setImage(null, null);
-    setSavedMissing(false);
-    setRescanning(false);
-  };
+  // Where the receipt is on screen now, to fly it up from: the small copy shown while it's read, in window coordinates.
+  const measureFrom = () => new Promise<Rect | null>((resolve) => {
+    if (!thumbRef.current) { resolve(null); return; }
+    thumbRef.current.measureInWindow((x, y, w, h) => {
+      if (!(w > 0 && h > 0)) console.warn('[ReceiptScanner] couldn\'t measure where the receipt is; it will fly in from the middle');
+      resolve(w > 0 && h > 0 ? { x, y, w, h } : null);
+    });
+  });
 
   const handleConsent = async () => {
     setConsentVisible(false);
@@ -336,8 +336,9 @@ export default function UploadScreen() {
   // The items the scan has found so far, shown over the photo as they come in.
   const [found, setFound] = useState<FoundItem[]>([]);
 
-  // Development only (the dot, see ScanPreviewDot): plays a scan of a receipt already saved on this
-  // device, its items turning up one by one, without sending anything anywhere.
+  // Development only: plays a scan of a sample receipt, its items turning up one by one, then hands
+  // the photo over exactly as a real scan does — without asking for a photo, sending anything
+  // anywhere or touching the bill's items.
   const simTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const stopSimulation = () => {
     simTimers.current.forEach(clearTimeout);
@@ -345,23 +346,23 @@ export default function UploadScreen() {
   };
   useEffect(() => stopSimulation, []);
   const simulateScan = () => {
-    // The saved receipt with the most line items, so there's plenty to watch turn up.
-    const record = useSplitStore.getState().history
-      .filter((r) => (r.imageUri || r.imageUrl) && (r.items?.length ?? 0) > 1)
-      .sort((a, b) => (b.items?.length ?? 0) - (a.items?.length ?? 0))[0];
-    const photo = record && receiptPhotoUri(resolveReceiptUri(record.imageUri), record.imageUrl);
-    if (!record || !photo) { setError('No scanned receipt with line items on this device to preview with.'); return; }
     stopSimulation();
     setError(null);
     setPhotoFailed(false);
-    setUri(photo);
-    setRescanning(true);
+    setUri(sampleReceiptUri());
     setFound([]);
     setLoading(true);
-    const items = record.items!;
     const later = (ms: number, fn: () => void) => simTimers.current.push(setTimeout(fn, ms));
-    items.forEach((item, i) => later(2500 + i * 1300, () => setFound((f) => [...f, { name: item.name, price: item.price }])));
-    later(2500 + items.length * 1300 + 3000, () => handleCancelScan());
+    SAMPLE_ITEMS.forEach((item, i) => later(1200 + i * 700, () => setFound((f) => [...f, item])));
+    later(1200 + SAMPLE_ITEMS.length * 700 + 1200, async () => {
+      // A copy of the photo, so the bill owns its own file.
+      const b64 = await uriToBase64Web(sampleReceiptUri());
+      const from = await measureFrom();
+      if (b64) setImage(saveReceiptImage(b64), null);
+      setLoading(false);
+      setFound([]);
+      onScanned(from);
+    });
   };
 
   const handleCancelScan = () => {
@@ -372,7 +373,7 @@ export default function UploadScreen() {
     if (simTimers.current.length) {
       stopSimulation();
       setUri(null);
-      setRescanning(false);
+      onCancel();
     }
   };
 
@@ -424,7 +425,9 @@ export default function UploadScreen() {
 
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { errorHaptic(); setLoading(false); return; }
-      const data = await parseReceiptViaProxy(scanB64, process.env.EXPO_PUBLIC_SUPABASE_URL!, session.access_token, controller.signal);
+      setFound([]);
+      const data = await parseReceiptViaProxy(scanB64, process.env.EXPO_PUBLIC_SUPABASE_URL!, session.access_token, controller.signal,
+        (soFar) => setFound(soFar));
       if (controller.signal.aborted) return;
       if (!data.items?.length) {
         errorHaptic();
@@ -432,14 +435,13 @@ export default function UploadScreen() {
         setLoading(false);
         return;
       }
+      const from = await measureFrom();
       deleteReceiptImage(storeUri);
       deleteReceiptPhoto(storeUrl);
       setImage(saveReceiptImage(scanB64), null);
-      setSavedMissing(false);
-      setRescanning(false);
       setUri(null); setBase64(null);
       setReceiptData(data);
-      router.replace('/review');
+      onScanned(from);
       // Get the new photo up to Storage so everyone on the bill can see it. Fire-and-forget: if
       // it fails (no signal at the table), the pass on next foreground picks it up.
       uploadPendingReceiptPhotos();
@@ -452,35 +454,67 @@ export default function UploadScreen() {
     }
   };
 
-  return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <Stack.Screen options={{
-        // iOS's edge-swipe-back gesture listens on the left edge of the screen, which is exactly
-        // where the crop box's left handle lives — disable it while a photo (and its crop handles)
-        // is showing so dragging that handle doesn't also trigger a navigation swipe. The header
-        // back button still works normally either way.
-        gestureEnabled: !uri,
-      }} />
-      <BillHeader />
-      <FlowSteps active={-1} />
+  useEffect(() => { onPhoto?.(!!uri); }, [uri]); // eslint-disable-line react-hooks/exhaustive-deps
 
-      {/* Off while a photo is being cropped: those handles own sideways drags, which is also why
-          the header's own edge-swipe-back is disabled then (see gestureEnabled above). */}
-      <BillSwipe active={-1} enabled={!uri}>
-      <View style={styles.container}>
-        <ScanPreviewDot onPress={simulateScan} style={styles.scanPreviewDot} />
-        {/* -- Main area: empty tap zone or image with crop -- */}
-        {uri ? (
-          <View style={styles.imageArea}>
-            <View style={styles.imageGroup}>
+  // The receipt, shrunk to a small copy while it's read: just the part that's being sent.
+  const THUMB_W = 110, THUMB_H = 150;
+  const region = (cropReady && userAdjustedCrop && containerSize.w > 0)
+    ? { full: { w: containerSize.w, h: containerSize.h }, x: cropBox.x, y: cropBox.y, w: cropBox.w, h: cropBox.h }
+    : { full: { w: imgSize.w, h: imgSize.h }, x: 0, y: 0, w: imgSize.w, h: imgSize.h };
+  const thumbScale = Math.min(THUMB_W / region.w, THUMB_H / region.h);
+  const thumb = { w: Math.round(region.w * thumbScale), h: Math.round(region.h * thumbScale) };
+
+  // Asks for the photo as soon as the scanner opens: the page only opens it to scan.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    if (simulate) simulateScan(); else handleImport();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // No photo yet: nothing of its own on screen.
+  if (!uri) return null;
+
+  return (
+    <View style={styles.container}>
+        {loading ? (
+          // While it's read: the receipt small at the top, what's found so far under it, and the rat
+          // pinned to the bottom right. Nothing dark over any of it.
+          <View style={styles.progress}>
+            <View style={styles.progressTop}>
+              <View ref={thumbRef} collapsable={false} style={[styles.thumb, { width: thumb.w, height: thumb.h }]}>
+                <View style={{
+                  position: 'absolute', width: region.full.w * thumbScale, height: region.full.h * thumbScale,
+                  left: -region.x * thumbScale, top: -region.y * thumbScale,
+                }}>
+                  <ReceiptPhoto key={uri} uri={uri} onSize={setImgSize} onFail={() => setPhotoFailed(true)} />
+                </View>
+                <ScanSweep height={thumb.h} />
+              </View>
+              <ScanStatus align="left" />
+            </View>
+            <FoundList found={found} bottomRoom={130} />
+            <PinnedRat />
+          </View>
+        ) : (
+          <View style={styles.imageArea} onLayout={e => setAreaSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+            <View style={styles.imageGroup} onLayout={e => setGroupPos({ x: e.nativeEvent.layout.x, y: e.nativeEvent.layout.y })}>
               <View
-                style={styles.imageWrapper}
+                collapsable={false}
+                // Whole points: a photo drawn into a frame that ends part way through a pixel is resampled, which
+                // on a phone reads as soft.
+                style={[styles.imageWrapper, photoFit && { width: Math.round(photoFit.displayW), height: Math.round(photoFit.displayH) }]}
                 onLayout={e => {
-                  const { width, height } = e.nativeEvent.layout;
+                  const { x, y, width, height } = e.nativeEvent.layout;
                   setContainerSize({ w: width, h: height });
+                  setPhotoPos({ x, y });
                 }}
               >
-                <ReceiptPhoto uri={uri} onSize={setImgSize} onFail={() => setPhotoFailed(true)} />
+                {photoFit && (
+                  <ReceiptPhoto key={`${Math.round(photoFit.displayW)}x${Math.round(photoFit.displayH)}`}
+                    uri={uri} onSize={setImgSize} onFail={() => setPhotoFailed(true)} />
+                )}
                 {photoFailed && (
                   <View pointerEvents="none" style={styles.cropTipWrap}>
                     <Text style={styles.tipPill}>Couldn&apos;t open that photo. Try another one.</Text>
@@ -498,58 +532,16 @@ export default function UploadScreen() {
                     ))}
                   </>
                 )}
-                {!photoFailed && cropReady && !userAdjustedCrop && !loading && (
+                {!photoFailed && cropReady && !userAdjustedCrop && (
                   <View pointerEvents="none" style={styles.cropTipWrap}>
                     <Text style={styles.tipPill}>Crop out anything that isn't the receipt</Text>
                   </View>
                 )}
-                {loading && (
-                  <ScanningOverlay
-                    found={found}
-                    frame={cropReady
-                      ? { top: cropBox.y, left: cropBox.x, width: cropBox.w, height: cropBox.h }
-                      : { top: 0, left: 0, width: containerSize.w, height: containerSize.h }}
-                  />
-                )}
               </View>
-              <CircleIconButton variant="close" size={22} color={C.text} onPress={clearImage} style={styles.imageClearBtn} />
-            </View>
-          </View>
-        ) : showSaved ? (
-          savedMissing ? (
-            <View style={styles.imageArea}>
-              <View style={styles.savedWrapper}>
-                <View style={styles.savedMissing}>
-                  <Text style={styles.savedMissingText}>This receipt photo isn't saved on this device.</Text>
-                </View>
+              <View style={styles.imageClearBtn}>
+                <CircleIconButton variant="close" size={CLEAR_W} color={C.text} onPress={clearImage} />
               </View>
             </View>
-          ) : (
-            // At the full width of the column, however tall that makes it, so a long receipt reads
-            // at a usable size and scrolls under the finger rather than being shrunk to fit.
-            <ScrollView
-              style={styles.savedScroll}
-              contentContainerStyle={styles.savedScrollContent}
-              showsVerticalScrollIndicator={false}
-            >
-              <Image
-                source={{ uri: savedUri! }}
-                style={[styles.savedPhoto, { aspectRatio: savedRatio }]}
-                resizeMode="contain"
-                onError={() => setSavedMissing(true)}
-              />
-            </ScrollView>
-          )
-        ) : (
-          <View style={styles.emptyZone}>
-            <PressBtn onPress={handleImport} activeOpacity={0.7} noShadow style={styles.receiptShapeWrap}>
-              <ReceiptShapeIcon fillColor={C.card} size={320} />
-              <View style={styles.receiptContent}>
-                <CameraIcon color={C.text} size={42} />
-                <Text style={styles.placeholderText}>Tap to import</Text>
-              </View>
-            </PressBtn>
-            <Text style={[styles.tipPill, { marginTop: 16 }]}>Flat, well-lit, and fully in frame scans best</Text>
           </View>
         )}
 
@@ -557,60 +549,24 @@ export default function UploadScreen() {
           <Text variant="bodySmall" style={styles.errorText}>{error}</Text>
         ) : null}
 
-        {/* -- Unified footer: Enter Manually + Import (?Scan) -- */}
-        {showSaved && !uri ? (
-          <View style={styles.btnRow}>
-            <Button
-              variant="secondary"
-              size="big"
-              label="Remove"
-              icon={<TrashIcon color={C.text} size={16} />}
-              onPress={() => { lightHaptic(); setRemoveVisible(true); }}
-              style={{ flex: 1 }}
-            />
-            <Button
-              variant="primary"
-              size="big"
-              label="Rescan"
-              icon={<ScanIcon color={C.text} size={18} />}
-              onPress={handleRescan}
-              style={{ flex: 1 }}
-            />
-          </View>
-        ) : (
-          <>
-          {loading && <ScanStatus />}
-          <View style={styles.btnRow}>
-            {rescanning ? (
-              <Button variant="secondary" size="big" label="Back" onPress={handleBackToSaved} disabled={loading} style={{ flex: 1 }} />
-            ) : (
-              <Button
-                variant="secondary"
-                size="big"
-                label="Enter manually"
-                icon={<PencilIcon color={C.text} size={16} />}
-                onPress={handleManualEntry}
-                style={{ flex: 1 }}
-              />
-            )}
-            {loading ? (
-              <Button variant="secondary" size="big" label="Cancel" onPress={handleCancelScan} style={{ flex: 1 }} />
-            ) : (
+        <View style={styles.btnRow}>
+          {loading ? (
+            <Button variant="secondary" size="big" label="Cancel" onPress={handleCancelScan} style={{ flex: 1 }} />
+          ) : (
+            <>
+              <Button variant="secondary" size="big" label="Cancel" onPress={() => { lightHaptic(); onCancel(); }} style={{ flex: 1 }} />
               <Button
                 variant="primary"
                 size="big"
                 label="Scan receipt"
-                icon={<ScanIcon color={C.text} size={18} />}
+                icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
                 onPress={uri ? handleScan : undefined}
                 disabled={!uri}
                 style={{ flex: 1 }}
               />
-            )}
-          </View>
-          </>
-        )}
-      </View>
-      </BillSwipe>
+            </>
+          )}
+        </View>
 
       <ConfirmModal
         visible={replaceVisible}
@@ -622,15 +578,6 @@ export default function UploadScreen() {
         confirmLabel="Rescan"
       />
       <ConfirmModal
-        visible={removeVisible}
-        onClose={() => setRemoveVisible(false)}
-        onConfirm={handleRemove}
-        title="Remove receipt photo?"
-        body="Your items stay on the bill."
-        cancelLabel="Keep"
-        confirmLabel="Remove"
-      />
-      <ConfirmModal
         visible={consentVisible}
         onClose={() => setConsentVisible(false)}
         onConfirm={handleConsent}
@@ -639,27 +586,22 @@ export default function UploadScreen() {
         cancelLabel="Not now"
         confirmLabel="Scan"
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: C.bg },
   container: { flex: 1, paddingHorizontal: Spacing.screen, paddingVertical: 16, gap: 12 },
 
-  imageArea: { flex: 1, alignItems: 'center' },
-  imageGroup: { flex: 1, flexDirection: 'row', width: '85%', gap: 10 },
-  imageWrapper: { flex: 1, borderRadius: 10, overflow: 'hidden', backgroundColor: '#111' },
+  imageArea: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  progress: { flex: 1 },
+  progressTop: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg, marginBottom: Spacing.md },
+  thumb: { borderRadius: 6, overflow: 'hidden', backgroundColor: C.card },
+  // The photo and its X, together in the middle of the room; the photo's frame is sized to the photo.
+  imageGroup: { flexDirection: 'row', gap: CLEAR_GAP },
+  imageWrapper: { borderRadius: 10, overflow: 'hidden', backgroundColor: C.card },
   imageClearBtn: { alignSelf: 'flex-start' },
-  // Development only (see ScanPreviewDot).
-  scanPreviewDot: { position: 'absolute', top: 6, right: Spacing.screen, zIndex: 50 },
-  savedWrapper: { flex: 1, width: '85%', borderRadius: Radius.sm, overflow: 'hidden', backgroundColor: C.card },
-  savedScroll: { flex: 1 },
-  // Centred while the photo is shorter than the space, scrolled once it's taller.
-  savedScrollContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
-  savedPhoto: { width: '100%', borderRadius: Radius.sm, backgroundColor: C.card },
-  savedMissing: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  savedMissingText: { ...Type.labelMedium, color: C.textSub, textAlign: 'center' },
+  hidden: { opacity: 0 },
 
   shade: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.6)' },
   cropBorder: { position: 'absolute', borderWidth: 2, borderColor: 'rgba(255,255,255,0.95)' },
