@@ -5,6 +5,7 @@ import { C } from '@/constants/colors';
 import { Radius, SMALL_HEIGHT, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { toSentenceCase } from '@/utils/text';
+import { Chevron, CheckMark, PlusButton } from './CircleButtons';
 import { Text } from './Text';
 
 export type ButtonVariant = 'primary' | 'black' | 'secondary' | 'tertiary' | 'filter' | 'filterWide' | 'destructive' | 'inactive';
@@ -85,9 +86,13 @@ export function Button({
   const iconSize = size === 'small' ? 13 : 16;
 
   const iconNode = typeof icon === 'function' ? icon(pressed) : icon;
+  const isCircleControl = isValidElement(iconNode) && [Chevron, CheckMark, PlusButton].includes(iconNode.type as never);
   const iconEl = isValidElement(iconNode)
-    ? cloneElement(iconNode as React.ReactElement<{ color?: string; size?: number }>, {
-        size: iconSize,
+    ? cloneElement(iconNode as React.ReactElement<{ color?: string; size?: number; pressed?: boolean }>, {
+        // The circle controls have their own sizes (medium, 20); the other icons are scaled to the button.
+        ...(isCircleControl ? null : { size: iconSize }),
+        // The circle controls (Chevron, PlusButton, CheckMark) keep their stroke and fill yellow while the button is held.
+        pressed,
         ...(effectiveVariant === 'inactive' || effectiveVariant === 'black' ? { color: textColor } : null),
       })
     : iconNode;

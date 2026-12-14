@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useState } from 'react';
-import { Platform, StyleProp, TextInputProps, TextStyle } from 'react-native';
+import { StyleProp, TextInputProps, TextStyle } from 'react-native';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { InputMetrics } from '@/constants/spacing';
@@ -42,10 +42,6 @@ export const Input = forwardRef<TextInput, TextInputProps & {
             flexShrink: 0,
             paddingHorizontal: 14,
             textAlignVertical: 'center',
-            // Poppins sits low in iOS's text field (the dots and placeholder hug the bottom), so no
-            // vertical padding and a small lift put the text on the field's centre line.
-            paddingTop: 0,
-            paddingBottom: Platform.OS === 'ios' ? 4 : 0,
             color: C.text,
             ...Type.bodySmall,
             borderWidth: BORDER_WIDTH,

@@ -6,7 +6,7 @@ import { CouponIcon, GiftIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
 import { RatPicker } from '@/components/RatPicker';
-import { Button, Card, EditSheet, FieldLabel, HelperText, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
+import { Button, Card, DetailsToggle, FieldLabel, HelperText, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
 import { Text, TextInput } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { InputMetrics, SMALL_HEIGHT, Spacing } from '@/constants/spacing';
@@ -84,24 +84,24 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
     <View>
       <FieldLabel>WHO COVERED THE BILL</FieldLabel>
       <RatPicker
-        rats={people.map((person, i) => ({ id: person.id, name: person.name, index: i, label: isMe(person) ? `${person.name} (you)` : person.name }))}
+        rats={people.map((person, i) => ({ id: person.id, name: person.name, index: i }))}
         selected={picked}
         onToggle={toggle}
       />
       {many && (
         <>
-          <HelperText action="Change?" onAction={() => { selectionHaptic(); setSheet(true); }}>{helper}</HelperText>
+          <HelperText>{helper}</HelperText>
+          <DetailsToggle noun="options" open={sheet} onPress={() => setSheet((o) => !o)} style={s.toggle} />
         </>
       )}
 
-      {sheet && (
-        <UnevenSheet
+      {sheet && many && (
+        <UnevenOptions
           people={meFirst(people.map((person, i) => ({ person, i })).filter(({ person }) => picked.includes(person.id)), ({ person }) => person.name, myName)}
           total={total}
           current={uneven ? payers : []}
           onSave={(list) => { setUneven(true); onChange(list); setSheet(false); }}
           onEven={() => { setUneven(false); commitEven(picked); setSheet(false); }}
-          onClose={() => setSheet(false)}
         />
       )}
 
@@ -139,10 +139,10 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
   );
 }
 
-/** How much each rat put in, as an amount or a percentage. Held here until Save, so closing it leaves the bill as it was. */
-function UnevenSheet({ people, total, current, onSave, onEven, onClose }: {
+/** How much each rat put in, as an amount or a percentage. Held here until Save, so folding it away leaves the bill as it was. */
+function UnevenOptions({ people, total, current, onSave, onEven }: {
   people: { person: Person; i: number }[]; total: number; current: Payer[];
-  onSave: (payers: Payer[]) => void; onEven: () => void; onClose: () => void;
+  onSave: (payers: Payer[]) => void; onEven: () => void;
 }) {
   const ids = people.map(({ person }) => person.id);
   const [mode, setMode] = useState<'amount' | 'percent'>('amount');
@@ -176,8 +176,8 @@ function UnevenSheet({ people, total, current, onSave, onEven, onClose }: {
   };
 
   return (
-    <EditSheet visible onClose={onClose} title="How did they split it?">
-      <KeyboardAwareScrollView style={{ flexGrow: 0 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <View style={s.options}>
+      <FieldLabel>HOW DID THEY SPLIT IT?</FieldLabel>
         <View style={s.chips}>
           <PersonChip black name={`${getCurrencySymbol(getDisplayCurrency())} Amount`} index={0} selected={mode === 'amount'} onPress={() => switchMode('amount')} />
           <PersonChip black name="% Percentage" index={0} selected={mode === 'percent'} onPress={() => switchMode('percent')} />
@@ -212,19 +212,19 @@ function UnevenSheet({ people, total, current, onSave, onEven, onClose }: {
           left={mode === 'percent' ? `${Math.min(given, 100)}% of 100% covered` : `${fmt(Math.min(given, total))} of ${fmt(total)} covered`}
           right={left < -0.005 ? `${unit(round2(-left))} over` : balanced ? 'All covered' : `${unit(Math.max(left, 0))} left`}
           progress={target(mode) > 0 ? given / target(mode) : 0} over={left < -0.005} />
-      </KeyboardAwareScrollView>
       <View style={s.btns}>
         <Button variant="secondary" size="small" label="Split evenly" onPress={() => { selectionHaptic(); onEven(); }} />
-        <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
         <Button variant="primary" size="small" label="Save" onPress={save} disabled={!balanced} />
       </View>
-    </EditSheet>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
   // Every section starts the same distance below the one before (the Bill breakdown's gap on Items).
   section: { marginTop: Spacing.xxl },
+  toggle: { marginTop: Spacing.sm },
+  options: { marginTop: Spacing.lg },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   // The same size as a rat's chip, outlined with dashes, like the Add chip on Assign.
   multiChip: {
@@ -236,7 +236,7 @@ const s = StyleSheet.create({
   extraX: { paddingHorizontal: 11, height: SMALL_HEIGHT - 3, justifyContent: 'center' },
   multiText: { color: C.text, fontFamily: 'Poppins_600SemiBold', fontSize: 13 },
   rows: { gap: Spacing.sm, paddingVertical: 4, marginTop: 10 },
-  name: { ...Type.cardDesc, color: C.text, flex: 1 },
+  name: { ...Type.lineItem, color: C.text, flex: 1 },
   // The part-settle field's box (WhoOwesWho), with its $.
   amount: { width: 110, flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, backgroundColor: C.bg, borderRadius: InputMetrics.radius, height: 36, paddingHorizontal: Spacing.md },
   sign: { ...Type.pillLabel, color: C.textSub },

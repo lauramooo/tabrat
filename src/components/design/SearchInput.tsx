@@ -43,7 +43,6 @@ export const SearchInput = forwardRef<TextInput, TextInputProps & {
           {
             flex: 1, minWidth: 0, ...Type.bodySmall,
             color: C.text, height: '100%', textAlignVertical: 'center', paddingHorizontal: 10,
-            paddingTop: 0, paddingBottom: Platform.OS === 'ios' ? 4 : 0,
           },
           noIcon && { paddingLeft: 0 },
           { outlineWidth: 0 } as any,

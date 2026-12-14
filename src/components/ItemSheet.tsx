@@ -201,7 +201,7 @@ const s = StyleSheet.create({
 
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, padding: Spacing.md, backgroundColor: C.card, borderRadius: Radius.sm },
   optionLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  rowName: { flex: 1, color: C.text, ...Type.cardDesc },
+  rowName: { flex: 1, color: C.text, ...Type.lineItem },
   rowQty: { color: C.textDim, ...Type.pillLabel },
   rowPrice: { color: C.text, ...Type.cardTitle, minWidth: 52, textAlign: 'right' },
   rowDetails: { color: C.textDim, ...Type.caption, marginTop: 3 },

@@ -252,7 +252,7 @@ export default function RatsTab() {
           autoCapitalize={input.startsWith('@') ? 'none' : 'words'}
           autoCorrect={false}
           trailing={!!input.trim() && (
-            <PlusButton color={C.primary} strokeWidth={1.8} onPress={handleAdd} />
+            <PlusButton color={C.primary} onPress={handleAdd} />
           )}
         />
       </View>

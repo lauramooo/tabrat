@@ -15,8 +15,8 @@ import { lightHaptic, mediumHaptic } from '@/utils/haptics';
 import type { ExtraCharge, Payer } from '@/types';
 
 /** Treat someone: picks are held here until Save, so closing it leaves the split as it was. */
-function TreatSheet({ names, owed, covered, coveredBy, onSave, onClose }: {
-  names: string[]; /** What each of them owes, by name: the pot a treat takes out of their hands. */ owed: Record<string, number>;
+function TreatSheet({ names, colorOrder, owed, covered, coveredBy, onSave, onClose }: {
+  names: string[]; /** The rats in the order they were added, which is what colours them. */ colorOrder: string[]; /** What each of them owes, by name: the pot a treat takes out of their hands. */ owed: Record<string, number>;
   covered: string[]; coveredBy: string[];
   onSave: (covered: string[], coveredBy: string[]) => void; onClose: () => void;
 }) {
@@ -34,7 +34,7 @@ function TreatSheet({ names, owed, covered, coveredBy, onSave, onClose }: {
         bubbles
         helper={helper}
         people={names}
-        colorIndex={(name) => names.indexOf(name)}
+        colorIndex={(name) => Math.max(colorOrder.indexOf(name), 0)}
         covered={draft.covered}
         coveredBy={draft.coveredBy}
         onChange={(c, by) => setDraft({ covered: c, coveredBy: by })}
@@ -109,6 +109,7 @@ export default function PayScreen() {
       {extrasOpen === 'gift' && (
         <TreatSheet
           names={rawSplits.map((sp) => sp.person.name)}
+          colorOrder={people.map((p) => p.name)}
           owed={Object.fromEntries(rawSplits.map((sp) => [sp.person.name, sp.total]))}
           covered={coveredPeople}
           coveredBy={coveredBy}

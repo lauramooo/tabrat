@@ -3,6 +3,7 @@ import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { AccountRows, FriendLabel, GuestRow, RatSearchNote, useAccountSearch, useGuestName, useIsGuest, useSubmitRat } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
 import { RatBubble } from '@/components/RatBubble';
+import { BUBBLE_ROW_TOP } from '@/components/RatBubbles';
 import { Dropdown, DropdownRow, FieldLabel } from '@/components/design';
 import { Text, TextInput } from '@/components/design/Text';
 import { C } from '@/constants/colors';
@@ -183,12 +184,12 @@ const s = StyleSheet.create({
   wrap: {},
   chipsSection: {},
   scroll: { flexGrow: 0, flexShrink: 0, marginHorizontal: -Spacing.screen },
-  row: { paddingHorizontal: Spacing.screen, gap: 4 },
+  row: { paddingHorizontal: Spacing.screen, paddingTop: BUBBLE_ROW_TOP, gap: 4 },
   addField: {
     marginTop: 10, paddingHorizontal: 13, height: InputMetrics.height,
     justifyContent: 'center', borderRadius: 999, borderWidth: 1.5, borderColor: C.textDim, borderStyle: 'dashed',
   },
   // The same type as every other text field, so what's typed and the placeholder look like theirs.
-  addInput: { padding: 0, margin: 0, height: '100%', color: C.text, ...Type.bodySmall, paddingBottom: Platform.OS === 'ios' ? 4 : 0 },
+  addInput: { padding: 0, margin: 0, height: '100%', color: C.text, ...Type.bodySmall },
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 10 },
 });

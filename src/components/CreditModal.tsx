@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { PersonChip } from '@/components/PersonChip';
 import { RatPicker } from '@/components/RatPicker';
-import { BigAmountInput, Button, EditSheet, FieldLabel, HelperText, HELPER_GAP, Input, KeyboardAwareScrollView } from '@/components/design';
+import { BigAmountInput, Button, DetailsToggle, EditSheet, FieldLabel, HelperText, HELPER_GAP, Input, KeyboardAwareScrollView } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt, parseAmount, rateOf } from '@/utils/calculator';
-import { lightHaptic, selectionHaptic } from '@/utils/haptics';
+import { lightHaptic } from '@/utils/haptics';
 import type { ExtraCharge } from '@/types';
 
 /**
@@ -24,7 +24,7 @@ function CreditSheet({ credit, onClose }: { credit: ExtraCharge | null; onClose:
   const { people, items, currency, addExtraChargeWithDetails, updateExtraCharge, removeExtraCharge } = useSplitStore();
   const [name, setName] = useState(credit?.name ?? '');
   const [amount, setAmount] = useState(credit ? credit.amount.toFixed(2) : '');
-  // Everyone on the bill to start; "Change?" then shows the rats with none picked, to choose who it's for.
+  // Everyone on the bill to start; More options shows the rats, to choose who it's for.
   const [who, setWho] = useState<string[]>(credit?.personIds ?? people.map((p) => p.id));
   const [splitBy, setSplitBy] = useState<'proportional' | 'equal'>(credit?.splitBy ?? 'proportional');
   const everyone = who.length === people.length;
@@ -60,10 +60,11 @@ function CreditSheet({ credit, onClose }: { credit: ExtraCharge | null; onClose:
             returnKeyType="done" onSubmitEditing={save} />
         </View>
         {!open && (
-          <HelperText style={s.underName} action="Change?" onAction={() => { selectionHaptic(); if (everyone) setWho([]); setOpen(true); }}>
+          <HelperText style={s.underName}>
             {everyone ? 'Applied to everyone.' : `Applied to ${people.filter((p) => who.includes(p.id)).map((p) => p.name).join(' & ') || 'no one'}.`}
           </HelperText>
         )}
+        <DetailsToggle noun="options" open={open} onPress={() => setOpen((o) => !o)} style={open ? undefined : s.toggle} />
         {open && (
           <>
             <View>
@@ -101,6 +102,8 @@ const s = StyleSheet.create({
   body: { gap: Spacing.xxl },
   // Sits right under the name field, closer than the sections' own gap.
   underName: { marginTop: -(Spacing.xxl - HELPER_GAP) },
+  // Close under the helper line, not a section's gap below it.
+  toggle: { marginTop: -(Spacing.xxl - HELPER_GAP) },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   btns: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
   btnRow: { flexDirection: 'row', gap: 10 },

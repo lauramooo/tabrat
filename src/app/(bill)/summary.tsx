@@ -1,12 +1,12 @@
 import { PersonLinksProvider } from '@/components/PersonLinks';
 import { PressBtn } from '@/components/PressBtn';
-import { RatBubbles } from '@/components/RatBubbles';
+import { RATS_HEAD, RATS_HEAD_GAP, RatBubbles } from '@/components/RatBubbles';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, ScrollView, StyleSheet, View } from 'react-native';
 import { Portal, Snackbar } from 'react-native-paper';
 import { BalanceChip, Button, FieldLabel, Chevron, ChevronSize, CopiedToastHost, Dropdown, DropdownRow } from '@/components/design';
 import { SendIcon } from '@/components/FigmaIcons';
-import { BillInviteSheet, PersonBillReceipt, ShareCardContent, useBillSplits } from '@/components/BillShareModal';
+import { BillInviteSheet, PersonBillReceipt, ShareCardContent, useBillSplits, useRatColor } from '@/components/BillShareModal';
 import { ReceiptFrame, captureView, shareImage } from '@/components/design/ShareImageModal';
 import { BillHeader, BillSheet, BillSwipe, FlowSteps, ReceiptButton } from '@/components/FlowSteps';
 import { C } from '@/constants/colors';
@@ -75,7 +75,8 @@ export default function SummaryScreen() {
   const anyAssigned = items.some((i) => i.assignedTo.length > 0);
 
   const { splits } = useBillSplits();
-  const selectedIndex = Math.max(splits.findIndex((sp) => sp.person.id === scope), 0);
+  const colorOf = useRatColor();
+  const selectedIndex = colorOf(scope);
   const selected = scope ? splits.find((sp) => sp.person.id === scope) ?? null : null;
   const selectedPaid = selected ? isPersonPaid(selected.person.id) : false;
   const shareReceipt = async () => {
@@ -119,7 +120,7 @@ export default function SummaryScreen() {
     catch (e) { return errorMessage(e, 'Could not send the reminder'); }
   };
   // Those who still owe the payer, for the bubbles on their card, in the colours they have everywhere else.
-  const ratBubbles = { names: owing.map((sp) => sp.person.name), colorOrder: splits.map((sp) => sp.person.name) };
+  const ratBubbles = { names: owing.map((sp) => sp.person.name), colorOrder: people.map((p) => p.name) };
   const settledAmount = splits.reduce((sum, sp) => (!payerIds.includes(sp.person.id) && isPersonPaid(sp.person.id) ? sum + sp.total : sum), 0);
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? '';
   // What the tag under the amount says: for all rats who paid (and what's owed them), for one rat
@@ -160,7 +161,7 @@ export default function SummaryScreen() {
       <FieldLabel>BALANCES</FieldLabel>
 
             {/* The rats side by side, all of them first; the one picked is the one shown below. */}
-            <RatBubbles names={splits.map((sp) => ({ id: sp.person.id, name: sp.person.name }))} scope={scope} onPick={setScope} myName={myName} />
+            <RatBubbles names={splits.map((sp) => ({ id: sp.person.id, name: sp.person.name, index: colorOf(sp.person.id) }))} scope={scope} onPick={setScope} myName={myName} />
     </>
   );
 
@@ -303,15 +304,15 @@ const st = StyleSheet.create({
 
 
   scroll: { flex: 1 },
-  content: { paddingHorizontal: Spacing.screen, paddingTop: 0, gap: 10, paddingBottom: 16 },
+  content: { paddingHorizontal: Spacing.screen, paddingTop: RATS_HEAD_GAP, gap: 10, paddingBottom: 16 },
   unassignedNote: { ...Type.note, color: C.textDim, paddingTop: Spacing.xl },
 
   // Held at the top once scrolled to; the page's own fill, so what scrolls under it doesn't show through.
   // 10 (the list's gap) + 6 + 8 (its own top padding) = the 24 between sections on the Items tab.
-  ratsHead: { backgroundColor: C.bg, paddingHorizontal: Spacing.screen, paddingTop: Spacing.xl, paddingBottom: 8, gap: 0 },
+  ratsHead: { ...RATS_HEAD, backgroundColor: C.bg },
     // Narrower than the screen: a receipt is a slip, not a page.
   tag: { alignSelf: 'center', marginTop: 4 },
-  showItems: { width: '100%', maxWidth: 360, alignSelf: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8, marginTop: Spacing.xxl - 18 },
+  showItems: { width: '100%', maxWidth: 360, alignSelf: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8, },
   receipt: { width: '100%', maxWidth: 360, alignSelf: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowTitle: { ...Type.cardTitle, color: C.text },

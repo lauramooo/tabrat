@@ -56,7 +56,7 @@ export function CategoryDropdown({ kind, visible, position, value, onChange, onC
         onSubmitEditing={submit}
         trailing={isNew ? (
           // The people pickers' add button, inside the field.
-          <PlusButton color={C.primary} strokeWidth={1.8} accessibilityLabel={`Add ${query}`} onPress={submit} />
+          <PlusButton color={C.primary} accessibilityLabel={`Add ${query}`} onPress={submit} />
         ) : filter.length > 0 ? (
           <CloseButton size="medium" color={C.textDim} accessibilityLabel="Clear search" onPress={() => setFilter('')} />
         ) : null}

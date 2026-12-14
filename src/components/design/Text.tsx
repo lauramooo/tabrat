@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { InputAccessoryView, Platform, TextInput as RNTextInput, View, type TextInputProps } from 'react-native';
+import { InputAccessoryView, Platform, StyleSheet, TextInput as RNTextInput, View, type TextInputProps } from 'react-native';
 import { Text as PaperText } from 'react-native-paper';
 
 // How far text may grow with the system text-size setting. Layouts are fixed-height pills, tab
@@ -14,13 +14,27 @@ export const Text = function Text(props: any) {
   return <PaperText maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} />;
 } as unknown as typeof PaperText;
 
+// Poppins sits low in iOS's text field: the typed text and the placeholder hug the bottom of the field. Every
+// one-line field gets the same fix here, so no screen patches its own: no top padding, and a bottom padding
+// that lifts the line onto the field's centre (a quarter of the font size). Appended after the caller's style,
+// so a stray `padding` or `paddingVertical` can't undo it. Android centres by itself.
+function centered(style: TextInputProps['style'], multiline?: boolean): TextInputProps['style'] {
+  if (multiline || Platform.OS !== 'ios') return style;
+  const flat = StyleSheet.flatten(style);
+  // A field laid over text we draw ourselves (BigAmountInput) already lines up with it.
+  if (flat?.position === 'absolute') return style;
+  const fontSize = flat?.fontSize ?? 14;
+  return [style, { paddingTop: 0, paddingBottom: Math.round(fontSize * 0.27) }];
+}
+
 const NUMBER_PADS = ['number-pad', 'decimal-pad', 'numeric', 'phone-pad'];
 
 // On iPhone a number pad has no return key, so React Native hangs a bar with a lone Done on it —
 // which, in a pop-up that rises above the keyboard, sits as a strip between the two. Each number field
 // gets an empty accessory of its own in its place (the pop-ups reach down behind the keyboard instead).
-export const TextInput = function TextInput(props: TextInputProps) {
+export const TextInput = function TextInput({ style, ...rest }: TextInputProps) {
   const id = useId();
+  const props: TextInputProps = { ...rest, style: centered(style, rest.multiline) };
   const numeric = Platform.OS === 'ios' && !!props.keyboardType && NUMBER_PADS.includes(props.keyboardType) && !props.inputAccessoryViewID;
   if (!numeric) return <RNTextInput maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} />;
   return (

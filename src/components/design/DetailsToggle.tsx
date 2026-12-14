@@ -7,16 +7,16 @@ import { Chevron } from './CircleButtons';
 import { Text } from './Text';
 
 /**
- * The muted "more details / less details" toggle under a form's first fields, with its small chevron.
- * One version for the bill's split step and the add-expense sheet. `onPress` is left out when the
+ * The muted "more details / less details" toggle under a form's first fields, with its small chevron (`noun="options"`
+ * for "more options / less options"). One version for the add-expense sheet, a bill's split choices and a voucher's. `onPress` is left out when the
  * toggle is only showing state (mid-animation).
  */
-export function DetailsToggle({ open, onPress, style }: { open: boolean; onPress?: () => void; style?: object }) {
+export function DetailsToggle({ open, onPress, style, noun = 'details' }: { open: boolean; onPress?: () => void; style?: object; noun?: 'details' | 'options' }) {
   return (
     <PressBtn style={[s.toggle, style]} onPress={onPress && (() => { selectionHaptic(); onPress(); })} activeOpacity={0.7} noShadow hitSlop={8}>
       {({ pressed }: { pressed: boolean }) => (
         <>
-          <Text style={s.text}>{open ? 'LESS DETAILS' : 'MORE DETAILS'}</Text>
+          <Text style={s.text}>{`${open ? 'LESS' : 'MORE'} ${noun.toUpperCase()}`}</Text>
           <Chevron open={open} pressed={pressed} color={C.textSub} size="small" />
         </>
       )}
