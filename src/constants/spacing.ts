@@ -14,6 +14,9 @@ export const Badge = {
   size: 36, radius: 18, avatarSize: 30, avatarRadius: 15,
 } as const;
 
+/** One height for every small button and chip (modal buttons, rat chips, Treat someone, voucher chips). */
+export const SMALL_HEIGHT = 37;
+
 // Canonical size for every input-like control (text fields, amount fields, date pickers) —
 // same rectangle, same rounded corners, same height everywhere.
 export const InputMetrics = {

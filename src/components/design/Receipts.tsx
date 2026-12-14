@@ -41,7 +41,7 @@ export function LeaderDots() {
   );
 }
 
-export type ReceiptLineData = { key?: string; name: string; sub?: string; amount: number; muted?: boolean; divide?: number };
+export type ReceiptLineData = { key?: string; name: string; sub?: string; /** Left off, the line is only words ("No items"): no dots, no figure. */ amount?: number; muted?: boolean; divide?: number };
 
 /** The ÷n pill on an item shared between people, sitting just left of the amount. */
 export function DivideBadge({ n }: { n: number }) {
@@ -80,12 +80,14 @@ export function ReceiptLine({ name, sub, amount, currency, muted, divide, mono }
         {!!divide && <DivideBadge n={divide} />}
         {/* The dots are laid out far wider than the space and cut off by the box around them: a Text that is
             itself too narrow ends in an ellipsis however it's told to clip. */}
-        {mono && <LeaderDots />}
+        {mono && amount !== undefined && <LeaderDots />}
         {/* A line that takes money off (a discount, or being treated) reads as a minus, not as a
             currency symbol in front of a negative number. */}
-        <Text style={[receiptLineStyles.amount, font, dim]}>
-          {amount < -0.005 ? `−${fmt(-amount, currency)}` : fmt(amount, currency)}
-        </Text>
+        {amount !== undefined && (
+          <Text style={[receiptLineStyles.amount, font, dim]}>
+            {amount < -0.005 ? `−${fmt(-amount, currency)}` : fmt(amount, currency)}
+          </Text>
+        )}
       </View>
       {!!sub && <Text style={[receiptLineStyles.sub, font]} numberOfLines={1}>{sub}</Text>}
     </View>
@@ -116,7 +118,7 @@ export function ReceiptSettleBox({ lines, empty, currency, tone, mono, onSettle,
   empty?: string;
   currency?: string;
   /** Pink for what someone owes, green for what they're owed (the plain card fill for settled, with its own stamp), in the same fills as the balance cards; unset it's grey. */
-  tone?: 'owe' | 'owed' | 'settled' | 'treated';
+  tone?: 'owe' | 'owed' | 'settled' | 'treated' | 'nothing';
   /** Set in the receipt's mono capitals. */
   mono?: boolean;
   /** A Settle button in the card, like Send reminder on Home's balance card (the card grows to hold it). Left off what's shared as an image. */
@@ -134,12 +136,12 @@ export function ReceiptSettleBox({ lines, empty, currency, tone, mono, onSettle,
   // The owes / is owed card is the group pages' balance card without its rat: the amount first,
   // what it is in small print under it, on the same pink or green.
   if (tone) {
-    const fg = tone === 'owe' ? C.tripFg : tone === 'settled' ? C.textSub : tone === 'treated' ? C.purpleFg : C.billFg;
+    const fg = tone === 'owe' ? C.tripFg : tone === 'settled' || tone === 'nothing' ? C.textSub : tone === 'treated' ? C.purpleFg : C.billFg;
     return (
       <View style={{ gap: 8 }}>
         {lines.map((l) => (
           <View key={l.label}>
-          <View style={[s.rBalanceCard, { backgroundColor: tone === 'owe' ? C.tripBg : tone === 'settled' ? C.card : tone === 'treated' ? C.purpleBg : C.billBg }, (!!onSettle || !!onReopen || !!bubbles?.names.length) && s.rBalanceCardTall]}>
+          <View style={[s.rBalanceCard, { backgroundColor: tone === 'owe' ? C.tripBg : tone === 'settled' || tone === 'nothing' ? C.card : tone === 'treated' ? C.purpleBg : C.billBg }, (!!onSettle || !!onReopen || !!bubbles?.names.length) && s.rBalanceCardTall]}>
             <Text style={s.rBalanceAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{l.display ?? fmt(l.amount, currency)}</Text>
             <Text style={[s.rBalanceMeta, { color: fg }]} numberOfLines={1}>{l.label}</Text>
             {!!onSettle && (

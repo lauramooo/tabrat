@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet, View } from 'react-native';
 import { ChevronButton } from './Chevron';
 import { CURRENCIES } from '@/constants/currencies';
 import { C } from '@/constants/colors';
@@ -54,12 +54,16 @@ function CurrencyRows({ search, selected, onToggle }: Selection & { search: stri
   );
 }
 
-/** A form's currency field: tap it to drop the list down, and pick as many as needed. */
-export function CurrencyField({ selected, onToggle, outlined }: Selection & { outlined?: boolean }) {
+/** A form's currency field: tap it to drop the list down, and pick as many as needed (or, with `single`, just one — which closes it). */
+export function CurrencyField({ selected, onToggle, outlined, single }: Selection & { outlined?: boolean; single?: boolean }) {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
   const inputRef = useRef<TextInput>(null);
-  const toggle = (code: string) => { onToggle(code); setSearch(''); };
+  const toggle = (code: string) => {
+    onToggle(code); setSearch('');
+    // A single pick is the whole answer: close the list and the keyboard with it.
+    if (single) { setOpen(false); inputRef.current?.blur(); Keyboard.dismiss(); }
+  };
   return (
     <View>
       <CurrencySearch

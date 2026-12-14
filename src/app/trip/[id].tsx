@@ -1,4 +1,5 @@
 import { PersonLinksProvider } from '@/components/PersonLinks';
+import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { BillTypeIcon, CheckCircleIcon, ExpenseIcon, LinkIcon, ReopenIcon, TrashIcon } from '@/components/FigmaIcons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -43,6 +44,7 @@ function ExpenseRow({ tab, catColor, scopePerson, onEdit, onDelete, onUnlink, on
   onEdit: () => void; onDelete: () => void; onUnlink: () => void; onLongPress?: () => void; onOpen: (ref: Swipeable) => void;
 }) {
   const swipeRef = useRef<Swipeable>(null);
+  const { swipeProps, guard } = useSwipeGuard(swipeRef, () => { if (swipeRef.current) onOpen(swipeRef.current); });
   const isManual = tab.source === 'manual';
   const badgeBg = isManual ? AVATAR_PALETTE[4].bg : C.billBg;
   const badgeFg = isManual ? AVATAR_PALETTE[4].text : C.billFg;
@@ -59,8 +61,8 @@ function ExpenseRow({ tab, catColor, scopePerson, onEdit, onDelete, onUnlink, on
   );
   return (
     <Swipeable ref={swipeRef} renderRightActions={renderRightActions} overshootRight={false} friction={2} rightThreshold={40}
-      onSwipeableOpen={() => { if (swipeRef.current) onOpen(swipeRef.current); }}>
-      <Card onPress={onEdit} onLongPress={onLongPress} pressBorderColor={badgeBg}>
+      {...swipeProps}>
+      <Card onPress={guard(onEdit)} onLongPress={onLongPress} pressBorderColor={badgeBg}>
         <IconBadge bg={badgeBg}>
           {isManual ? <ExpenseIcon color={badgeFg} size={16} /> : <BillTypeIcon color={badgeFg} size={16} />}
         </IconBadge>

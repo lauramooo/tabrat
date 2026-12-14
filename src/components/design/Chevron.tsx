@@ -16,7 +16,7 @@ export type ChevronSizeName = 'medium' | 'small';
 
 /**
  * The forward chevron at the end of a black button (Next, Get started): light on the black, and
- * while the button is held a yellow fill with a black stroke. Pass as the button's icon function:
+ * while the button is held a yellow fill with a black stroke (never a light one against the yellow). Pass as the button's icon function:
  * `icon={(pressed) => <NextChevron pressed={pressed} />}` with `iconRight`.
  */
 export function NextChevron({ pressed }: { pressed: boolean }) {

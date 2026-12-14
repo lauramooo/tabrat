@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
-import { Image, StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated';
 import { CHEESE, CHEESE_RATIO, crumbGeometry } from '@/components/AppTitle';
 import { C } from '@/constants/colors';
@@ -23,10 +23,10 @@ const FONT = cheeseH / 0.6;
 
 // Still for a moment, as the splash was, then a crumb appears on the cheese, pops up a little, and
 // drops off its right side to the floor, bouncing to rest.
-const START_MS = 350;
-// The cheese drops in from above and bounces to rest in its place; the crumb comes off it once it has landed.
-const FALL_MS = 700;
-const FALL_FROM = -BOX * 0.55;
+const START_MS = 200;
+// The cheese falls from the very top of the screen and bounces to rest in its place; the crumb comes
+// off it once it has landed.
+const FALL_MS = 1000;
 const CRUMB_AT_MS = START_MS + FALL_MS;
 const CRUMB_POP_MS = 160;
 const CRUMB_MS = 600;
@@ -38,10 +38,14 @@ const FADE_MS = 250;
 // cheese, a crumb dropping off it, then a fade out to the app.
 export function IntroScreen({ onDone }: { onDone: () => void }) {
   const { fromCheese } = crumbGeometry(FONT);
+  const { height } = useWindowDimensions();
+  // How far above its place the screen's top edge is (the box is centred), plus the cheese's own height
+  // so it starts fully off the screen.
+  const FALL_FROM = -((height - BOX) / 2 + cheeseTop + cheeseH);
   const fade = useSharedValue(1);
   // The crumb: whether it's showing yet, its sideways progress (0 on the cheese, 1 at rest), and its
   // height above rest.
-  const cheeseY = useSharedValue(0);
+  const cheeseY = useSharedValue(FALL_FROM);
   const crumbShown = useSharedValue(0);
   const crumbX = useSharedValue(0);
   const crumbY = useSharedValue(fromCheese.y);
@@ -60,10 +64,7 @@ export function IntroScreen({ onDone }: { onDone: () => void }) {
   }, []);
 
   useEffect(() => {
-    cheeseY.value = withDelay(START_MS, withSequence(
-      withTiming(FALL_FROM, { duration: 0 }),
-      withTiming(0, { duration: FALL_MS, easing: Easing.bounce }),
-    ));
+    cheeseY.value = withDelay(START_MS, withTiming(0, { duration: FALL_MS, easing: Easing.bounce }));
     crumbShown.value = withDelay(CRUMB_AT_MS, withTiming(1, { duration: 0 }));
     crumbX.value = withDelay(CRUMB_AT_MS, withTiming(1, { duration: CRUMB_MS, easing: Easing.out(Easing.quad) }));
     crumbY.value = withDelay(CRUMB_AT_MS, withSequence(
@@ -93,9 +94,6 @@ export function IntroScreen({ onDone }: { onDone: () => void }) {
     <Animated.View style={[s.screen, wrap]}>
       <View style={s.box}>
         <Image source={SPLASH} style={s.image} resizeMode="contain" fadeDuration={0} onLoad={reveal} />
-        {/* Over the splash's own cheese (the picture's, not the animated one) as soon as that one
-            leaves, and under the animated cheese resting in its place before that. */}
-        <View style={[s.patch, { left: 313.5 * K, top: 266 * K, width: 80 * K, height: 76 * K }]} />
         <Animated.Image source={CHEESE} resizeMode="contain"
           style={[{ position: 'absolute', left: cheeseLeft, top: cheeseTop, width: cheeseW, height: cheeseH }, cheeseStyle]} />
         <Animated.View style={[s.crumb, {
@@ -111,6 +109,5 @@ const s = StyleSheet.create({
   screen: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: C.bg },
   box: { width: BOX, height: BOX },
   image: { width: BOX, height: BOX },
-  patch: { position: 'absolute', backgroundColor: C.bg },
   crumb: { position: 'absolute', backgroundColor: C.yellow, borderColor: C.text },
 });

@@ -2,7 +2,7 @@ import { cloneElement, isValidElement, useState } from 'react';
 import { StyleProp, ViewStyle } from 'react-native';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
-import { Radius, Spacing } from '@/constants/spacing';
+import { Radius, SMALL_HEIGHT, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { toSentenceCase } from '@/utils/text';
 import { Text } from './Text';
@@ -31,7 +31,7 @@ export function Button({
   };
   const sizeStyle: ViewStyle =
     // Small buttons fit their label wherever they sit; `style` can move one (alignSelf), not widen it.
-    size === 'small' ? { alignSelf: 'center', paddingHorizontal: 12, height: 32, borderRadius: Radius.pill }
+    size === 'small' ? { alignSelf: 'center', paddingHorizontal: 12, height: SMALL_HEIGHT, borderRadius: Radius.pill }
     : { alignSelf: 'stretch', height: BIG_HEIGHT, borderRadius: Radius.pill, paddingHorizontal: Spacing.md };
 
   let bg = 'transparent';

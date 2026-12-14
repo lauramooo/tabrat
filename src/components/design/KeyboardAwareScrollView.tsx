@@ -1,10 +1,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ComponentType } from 'react';
 import { Keyboard, Platform, ScrollView, StyleSheet, TextInput, View, type ScrollViewProps } from 'react-native';
-import { keyboardOverlap } from '@/utils/keyboard';
+import { FIELD_HELPER_ROOM, KEYBOARD_CLEARANCE, keyboardOverlap } from '@/utils/keyboard';
 
 const MARGIN = 16;
 // Room to keep clear under a search field whose suggestions list opens below it.
 export const DROPDOWN_REVEAL = 240;
+
+// Fields with no list opening under them (Input's default). The room `revealBelow` asks for is for a
+// search with suggestions; a plain field only keeps a helper line's room under it (FIELD_HELPER_ROOM),
+// so tapping into one never scrolls the page unless it is within KEYBOARD_CLEARANCE of the keyboard.
+export const plainFields = new WeakSet<object>();
 
 type Props = ScrollViewProps & {
   /** Extra space to keep visible under the focused field (e.g. DROPDOWN_REVEAL for a search with suggestions). */
@@ -15,8 +20,8 @@ type Props = ScrollViewProps & {
 
 // The one scroll container for anything with text fields — full screens and pop-up cards alike.
 // Whenever a field inside it is focused while the keyboard is up (including tapping from one field
-// to the next), it scrolls just enough that the field, plus `revealBelow` points under it, sits
-// above the keyboard, and pads its content by however much the keyboard overlaps it so even the
+// to the next), it scrolls just enough that the field, plus what hangs under it, sits at least
+// KEYBOARD_CLEARANCE above the keyboard (and not at all when it already does), and pads its content by however much the keyboard overlaps it so even the
 // last field can scroll that far. Replaces the per-screen mix of KeyboardAvoidingView and
 // automaticallyAdjustKeyboardInsets, which each covered some layouts and not others.
 export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
@@ -26,9 +31,13 @@ export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
     const contentRef = useRef<View>(null);
     const keyboardTop = useRef<number | null>(null);
     const [bottomPad, setBottomPad] = useState(0);
+    const [viewH, setViewH] = useState(0);
 
     useEffect(() => {
       let lastFocused: unknown = null;
+      let revealTimer: ReturnType<typeof setTimeout> | undefined;
+      let pending = false;
+      let hideTimer: ReturnType<typeof setTimeout> | undefined;
 
       const reveal = () => {
         const input = TextInput.State.currentlyFocusedInput?.() as any;
@@ -39,7 +48,8 @@ export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
         scroll.measureInWindow((_sx: number, sy: number, _sw: number, sh: number) => {
           const kbTop = keyboardTop.current;
           if (kbTop == null) return;
-          setBottomPad(Math.max(0, sy + sh - kbTop));
+          setViewH(sh);
+          setBottomPad(Math.max(0, sy + sh - kbTop) + KEYBOARD_CLEARANCE + FIELD_HELPER_ROOM);
           // measureLayout fails when the focused field isn't inside this scroll view (e.g. it's in
           // a pop-up over this screen) — then there's nothing for this one to do.
           input.measureLayout(content, (_x: number, y: number, _w: number, h: number) => {
@@ -47,10 +57,11 @@ export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
             // the scroll view's top edge is the current scroll offset.
             content.measureInWindow((_cx: number, cy: number) => {
               const offset = sy - cy;
-              const visibleH = Math.min(sh, kbTop - sy) - MARGIN;
+              const visibleH = Math.min(sh, kbTop - sy) - KEYBOARD_CLEARANCE;
               if (visibleH <= 0) return;
               let target = offset;
-              if (y + h + revealBelow > offset + visibleH) target = Math.min(y + h + revealBelow - visibleH, y - MARGIN);
+              const below = plainFields.has(input) ? FIELD_HELPER_ROOM : revealBelow;
+              if (y + h + below > offset + visibleH) target = Math.min(y + h + below - visibleH, y - MARGIN);
               else if (y < offset + MARGIN) target = y - MARGIN;
               if (Math.abs(target - offset) < 1) return;
               // Let the bottom padding render first so a target past the old content end is reachable.
@@ -62,23 +73,33 @@ export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
 
       const showEvt = Platform.OS === 'ios' ? 'keyboardWillChangeFrame' : 'keyboardDidShow';
       const show = Keyboard.addListener(showEvt, (e) => {
+        // Moving between fields can hide the keyboard and bring it straight back; that isn't a close.
+        clearTimeout(hideTimer);
         const overlap = keyboardOverlap(e);
         keyboardTop.current = overlap > 0 ? e.endCoordinates.screenY : null;
         if (overlap === 0) { setBottomPad(0); return; }
-        // Wait out the keyboard (and any pop-up lifting with it) before measuring.
-        setTimeout(reveal, (e.duration || 250) + 20);
+        // Wait out the keyboard (and any pop-up lifting with it) before measuring. Moving between
+        // fields with different keyboards (email → password) fires this twice in a row; only the
+        // last one should scroll, or the content is dragged one way and then the other.
+        clearTimeout(revealTimer);
+        pending = true;
+        revealTimer = setTimeout(() => { pending = false; reveal(); }, (e.duration || 250) + 20);
       });
       const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => {
-        keyboardTop.current = null;
-        setBottomPad(0);
+        clearTimeout(revealTimer);
+        pending = false;
+        // Held back a moment: switching fields often hides the keyboard and shows it again straight
+        // away, and the padding collapsing and re-growing between the two made the page jump.
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => { keyboardTop.current = null; setBottomPad(0); }, 150);
       });
       // Moving focus between fields doesn't always re-fire a keyboard event, so also notice it here.
       const poll = setInterval(() => {
-        if (keyboardTop.current == null) return;
+        if (keyboardTop.current == null || pending) return;
         const current = TextInput.State.currentlyFocusedInput?.();
         if (current && current !== lastFocused) reveal();
       }, 200);
-      return () => { show.remove(); hide.remove(); clearInterval(poll); };
+      return () => { show.remove(); hide.remove(); clearInterval(poll); clearTimeout(revealTimer); clearTimeout(hideTimer); };
     }, [revealBelow]);
 
     return (
@@ -89,14 +110,14 @@ export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
         {...props}
         // The caller's content style (padding, gap, flexGrow…) goes on the measured inner View so
         // it lays out exactly as before; only flexGrow is mirrored so "fill the screen" layouts still fill.
-        contentContainerStyle={{ flexGrow: StyleSheet.flatten(contentContainerStyle)?.flexGrow ?? 0 }}
+        // The room the keyboard needs is the content container's own bottom padding, not a spacer
+        // inside the content: a spacer in a centered layout (sign in) pushed the whole form up.
+        contentContainerStyle={{ flexGrow: StyleSheet.flatten(contentContainerStyle)?.flexGrow ?? 0, paddingBottom: bottomPad }}
       >
-        <View ref={contentRef} collapsable={false} style={contentContainerStyle}>
+        <View ref={contentRef} collapsable={false}
+          // While padded, a "fill the screen" layout keeps filling just the screen, so what's centered stays put.
+          style={[contentContainerStyle, bottomPad > 0 && viewH > 0 && StyleSheet.flatten(contentContainerStyle)?.flexGrow ? { minHeight: viewH } : null]}>
           {children}
-          {/* Inside the content, not after it: a sibling spacer would sit above anything that
-              overflows the content's bottom edge — like an inline search dropdown — and swallow
-              its taps. pointerEvents none so it never takes a touch either way. */}
-          {bottomPad > 0 && <View style={{ height: bottomPad }} pointerEvents="none" />}
         </View>
       </Container>
     );

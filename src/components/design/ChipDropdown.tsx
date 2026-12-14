@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import { Dimensions, Keyboard, StyleSheet, View } from 'react-native';
 
 import { Chevron } from './Chevron';
 import { PressBtn } from '@/components/PressBtn';
@@ -51,7 +51,7 @@ export function ChipDropdown<T extends string>({ options, value, onChange, minWi
           <DropdownRow
             key={o.value || '__none'}
             icon={o.icon?.(26)}
-            onPress={() => { selectionHaptic(); onChange(o.value); setPosition(null); }}
+            onPress={() => { Keyboard.dismiss(); selectionHaptic(); onChange(o.value); setPosition(null); }}
             selected={value === o.value}
           >
             <Text style={s.rowText}>{o.label}</Text>

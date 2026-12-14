@@ -6,6 +6,12 @@ export function generateJoinCode(length = 6): string {
   return code;
 }
 
+/** A code as it's read out and shown: a space in the middle (123 456), so it's easier to take in. */
+export function formatJoinCode(code: string): string {
+  const half = Math.ceil(code.length / 2);
+  return code.length > 3 ? `${code.slice(0, half)} ${code.slice(half)}` : code;
+}
+
 // A Universal Link: with Tab Rat installed, iOS opens it straight in the app (verified by the
 // apple-app-site-association file in the lauramooo.github.io repo), and src/app/+native-intent.tsx
 // routes it to the join screen. Without the app, it falls back to docs/join.html, which shows the
@@ -18,7 +24,7 @@ export function joinLink(code: string): string {
 
 // The one invite text for bills, trips and homes.
 export function joinInviteMessage(kind: 'bill' | 'trip' | 'home', code: string, name?: string): string {
-  const what = kind === 'bill' ? 'bill split' : `${kind}${name ? ` "${name}"` : ''}`;
+  const what = `${kind === 'bill' ? 'tab' : kind}${name ? ` "${name}"` : ''}`;
   return `Join my ${what} on Tab Rat! Tap to join: ${joinLink(code)}\n(or enter tab code ${code})`;
 }
 

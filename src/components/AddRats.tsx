@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { AccountRows, FriendLabel, GuestRow, RatSearchNote, useAccountSearch, useGuestName, useIsGuest, useSubmitRat } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
 import { RatBubble } from '@/components/RatBubble';
 import { Dropdown, DropdownRow, FieldLabel } from '@/components/design';
 import { Text, TextInput } from '@/components/design/Text';
 import { C } from '@/constants/colors';
-import { Spacing } from '@/constants/spacing';
+import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import type { Person } from '@/types';
 import { lightHaptic, selectionHaptic } from '@/utils/haptics';
-import { sameName, useMyName } from '@/utils/sortPeople';
+import { meFirst, sameName, useMyName } from '@/utils/sortPeople';
 
 const MAX_RECENTS = 10;
 
@@ -72,7 +72,8 @@ export function AddRats({ colorIndex, onChange }: {
     onChange?.();
   };
 
-  const sortedPeople = people; // the order they were added, which is how they sat
+  // You first, then the order they were added; a rat's color stays with their place in that order.
+  const sortedPeople = meFirst(people.map((p, i) => ({ p, i })), (x) => x.p.name, myName);
   const take = (id: string) => {
     // Taking off whoever was down as the payer leaves no one pointing at a rat who isn't there.
     if (paidBy === id) setPaidBy(null);
@@ -122,19 +123,19 @@ export function AddRats({ colorIndex, onChange }: {
         <FieldLabel>{people.length > 0 ? `SPLITTING WITH  (${people.length})` : 'SPLITTING WITH'}</FieldLabel>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={s.scroll} contentContainerStyle={s.row}>
           {/* Dashed and first: there's no rat there yet. */}
-          <RatBubble kind="invite" label="Invite" onPress={() => { selectionHaptic(); setAdding(true); setDropOpen(true); }} />
-          {sortedPeople.map((person, i) => {
+          <RatBubble kind="invite" label="Invite" reserveCaption onPress={() => { selectionHaptic(); setAdding(true); setDropOpen(true); }} />
+          {sortedPeople.map(({ p: person, i }) => {
             const isMe = !!myName && sameName(person.name, myName);
             const guest = !isMe && isGuest(person.name);
             return (
-              <RatBubble key={person.id} name={person.name} index={colorIndex ? colorIndex(person, i) : i} checked emphasis="on"
+              <RatBubble key={person.id} reserveCaption name={person.name} index={colorIndex ? colorIndex(person, i) : i} checked emphasis="on"
                 caption={isMe ? 'you' : guest ? 'guest' : undefined} accessibilityLabel={`Take ${person.name} off`}
                 onPress={() => { selectionHaptic(); take(person.id); setDupError(null); onChange?.(); }} />
             );
           })}
           {/* Faded: not on this bill yet. One tap adds them, with the tick. */}
           {suggestions.map((name, i) => (
-            <RatBubble key={`r-${name}`} name={name} index={people.length + i} faded emphasis="off"
+            <RatBubble key={`r-${name}`} reserveCaption name={name} index={people.length + i} faded emphasis="off"
               accessibilityLabel={`Add ${name}`} onPress={() => handleAdd(name)} />
           ))}
         </ScrollView>
@@ -184,10 +185,10 @@ const s = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 0, marginHorizontal: -Spacing.screen },
   row: { paddingHorizontal: Spacing.screen, gap: 4 },
   addField: {
-    marginTop: 10, paddingHorizontal: 13, paddingVertical: 7,
-    borderRadius: 999, borderWidth: 1.5, borderColor: C.textDim, borderStyle: 'dashed',
+    marginTop: 10, paddingHorizontal: 13, height: InputMetrics.height,
+    justifyContent: 'center', borderRadius: 999, borderWidth: 1.5, borderColor: C.textDim, borderStyle: 'dashed',
   },
   // The same type as every other text field, so what's typed and the placeholder look like theirs.
-  addInput: { padding: 0, margin: 0, color: C.text, ...Type.bodySmall },
+  addInput: { padding: 0, margin: 0, height: '100%', color: C.text, ...Type.bodySmall, paddingBottom: Platform.OS === 'ios' ? 4 : 0 },
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 10 },
 });

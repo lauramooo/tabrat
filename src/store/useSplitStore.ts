@@ -769,7 +769,6 @@ export const useSplitStore = create<SplitState>()(
           status: 'open',
           paymentStatuses: people.map((p) => ({ personId: p.id, paid: false, amountPaid: 0 })),
           source: 'scan',
-          joinCode: (!activeTripId && !activeHomeId) ? generateJoinCode() : undefined,
         };
         set((s) => ({ history: [record, ...s.history].slice(0, 50), splitSaved: true, savedSplitId: record.id }));
         syncUpsertSplitRecord(record);
@@ -1131,8 +1130,7 @@ export const useSplitStore = create<SplitState>()(
       unlinkTabFromTrip: (tabId) => {
         const bill = get().history.find((r) => r.id === tabId);
         if (!bill?.tripId) return;
-        // Standalone bills always carry their own share code (trip expenses use the trip's).
-        const unlinked: SplitRecord = { ...bill, tripId: undefined, joinCode: bill.joinCode ?? generateJoinCode() };
+        const unlinked: SplitRecord = { ...bill, tripId: undefined };
         const carried = get().tripPayments
           .filter((p) => p.tripId === bill.tripId && p.id.startsWith(linkedPaymentPrefix(tabId)))
           .map((p) => p.id);

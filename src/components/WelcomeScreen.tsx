@@ -10,13 +10,9 @@ import { Type } from '@/constants/typography';
 import { mediumHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 
-// The words under the slogan appear one after another from the top. While this is on they play on a
-// loop (so the animation can be watched); turn it off and they play once, when the screen opens.
-const LOOP_WORDS = true;
+// The words under the slogan appear one after another from the top, once, when the screen opens.
 const WORD_STAGGER = 170;
 const WORD_IN = 380;
-const WORD_HOLD = 1400;
-const WORD_OUT = 300;
 const WORD_DROP = 14; // how far above its place each word starts
 
 const WORDS = [
@@ -36,14 +32,8 @@ function WelcomeWords({ style }: { style?: StyleProp<ViewStyle> }) {
       WORD_STAGGER,
       progress.map((v) => Animated.timing(v, { toValue: 1, duration: WORD_IN, useNativeDriver: true })),
     );
-    const clear = Animated.parallel(
-      progress.map((v) => Animated.timing(v, { toValue: 0, duration: WORD_OUT, useNativeDriver: true })),
-    );
-    const run = LOOP_WORDS
-      ? Animated.loop(Animated.sequence([reveal, Animated.delay(WORD_HOLD), clear, Animated.delay(250)]))
-      : reveal;
-    run.start();
-    return () => run.stop();
+    reveal.start();
+    return () => reveal.stop();
   }, [progress]);
 
   return (
@@ -61,13 +51,13 @@ function WelcomeWords({ style }: { style?: StyleProp<ViewStyle> }) {
 }
 
 // How far the rat sits above the button.
-const RAT_RISE = Spacing.xl;
+const RAT_RISE = Spacing.xl + Spacing.md;
 
 // Shown once, before AuthGate, on a device that's never gotten past it: what the app is for and a
 // way through to sign in/up. _layout.tsx persists "seen" so this never shows again.
 export function WelcomeScreen({ onGetStarted }: { onGetStarted: () => void }) {
   const { width } = useWindowDimensions();
-  const room = width - Spacing.screen * 2;
+  const room = width - (Spacing.screen + Spacing.sm) * 2;
   const fs = stackedTitleSize(room);
   const ratW = Math.min(room * 0.48, 200);
 
@@ -99,7 +89,7 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   flex: { flex: 1 },
   // From the top of the page; scrolls if it doesn't fit.
-  scroll: { flexGrow: 1, paddingHorizontal: Spacing.screen, paddingTop: Spacing.xxxl + Spacing.xl, paddingBottom: Spacing.xl },
+  scroll: { flexGrow: 1, paddingHorizontal: Spacing.screen + Spacing.sm, paddingTop: Spacing.xxxl + Spacing.xl, paddingBottom: Spacing.xl },
   words: { marginTop: Spacing.xxxl },
   wordSplit: { ...Type.h3, color: C.text, textAlign: 'left', lineHeight: 26 },
   wordBill: { ...Type.h3, color: C.billBg, textAlign: 'left', lineHeight: 26 },

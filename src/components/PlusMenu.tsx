@@ -8,7 +8,7 @@ import { BillTypeIcon, EmptyStateIcon, PlusIcon, ScanIcon } from '@/components/F
 import { JOIN_CODE_LENGTH, useJoinCode } from '@/components/JoinCodeModal';
 import { PressBtn } from '@/components/PressBtn';
 import {
-  Button, IconBadge, Input, ItemCaption, ItemCard, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise,
+  Button, IconBadge, Input, ItemCaption, ItemCard, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
 } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
@@ -141,12 +141,12 @@ export function PlusMenu({ from, onClose }: { from: Point; onClose: () => void }
   return (
     <Modal visible transparent animationType="none" onRequestClose={scanning ? () => setScanning(false) : close}>
       <View style={s.fill}>
-        <ModalBackdrop style={s.backdrop} onPress={() => {}}>
+        <ModalBackdrop style={s.backdrop} onPress={() => {}} lift={false}>
           {/* Closing is the dim layer's job, a sibling behind the sheet, so a tap inside the sheet doesn't close it. */}
           <Pressable style={StyleSheet.absoluteFill} onPress={close}>
             <Animated.View style={[StyleSheet.absoluteFill, s.dim, { opacity: enter }]} />
           </Pressable>
-          <Animated.View ref={sheetRef as any} collapsable={false} style={[sheetCardStyle, { paddingBottom: (overlap > 0 ? 0 : insets.bottom) + Spacing.xl, transform: [{ translateY: rise }] }]}>
+          <Animated.View ref={sheetRef as any} collapsable={false} style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom), transform: [{ translateY: rise }] }]}>
             <ModalHeaderRow title={<Text style={modalTitleStyle}>{scanning ? 'Join a tab' : 'What do you want to do?'}</Text>} onClose={close} />
             {scanning ? (
               <JoinScanner join={join} onTypeCode={() => { selectionHaptic(); setScanning(false); }} />

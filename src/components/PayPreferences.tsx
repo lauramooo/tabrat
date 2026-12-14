@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import { Dimensions, Platform, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { ActionPill } from '@/components/ActionPill';
-import { AddRowButton, Chevron, ChevronSize, Dropdown, DropdownRow, FieldLabel, Input, type DropdownPosition } from '@/components/design';
+import { Chevron, ChevronSize, Dropdown, DropdownRow, FieldLabel, HELPER_GAP, Input, type DropdownPosition } from '@/components/design';
 import { CloseCircleIcon, PayAppLogoIcon, StarIcon, TrashIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
@@ -18,7 +18,8 @@ import { syncProfilePayMethods } from '@/lib/sync';
 
 // Where the payment apps and the default are kept. Device-only for now — the profile table has no
 // columns for them yet. PAYMENT_HANDLES_KEY / DEFAULT_PAY_APP_KEY are how you get paid (with your
-// handle on each); PAY_SEND_APPS_KEY is the apps you pay others with.
+// handle on each); PAY_SEND_APPS_KEY is the apps you pay others with. One list of apps drives both:
+// ticking an app in the dropdown adds it to where you get paid, and swiping its row away unticks it.
 export const PAYMENT_HANDLES_KEY = 'payment_handles';
 export const DEFAULT_PAY_APP_KEY = 'default_pay_app';
 export const PAY_SEND_APPS_KEY = 'pay_send_apps';
@@ -26,10 +27,10 @@ export const PAY_SEND_APPS_KEY = 'pay_send_apps';
 /**
  * How each app finds the person to pay:
  * - `at`: an @handle (Venmo username, Revolut revtag, Wise wisetag)
- * - `cashtag`: a $cashtag (Cash App)
+ * - `cashtag`: a $cashtag (Cash App) — the same name as an @handle, just with the $ in front
  * - `contact`: the phone number or email the account is registered to (Zelle, PayPal, Apple Pay)
  * - `phone`: a phone number only (Monzo)
- * Apps of the same kind are filled in together — see setHandleFor.
+ * Apps that find people the same way are filled in together (`at` and `cashtag` both being tags) — see setHandleFor.
  */
 type HandleKind = 'at' | 'cashtag' | 'contact' | 'phone';
 
@@ -45,28 +46,38 @@ const PAY_APPS = [
   { id: 'monzo', name: 'Monzo', kind: 'phone', placeholder: 'Phone number' },
 ] as const satisfies readonly { id: string; name: string; kind: HandleKind; placeholder: string }[];
 type PayAppId = typeof PAY_APPS[number]['id'];
+/** Handles that are the same name whichever way it's written: tags (@ or $), a phone or an email each their own. */
+const familyOf = (kind: HandleKind) => (kind === 'cashtag' ? 'at' : kind);
 const isPayApp = (id: string): id is PayAppId => PAY_APPS.some((a) => a.id === id);
 const appOf = (id: PayAppId) => PAY_APPS.find((a) => a.id === id)!;
 const appName = (id: PayAppId) => appOf(id).name;
-/** In the list's order, whatever order they were picked in. */
-const inOrder = (ids: PayAppId[]) => PAY_APPS.map((a) => a.id).filter((id) => ids.includes(id));
 
 /** Every payment app logo's size (on its longer side), and the width each sits centred in. */
 const LOGO_SIZE = 24;
-const LOGO_SLOT = 40;
+const LOGO_SLOT = LOGO_SIZE;
+/** Where a handle's typed text starts when the @ / $ is in front of it. */
+const PREFIX_INSET = 30;
 
-/** A handle already given for another app that finds people the same way, to start a new one with. */
+/** A handle already given for another app that finds people the same way, to start a new one with (in this app's own format). */
 function sameKindHandle(handles: Partial<Record<PayAppId, string>>, id: PayAppId) {
   const kind = appOf(id).kind;
-  return (Object.keys(handles) as PayAppId[]).map((a) => (a !== id && appOf(a).kind === kind ? handles[a] : '')).find(Boolean) ?? '';
+  const found = (Object.keys(handles) as PayAppId[]).map((a) => (a !== id && familyOf(appOf(a).kind) === familyOf(kind) ? handles[a] : '')).find(Boolean) ?? '';
+  return formatHandle(kind, found);
 }
 
-/** Puts the @ or $ in front as it's typed, so the handle is always in the app's own format. */
-function formatHandle(kind: HandleKind, raw: string) {
-  const prefix = kind === 'at' ? '@' : kind === 'cashtag' ? '$' : null;
+/** The symbol a handle of this kind starts with, if it has one. */
+const prefixOf = (kind: HandleKind) => (kind === 'at' ? '@' : kind === 'cashtag' ? '$' : null);
+
+/**
+ * Puts the @ or $ in front as it's typed, so the handle is always in the app's own format. With
+ * `keepPrefix`, the bare symbol is kept too (what the field holds while you're about to type).
+ */
+function formatHandle(kind: HandleKind, raw: string, keepPrefix = false) {
+  const prefix = prefixOf(kind);
   if (!prefix) return raw;
   const bare = raw.replace(/\s/g, '').replace(/^[@$]+/, '');
-  return bare ? prefix + bare : '';
+  if (bare) return prefix + bare;
+  return keepPrefix && raw ? prefix : '';
 }
 
 function parseJson<T>(raw: string | null, fallback: T): T {
@@ -80,8 +91,9 @@ function parseJson<T>(raw: string | null, fallback: T): T {
 export function usePayPreferences({ load = false }: { load?: boolean } = {}) {
   // The apps you pay others with, and the ones you get paid on (each with your handle on it).
   // Until you change the second list yourself it follows the first.
-  const [sendApps, setSendApps] = useState<PayAppId[]>([]);
-  const [receiveTouched, setReceiveTouched] = useState(false);
+  // The apps you use, in the order you picked them: you pay with each, and get paid on each (with
+  // your handle on it).
+  const [apps, setApps] = useState<PayAppId[]>([]);
   const [payHandles, setPayHandles] = useState<Partial<Record<PayAppId, string>>>({});
   // Handles typed in by hand. Those are never filled in from another app's.
   const [typedHandles, setTypedHandles] = useState<PayAppId[]>([]);
@@ -95,39 +107,48 @@ export function usePayPreferences({ load = false }: { load?: boolean } = {}) {
       const send = parseJson<string[]>(await getStorageItem(PAY_SEND_APPS_KEY), []).filter(isPayApp);
       const def = await getStorageItem(DEFAULT_PAY_APP_KEY);
       const saved = Object.fromEntries(Object.entries(handles).filter(([id]) => isPayApp(id))) as Partial<Record<PayAppId, string>>;
-      setSendApps(send);
-      setPayHandles(saved);
-      // What was saved is yours: it's kept as it is rather than following the other list or field.
       const savedIds = Object.keys(saved) as PayAppId[];
+      // Both lists in one: what you pay with, then anything you only get paid on.
+      setApps([...send, ...savedIds.filter((id) => !send.includes(id))]);
+      // Apps you only pay with have no handle yet.
+      setPayHandles({ ...Object.fromEntries(send.map((id) => [id, ''])), ...saved });
+      // What was saved is yours: it's kept as it is rather than following another field.
       setTypedHandles(savedIds);
-      setReceiveTouched(savedIds.length > 0);
       setDefaultApp(def && isPayApp(def) && saved[def] !== undefined ? def : null);
       setLoaded(true);
     })();
   }, [load]);
 
-  const chosenApps = PAY_APPS.filter((a) => payHandles[a.id] !== undefined).map((a) => a.id);
-
-  const toggleSend = (id: PayAppId) => {
+  /** The first list's tick: adds the app (and a row for your handle on it), or takes it off both. */
+  const toggleApp = (id: PayAppId) => {
     lightHaptic();
-    const next = sendApps.includes(id) ? sendApps.filter((a) => a !== id) : [...sendApps, id];
-    setSendApps(next);
-    if (receiveTouched) return;
-    setPayHandles((prev) => Object.fromEntries(next.map((a) => [a, prev[a] ?? sameKindHandle(prev, a)])));
-    if (!defaultApp || !next.includes(defaultApp)) setDefaultApp(inOrder(next)[0] ?? null);
+    if (apps.includes(id)) {
+      const rest = apps.filter((a) => a !== id);
+      setApps(rest);
+      setPayHandles((prev) => { const next = { ...prev }; delete next[id]; return next; });
+      setTypedHandles((prev) => prev.filter((a) => a !== id));
+      // The default follows what's picked: unpicking it moves it on.
+      if (defaultApp === id) setDefaultApp(rest[0] ?? null);
+    } else {
+      setApps([...apps, id]);
+      setPayHandles((prev) => ({ ...prev, [id]: sameKindHandle(prev, id) }));
+      if (!defaultApp) setDefaultApp(id);
+    }
   };
 
-  // Typing in one app's handle fills in every other app of the same kind (two @handles, say) —
-  // except any you've typed in yourself, which are never changed from another field.
+  // Typing in one app's handle fills in every other app that finds people the same way (an @handle
+  // and a $cashtag are the same name) — except any you've typed in yourself, which are never
+  // changed from another field.
   const setHandleFor = (id: PayAppId, raw: string) => {
     const kind = appOf(id).kind;
-    const value = formatHandle(kind, raw);
+    const value = formatHandle(kind, raw, true);
     const typed = typedHandles.includes(id) ? typedHandles : [...typedHandles, id];
     setTypedHandles(typed);
     setPayHandles((prev) => {
       const next = { ...prev, [id]: value };
       for (const other of Object.keys(prev) as PayAppId[]) {
-        if (other !== id && appOf(other).kind === kind && !typed.includes(other)) next[other] = value;
+        const otherKind = appOf(other).kind;
+        if (other !== id && familyOf(otherKind) === familyOf(kind) && !typed.includes(other)) next[other] = formatHandle(otherKind, value);
       }
       return next;
     });
@@ -138,36 +159,19 @@ export function usePayPreferences({ load = false }: { load?: boolean } = {}) {
     setPayHandles((prev) => ({ ...prev, [id]: '' }));
   };
 
-  const toggleReceive = (id: PayAppId) => {
-    lightHaptic();
-    setReceiveTouched(true);
-    setPayHandles((prev) => {
-      const next = { ...prev };
-      if (next[id] !== undefined) delete next[id]; else next[id] = sameKindHandle(prev, id);
-      return next;
-    });
-    if (payHandles[id] !== undefined) setTypedHandles((prev) => prev.filter((a) => a !== id));
-    // The default follows what's picked: the first app chosen becomes it, and unpicking it moves it on.
-    if (payHandles[id] !== undefined) {
-      if (defaultApp === id) setDefaultApp(chosenApps.find((a) => a !== id) ?? null);
-    } else if (!defaultApp) {
-      setDefaultApp(id);
-    }
-  };
-
   const save = async () => {
-    const handles = Object.fromEntries(chosenApps.map((id) => [id, payHandles[id]!.trim()]));
+    const handles = Object.fromEntries(apps.map((id) => [id, formatHandle(appOf(id).kind, (payHandles[id] ?? '').trim())]));
     await setStorageItem(PAYMENT_HANDLES_KEY, JSON.stringify(handles));
-    await setStorageItem(PAY_SEND_APPS_KEY, JSON.stringify(inOrder(sendApps)));
-    const preferred = defaultApp && chosenApps.includes(defaultApp) ? defaultApp : '';
+    await setStorageItem(PAY_SEND_APPS_KEY, JSON.stringify(apps));
+    const preferred = defaultApp && apps.includes(defaultApp) ? defaultApp : '';
     await setStorageItem(DEFAULT_PAY_APP_KEY, preferred);
     // Up to the account too, so whoever owes you sees where to pay.
     syncProfilePayMethods(handles, preferred || null);
   };
 
   return {
-    loaded, sendApps, payHandles, chosenApps, defaultApp, setDefaultApp,
-    toggleSend, setHandleFor, clearHandle, toggleReceive, save,
+    loaded, apps, payHandles, defaultApp, setDefaultApp,
+    toggleApp, setHandleFor, clearHandle, save,
   };
 }
 
@@ -179,28 +183,32 @@ export type PayPreferences = ReturnType<typeof usePayPreferences>;
  * other in-app form labels its fields.
  */
 export function PayPreferencesFields({ prefs, marginTop, inApp }: { prefs: PayPreferences; marginTop?: number; inApp?: boolean }) {
-  const { sendApps, payHandles, chosenApps, defaultApp, setDefaultApp, toggleSend, setHandleFor, clearHandle, toggleReceive } = prefs;
+  const { apps, payHandles, defaultApp, setDefaultApp, toggleApp, setHandleFor, clearHandle } = prefs;
   return (
     <>
       <View style={{ gap: 6, marginTop }}>
         <FieldLabel style={{ marginBottom: 0 }}>{inApp ? 'Apps you pay with' : 'Which apps do you use to send money?'}</FieldLabel>
-        <AppSelect selected={sendApps} onPick={toggleSend} />
+        <AppSelect selected={apps} onPick={toggleApp} />
       </View>
 
-      <View style={{ gap: 6, marginTop: inApp ? Spacing.lg : 32 }}>
-        <FieldLabel style={{ marginBottom: 0 }}>{inApp ? 'Where you get paid' : "What's your preferred way to receive money?"}</FieldLabel>
-        {chosenApps.map((id) => (
-          <HandleRow key={id} id={id} value={payHandles[id] ?? ''} preferred={defaultApp === id}
-            onChange={(t) => setHandleFor(id, t)}
-            onClear={() => clearHandle(id)}
-            onPrefer={() => { selectionHaptic(); setDefaultApp(id); }}
-            onDelete={() => toggleReceive(id)} />
-        ))}
-        <AppAdder selected={chosenApps} onPick={toggleReceive} label={chosenApps.length ? 'Add another' : 'Add an app'} />
-      </View>
+      {apps.length > 0 && (
+        <View style={{ gap: 6, marginTop: inApp ? Spacing.lg : 32 }}>
+          <FieldLabel style={{ marginBottom: 0 }}>{inApp ? 'Where you get paid' : "What's your preferred way to receive money?"}</FieldLabel>
+          {/* The same gap as between cards everywhere (Spacing.sm). */}
+          <View style={{ gap: Spacing.sm }}>
+          {apps.map((id) => (
+            <HandleRow key={id} id={id} value={payHandles[id] ?? ''} preferred={defaultApp === id}
+              onChange={(t) => setHandleFor(id, t)}
+              onClear={() => clearHandle(id)}
+              onPrefer={() => { selectionHaptic(); setDefaultApp(id); }}
+              onDelete={() => toggleApp(id)} />
+          ))}
+          </View>
+        </View>
+      )}
 
-      {defaultApp && chosenApps.includes(defaultApp) && (
-        <View style={[s.helper, { marginTop: Spacing.xl }]}>
+      {defaultApp && apps.includes(defaultApp) && (
+        <View style={[s.helper, { marginTop: HELPER_GAP }]}>
           <StarIcon size={ChevronSize.small} color={C.text} filled fillColor={C.yellow} />
           <Text style={s.helperText}>{`${appName(defaultApp)} is your preferred method.`}</Text>
         </View>
@@ -211,7 +219,7 @@ export function PayPreferencesFields({ prefs, marginTop, inApp }: { prefs: PayPr
 
 /**
  * Where a payment-app list drops from `anchor`: below it, or above it when there isn't room below
- * (the "Add another" button can sit near the bottom of the screen).
+ * (the field can sit near the bottom of the screen).
  */
 function measureDrop(anchor: View | null, set: (p: DropdownPosition) => void) {
   anchor?.measureInWindow((x, y, w, h) => {
@@ -250,7 +258,7 @@ function AppSelect({ selected, onPick }: { selected: PayAppId[]; onPick: (id: Pa
     if (position) { setPosition(null); return; }
     measureDrop(anchor.current, setPosition);
   };
-  const chosen = inOrder(selected);
+  const chosen = selected;
   return (
     <View ref={anchor} collapsable={false}>
       <PressBtn style={s.select} onPress={open} activeOpacity={0.7}>
@@ -268,18 +276,6 @@ function AppSelect({ selected, onPick }: { selected: PayAppId[]; onPick: (id: Pa
   );
 }
 
-/** The dashed "Add another" under the list, dropping the same app list. */
-function AppAdder({ selected, onPick, label }: { selected: PayAppId[]; onPick: (id: PayAppId) => void; label: string }) {
-  const anchor = useRef<View>(null);
-  const [position, setPosition] = useState<DropdownPosition | null>(null);
-  return (
-    <>
-      <AddRowButton ref={anchor} label={label} style={selected.length > 0 && { marginTop: 12 }} onPress={() => { lightHaptic(); measureDrop(anchor.current, setPosition); }} />
-      <AppDropdown position={position} onClose={() => setPosition(null)} selected={selected} onPick={onPick} />
-    </>
-  );
-}
-
 /** One app you get paid on: its logo, your handle on it, and the star for the preferred one. Swipe to delete. */
 function HandleRow({ id, value, preferred, onChange, onClear, onPrefer, onDelete }: {
   id: PayAppId; value: string; preferred: boolean;
@@ -287,6 +283,8 @@ function HandleRow({ id, value, preferred, onChange, onClear, onPrefer, onDelete
 }) {
   const app = appOf(id);
   const swipeRef = useRef<Swipeable>(null);
+  const prefix = prefixOf(app.kind);
+  const bare = prefix ? value.replace(/^[@$]+/, '') : value;
   return (
     <Swipeable
       ref={swipeRef}
@@ -303,10 +301,19 @@ function HandleRow({ id, value, preferred, onChange, onClear, onPrefer, onDelete
       <View style={s.handleRow}>
         <View style={s.logoSlot}><PayAppLogoIcon app={id} size={LOGO_SIZE} /></View>
         <View style={{ flex: 1, justifyContent: 'center' }}>
-          <Input value={value} placeholder={app.placeholder} onChangeText={onChange}
+          {/* The @ or $ is part of the field from the start (not added when you tap in), so only the
+              name is typed; what's kept still has it. */}
+          <Input value={bare} placeholder={prefix ? app.placeholder.slice(1) : app.placeholder}
+            onChangeText={(t) => { const b = t.replace(/\s/g, '').replace(/^[@$]+/, ''); onChange(prefix && b ? prefix + b : prefix ? '' : t); }}
             keyboardType={app.kind === 'phone' ? 'phone-pad' : app.kind === 'contact' ? 'email-address' : 'default'}
-            autoCapitalize="none" autoCorrect={false} accessibilityLabel={`Your ${app.name}`} style={{ paddingRight: 40 }} />
-          {!!value && (
+            autoCapitalize="none" autoCorrect={false} accessibilityLabel={`Your ${app.name}`}
+            style={{ paddingRight: 40, ...(prefix ? { paddingLeft: PREFIX_INSET } : null) }} />
+          {!!prefix && (
+            <View style={s.prefixWrap} pointerEvents="none">
+              <Text style={[s.prefix, !bare && { color: C.textDim }]}>{prefix}</Text>
+            </View>
+          )}
+          {!!bare && (
             <PressBtn style={s.clear} hitSlop={8} accessibilityLabel={`Clear ${app.name}`} onPress={onClear}>
               <CloseCircleIcon size={18} color={C.textSub} />
             </PressBtn>
@@ -328,15 +335,18 @@ const s = StyleSheet.create({
   // Every logo is LOGO_SIZE on its longer side, centred in the same width, so they line up.
   logoSlot: { width: LOGO_SLOT, alignItems: 'center', justifyContent: 'center' },
 
-  handleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+  handleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   clear: { position: 'absolute', right: 12 },
+  // The @ / $ sits where the text would start (the field's 14 padding plus its 1.5 stroke), and the typed text begins after it.
+  prefixWrap: { position: 'absolute', left: 15.5, top: 0, bottom: 0, justifyContent: 'center' },
+  prefix: { ...Type.bodySmall, color: C.text, paddingBottom: Platform.OS === 'ios' ? 4 : 0 },
 
   // Matches the text fields around it.
   select: {
     flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.card,
     borderRadius: InputMetrics.radius, height: InputMetrics.height, paddingHorizontal: 14,
   },
-  selectText: { ...Type.labelMedium, color: C.text, flex: 1 },
+  selectText: { ...Type.labelMedium, lineHeight: LOGO_SIZE, color: C.text },
   // What's in the field (or its placeholder) — the same type as onboarding's text fields.
   fieldText: { ...Type.bodySmall, color: C.text, flex: 1 },
 });

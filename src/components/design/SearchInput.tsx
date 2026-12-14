@@ -1,5 +1,5 @@
 import { forwardRef, useState } from 'react';
-import { StyleProp, TextInputProps, View, ViewStyle } from 'react-native';
+import { Platform, StyleProp, TextInputProps, View, ViewStyle } from 'react-native';
 import { SearchIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
@@ -43,6 +43,7 @@ export const SearchInput = forwardRef<TextInput, TextInputProps & {
           {
             flex: 1, minWidth: 0, ...Type.bodySmall,
             color: C.text, height: '100%', textAlignVertical: 'center', paddingHorizontal: 10,
+            paddingTop: 0, paddingBottom: Platform.OS === 'ios' ? 4 : 0,
           },
           noIcon && { paddingLeft: 0 },
           { outlineWidth: 0 } as any,

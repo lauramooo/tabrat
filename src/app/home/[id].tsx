@@ -1,9 +1,10 @@
 import { PressBtn } from '@/components/PressBtn';
+import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { PersonLinksProvider } from '@/components/PersonLinks';
 import { BillTypeIcon, ExpenseIcon, TrashIcon } from '@/components/FigmaIcons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActionPill } from '@/components/ActionPill';
@@ -116,7 +117,7 @@ function HomeQuickEditModal({ exp, categories, onClose }: {
             {categories.map((cat) => (
               <DropdownRow
                 key={cat}
-                onPress={() => { selectionHaptic(); setCategory(cat); setCatOpen(false); }}
+                onPress={() => { Keyboard.dismiss(); selectionHaptic(); setCategory(cat); setCatOpen(false); }}
                 selected={category === cat}
               >
                 <Text style={[s.expText, category === cat && { color: C.primary, fontFamily: 'Poppins_600SemiBold' }]}>{cat}</Text>
@@ -124,7 +125,8 @@ function HomeQuickEditModal({ exp, categories, onClose }: {
             ))}
           </Dropdown>
 
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+            <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
             <Button variant="primary" size="small" label="Save" onPress={handleSave} disabled={!changed} />
           </View>
       </Pressable>
@@ -141,6 +143,7 @@ function HomeExpenseRow({ exp, catColor, scopePerson, onDelete, onEdit, onOpen }
   onOpen: (ref: Swipeable) => void;
 }) {
   const swipeRef = useRef<Swipeable>(null);
+  const { swipeProps, guard } = useSwipeGuard(swipeRef, () => { if (swipeRef.current) onOpen(swipeRef.current); });
   const isManual = exp.source === 'manual';
   const badgeBg = isManual ? AVATAR_PALETTE[4].bg : C.billBg;
   const badgeFg = isManual ? AVATAR_PALETTE[4].text : C.billFg;
@@ -150,8 +153,8 @@ function HomeExpenseRow({ exp, catColor, scopePerson, onDelete, onEdit, onOpen }
   );
   return (
     <Swipeable ref={swipeRef} renderRightActions={renderRightActions} overshootRight={false} friction={2} rightThreshold={40}
-      onSwipeableOpen={() => { if (swipeRef.current) onOpen(swipeRef.current); }}>
-      <Card onPress={onEdit} pressBorderColor={badgeBg}>
+      {...swipeProps}>
+      <Card onPress={guard(onEdit)} pressBorderColor={badgeBg}>
         <IconBadge bg={badgeBg}>
           {isManual ? <ExpenseIcon color={badgeFg} size={16} /> : <BillTypeIcon color={badgeFg} size={16} />}
         </IconBadge>

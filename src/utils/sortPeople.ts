@@ -60,6 +60,14 @@ export function sortWithMeFirst(items: any[], myName?: string | null): any[] {
   });
 }
 
+/** You first, everyone else in the order they were. Unlike sortWithMeFirst, nothing is re-sorted by name. */
+export function meFirst<T>(items: T[], nameOf: (item: T) => string, myName?: string | null): T[] {
+  const lo = myName?.trim().toLowerCase();
+  if (!lo) return items;
+  const mine = items.filter((x) => nameOf(x).trim().toLowerCase() === lo);
+  return mine.length ? [...mine, ...items.filter((x) => !mine.includes(x))] : items;
+}
+
 /** Same person, ignoring case and stray spaces — "cj " on a bill is "CJ" on the trip. */
 export function sameName(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();

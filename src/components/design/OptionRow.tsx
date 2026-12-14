@@ -4,6 +4,7 @@ import { CheckCircleIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
+import { DropdownRow } from './DropdownRow';
 import { lightHaptic } from '@/utils/haptics';
 
 /**
@@ -13,6 +14,10 @@ import { lightHaptic } from '@/utils/haptics';
 export function OptionRow({ selected, multiple, onPress, children }: {
   selected: boolean; multiple?: boolean; onPress: () => void; children: ReactNode;
 }) {
+  // Single choice: the dropdown's own look (no card, pale yellow when chosen, the tick at the right edge).
+  if (!multiple) {
+    return <DropdownRow selected={selected} onPress={() => { lightHaptic(); onPress(); }}>{children}</DropdownRow>;
+  }
   return (
     <PressBtn style={[s.option, selected && s.optionOn]} activeOpacity={0.7} noShadow onPress={() => { lightHaptic(); onPress(); }}>
       {multiple

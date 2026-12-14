@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Animated, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/Avatar';
 import { BalanceChip, Button, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise, useShowToast, Divider, DivideBadge, LeaderDots, ReceiptLines, ReceiptSection, ReceiptSettleBox, ReceiptTotal, ShareCardHeader, ShareImageModal, shareCardStyles, TotalsRow, TotalsTotal } from '@/components/design';
 import { receiptLineStyles } from '@/components/design/Statement';
-import { CopiedIcon, CopyIcon, LinkIcon, QrCodeIcon, SendIcon } from '@/components/FigmaIcons';
+import { SendIcon } from '@/components/FigmaIcons';
 import { usePersonLinks } from '@/components/PersonLinks';
 import { TabCodeRow, useSendText } from '@/components/ShareCodeModal';
 import { Text } from '@/components/design/Text';
@@ -21,7 +20,6 @@ import { itemDetailLabels } from '@/utils/items';
 import { generateJoinCode, joinInviteMessage, joinLink } from '@/utils/joinCode';
 import { openPayApp, useMyPayMethod, usePayMethod } from '@/utils/payMethods';
 import { sameName, useMyName } from '@/utils/sortPeople';
-import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
 
 // A person's split with any gift applied: `total` is what they actually pay, `giftDelta` how far
 // that is from their own items (negative when treated, positive when covering someone).
@@ -198,7 +196,7 @@ function ItemisedShare({ split }: { split: BillSplit }) {
             divide: item.assignedTo.length,
             amount: share,
           })),
-          ...(split.itemShares.length === 0 ? [{ key: 'none', name: 'No items', amount: 0, muted: true }] : []),
+          ...(split.itemShares.length === 0 ? [{ key: 'none', name: 'No items', muted: true }] : []),
         ]}
       />
       {extras.length > 0 && (
@@ -269,8 +267,12 @@ export function PersonBillReceipt({ split, index, restaurantName, date, payers =
   if (payers.length > 0 && paidSum > 0 && isPayer && owedNow !== undefined && net >= -0.005 && owedNow >= 0.005) settleLines[0] = { ...settleLines[0], amount: owedNow };
   // Someone being treated owes nothing: their card is purple and says who treated them.
   const treated = coveredPeople.some((n) => sameName(n, name));
+  // Nothing on their name and nothing to settle: one card that says so, however many rats covered the bill.
+  const nothing = !treated && !allSettled && settleLines.every((l) => l.amount < 0.005);
   const cardLines = treated
     ? [{ display: 'Treated', amount: 0, label: `${coveredBy.join(' & ')} treated ${name}` }]
+    : nothing
+    ? [{ display: fmt(0), amount: 0, label: `${name} owes nothing` }]
     : allSettled
     ? [{ display: 'Settled', amount: 0, label: [isPayer ? `Everyone paid ${name}` : `${name} paid ${payerNames}`, fmt(isPayer ? settledAmount ?? 0 : settleLines[0].amount), paidOn ? fmtMonthDay(paidOn) : ''].filter(Boolean).join(' ') }]
     : settleLines;
@@ -318,14 +320,17 @@ export function PersonBillReceipt({ split, index, restaurantName, date, payers =
 
       <ReceiptTotal mono amount={split.total} />
 
-      <ReceiptSettleBox mono payTo={payMethod && owesTone && !allSettled && !treated ? { method: payMethod, onOpen: () => { void openPayApp(payMethod, settleLines[0].amount); } } : undefined} tone={treated ? 'treated' : allSettled ? 'settled' : owesTone ? 'owe' : 'owed'} lines={cardLines}
+      <ReceiptSettleBox mono payTo={payMethod && owesTone && !allSettled && !treated && !nothing ? { method: payMethod, onOpen: () => { void openPayApp(payMethod, settleLines[0].amount); } } : undefined} tone={treated ? 'treated' : nothing ? 'nothing' : allSettled ? 'settled' : owesTone ? 'owe' : 'owed'} lines={cardLines}
         onReopen={allSettled && !treated ? onReopen : undefined}
-        bubbles={!treated && !allSettled && isPayer ? bubbles : undefined}
+        bubbles={!treated && !allSettled && !nothing && isPayer ? bubbles : undefined}
         onNudge={onNudge ? () => { onNudge().then((m) => { if (m) showToast({ message: m }); }); } : undefined}
-        onSettle={onSettle && !treated && !allSettled && settleLines[0].amount > 0.005 ? () => { const undo = onSettle(); showToast({ action: { label: 'Undo', onPress: undo } }); } : undefined} />
+        onSettle={onSettle && !treated && !allSettled && !nothing && settleLines[0].amount > 0.005 ? () => { const undo = onSettle(); showToast({ action: { label: 'Undo', onPress: undo } }); } : undefined} />
     </>
   );
 }
+
+/** A rat with nothing on their name: no items, and nothing covered for anyone either. */
+const noItems = (s: BillSplit) => s.itemShares.length === 0 && Math.abs(s.total) < 0.005;
 
 export function ShareCardContent({ splits, total, restaurantName, date, mode, colorOffset = 0, joinCode, afterHeader }: {
   splits: BillSplit[]; total: number; restaurantName?: string; date?: string; mode: 'short' | 'full'; colorOffset?: number; joinCode?: string; afterHeader?: React.ReactNode;
@@ -346,8 +351,11 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, co
           {i > 0 && mode === 'full' && !even && <View style={st.ratRule} />}
           <View style={shareCardStyles.row}>
             <Avatar name={s.person.name} index={colorOffset + i} size={32} twoLetter />
-            <Text style={[st.monoName, st.personName, !(mode === 'short' || even) && { flex: 1 }]} numberOfLines={1}>{s.person.name}</Text>
-            {(mode === 'short' || even) && (
+            <Text style={[st.monoName, st.personName, !(mode === 'short' || even || noItems(s)) && { flex: 1 }]} numberOfLines={1}>{s.person.name}</Text>
+            {noItems(s) ? (
+              // Said in words, not as a line that dots its way to $0.00.
+              <Text style={[st.monoName, { flex: 1, textAlign: 'right', color: C.textSub }]} numberOfLines={1}>No items</Text>
+            ) : (mode === 'short' || even || s.itemShares.length === 0) && (
               <>
                 <LeaderDots />
                 <Text style={st.monoName}>{fmt(s.total)}</Text>
@@ -390,7 +398,7 @@ type EvenBill = { n: number; items: ReceiptItem[]; tax: number; tip: number; tot
 // Plain-text version of the share card — the fallback when the image can't be made.
 function splitsAsText(splits: BillSplit[], total: number, mode: ShareMode, extraCharges: ExtraCharge[], even: EvenBill | null, restaurantName?: string, date?: string) {
   const header = [restaurantName || 'Bill summary', date ? fmtDate(date) || date : ''].filter(Boolean).join(' — ');
-  const names = splits.map((s) => `${s.person.name}: ${fmt(s.total)}`);
+  const names = splits.map((s) => `${s.person.name}: ${noItems(s) ? 'no items' : fmt(s.total)}`);
   const bases = rateBases(useSplitStore.getState().items, extraCharges);
   // Split equally, the text reads the way the card does: who pays what, then the bill once.
   if (even && mode === 'full') {
@@ -417,7 +425,7 @@ function splitsAsText(splits: BillSplit[], total: number, mode: ShareMode, extra
  * trip or home invites to that trip or home.
  */
 /** The open bill's invite code and what it invites to: its trip or home's, or its own (given the first time it's shared). */
-function useBillCode() {
+function useBillCode(generate = false) {
   const { savedSplitId, history, trips, homes, activeTripId, activeHomeId, saveSplit, updateRecord } = useSplitStore();
   const record = history.find((r) => r.id === savedSplitId);
   const trip = trips.find((t) => t.id === (record?.tripId ?? activeTripId));
@@ -426,11 +434,12 @@ function useBillCode() {
   const kind = trip ? 'trip' : home ? 'home' : 'bill';
   const code = group ? group.joinCode : record?.joinCode;
 
-  // A bill of its own gets its code the first time it's shared, if saving it didn't give it one.
+  // A bill of its own gets its code only when someone opens its invite (`generate`): until then it has none,
+  // and nothing that merely shows a receipt makes one.
   useEffect(() => {
     if (!savedSplitId) saveSplit();
-    else if (record && !record.tripId && !record.homeId && !record.joinCode) updateRecord(record.id, { joinCode: generateJoinCode() });
-  }, [savedSplitId, record, saveSplit, updateRecord]);
+    else if (generate && record && !record.tripId && !record.homeId && !record.joinCode) updateRecord(record.id, { joinCode: generateJoinCode() });
+  }, [savedSplitId, record, saveSplit, updateRecord, generate]);
   return { code, kind: kind as 'bill' | 'trip' | 'home', groupName: group?.name };
 }
 
@@ -472,7 +481,7 @@ export function BillShareModal({ personId, initialKey, onClose }: { personId?: s
       extra={!!code && <TabCodeRow code={code} />}
       actions={!!code && (ways ?? (
         <Button variant="secondary" size="small" label="Share link" icon={<SendIcon color={C.text} size={13} />}
-          onPress={() => send(joinInviteMessage(kind, code, group?.name))} />
+          onPress={() => send(joinInviteMessage(kind, code, group?.name ?? (name || undefined)))} />
       ))}
     />
   );
@@ -483,16 +492,14 @@ export function BillShareModal({ personId, initialKey, onClose }: { personId?: s
  * code, code and link side by side.
  */
 export function BillInviteSheet({ onClose }: { onClose: () => void }) {
-  const { code, kind, groupName } = useBillCode();
-  const { send } = useSendText();
+  const { code, kind, groupName } = useBillCode(true);
+  const restaurantName = useSplitStore((s) => s.restaurantName);
+  const { send, ways } = useSendText();
   const { enter, close } = useSheetRise();
   const insets = useSafeAreaInsets();
   const win = useWindowDimensions();
-  const [qr, setQr] = useState(false);
-  const [copied, setCopied] = useState(false);
   const rise = enter.interpolate({ inputRange: [0, 1], outputRange: [win.height, 0] });
   const dismiss = () => close(onClose);
-  const copyCode = async () => { if (!code) return; mediumHaptic(); await Clipboard.setStringAsync(code); setCopied(true); setTimeout(() => setCopied(false), 2000); };
 
   return (
     <Modal visible transparent animationType="none" onRequestClose={dismiss}>
@@ -505,12 +512,12 @@ export function BillInviteSheet({ onClose }: { onClose: () => void }) {
             <ModalHeaderRow title={<Text style={modalTitleStyle}>Invite to tab</Text>} onClose={dismiss} />
             {!!code && (
               <View style={st.others}>
-                <View style={st.ways}>
-                  <View style={st.way}><Button variant="secondary" size="small" label="QR code" icon={<QrCodeIcon color={C.text} size={16} />} onPress={() => { selectionHaptic(); setQr((v) => !v); }} /></View>
-                  <View style={st.way}><Button variant={copied ? 'black' : 'secondary'} size="small" label={copied ? 'Copied!' : 'Code'} icon={copied ? <CopiedIcon color={C.white} size={16} /> : <CopyIcon color={C.text} size={16} />} onPress={copyCode} /></View>
-                  <View style={st.way}><Button variant="secondary" size="small" label="Link" icon={<LinkIcon color={C.text} size={16} />} onPress={() => send(joinInviteMessage(kind, code, groupName))} /></View>
+                {/* The code to scan, up front; the code to type and the link to send sit under it. */}
+                <View style={st.qrWrap}><QRCode value={joinLink(code)} size={200} color={C.text} backgroundColor={C.bg} /></View>
+                <TabCodeRow code={code} large />
+                <View style={st.shareRow}>
+                  {ways ?? <Button variant="secondary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />} onPress={() => send(joinInviteMessage(kind, code, groupName ?? (restaurantName || undefined)))} />}
                 </View>
-                {qr && <View style={st.qrWrap}><QRCode value={joinLink(code)} size={160} color={C.text} backgroundColor={C.bg} /></View>}
               </View>
             )}
           </View>
@@ -527,6 +534,7 @@ const st = StyleSheet.create({
   ways: { flexDirection: 'row', gap: Spacing.sm },
   way: { flex: 1, alignItems: 'center' },
   qrWrap: { alignItems: 'center', paddingVertical: Spacing.md },
+  shareRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.sm },
   divider: { backgroundColor: C.border, marginVertical: 8 },
   monoName: { ...Type.cardDesc, color: '#1a1a1a', fontFamily: 'DMMono_400Regular', textTransform: 'uppercase' },
   personName: { flexShrink: 1 },

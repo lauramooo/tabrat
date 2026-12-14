@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, ChevronSize, NextChevron, CircleIconButton, CurrencyField, DROPDOWN_REVEAL, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
+import { Button, HELPER_GAP, ChevronSize, NextChevron, CircleIconButton, CurrencyField, DROPDOWN_REVEAL, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
 import { CheckCircleIcon, CloseCircleIcon, HangingTailArt, HANGING_TAIL, PEEKING_RAT, PeekingRatArt } from '@/components/FigmaIcons';
 import { PayPreferencesFields, usePayPreferences } from '@/components/PayPreferences';
 import { PhotoSourceModal } from '@/components/PhotoSourceModal';
@@ -151,25 +151,25 @@ export function OnboardingScreen({ onComplete, preview, previewPage, onPreviewPa
   return (
     <SafeAreaView style={s.safe}>
       <View style={s.flex}>
+        {/* Stays put while the page scrolls under it: back on the left, the progress bar centered
+            across the top. The two sides share the width equally so the bar stays centered. */}
+        <View style={s.topRow}>
+          <View style={s.topSide}>
+            <CircleIconButton variant="back" size={ChevronSize.large} color={C.primary} onPress={handleBack} />
+          </View>
+          <ProgressBar count={2} current={page} />
+          <View style={s.topSide} />
+        </View>
+
         <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} keyboardShouldPersistTaps="handled"
           contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-          {/* Back on the left, the progress bar centered across the top. The two sides share the
-              width equally so the bar stays centered. */}
-          <View style={s.topRow}>
-            <View style={s.topSide}>
-              <CircleIconButton variant="back" size={ChevronSize.large} color={C.primary} onPress={handleBack} />
-            </View>
-            <ProgressBar count={2} current={page} />
-            <View style={s.topSide} />
-          </View>
-
           {/* The title and subtitle run the full width between the margins, like the button below. */}
           <Text style={s.title}>{page === 0 ? 'Set up your profile' : 'Add your pay preferences'}</Text>
           <Text style={s.subtitle}>
             {page === 0 ? 'You can change any of this later in Settings.' : 'So your rats can pay you back faster.'}
           </Text>
 
-          {/* The photo and the fields are the same width, centred, as the sign in/up screen's form. */}
+          {/* The photo and the fields run the full width between the margins. */}
           <View style={s.fields}>
             {page === 0 ? (
               <>
@@ -216,7 +216,7 @@ export function OnboardingScreen({ onComplete, preview, previewPage, onPreviewPa
                     <View style={[s.tail, { right: Spacing.xl }]} pointerEvents="none">
                       <HangingTailArt width={TAIL_W} color={C.text} />
                     </View>
-                    <CurrencyField selected={[currency]} onToggle={(code) => { lightHaptic(); setCurrency(code); }} />
+                    <CurrencyField single selected={[currency]} onToggle={(code) => { lightHaptic(); setCurrency(code); }} />
                   </View>
                 </View>
               </>
@@ -235,10 +235,11 @@ export function OnboardingScreen({ onComplete, preview, previewPage, onPreviewPa
             onPress={loading ? undefined : page === 0 ? handleNext : () => handleFinish()}
             icon={loading ? undefined : (pressed: boolean) => <NextChevron pressed={pressed} />} />
           {/* Page two: saves the profile and none of the pay preferences. */}
-          {page === 1 && (
+          {/* On page one it's there but unseen, so Next sits exactly where Done does. */}
+          <View style={page === 0 && s.skipHidden} pointerEvents={page === 0 ? 'none' : 'auto'}>
             <Button variant="tertiary" size="small" label="Skip"
               onPress={loading ? undefined : () => { selectionHaptic(); handleFinish(true); }} />
-          )}
+          </View>
         </View>
       </View>
 
@@ -319,11 +320,11 @@ function ProgressBar({ count, current }: { count: number; current: number }) {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   flex: { flex: 1 },
-  // The app-wide screen margin; the fields are narrowed by `fields` instead.
-  content: { paddingHorizontal: Spacing.screen, paddingTop: 24, paddingBottom: 24 },
-  fields: { width: '100%', maxWidth: InputMetrics.formWidth, alignSelf: 'center' },
+  // The app-wide screen margin; the fields run the full width between it.
+  content: { paddingHorizontal: Spacing.screen, paddingTop: 0, paddingBottom: 24 },
+  fields: { width: '100%' },
 
-  topRow: { flexDirection: 'row', alignItems: 'center' },
+  topRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.screen, paddingTop: 24, paddingBottom: Spacing.sm, backgroundColor: C.bg },
   topSide: { flex: 1, alignItems: 'flex-start' },
   progress: { flexDirection: 'row', gap: Spacing.sm },
   progressSeg: { width: 56, height: 6, borderRadius: 3, backgroundColor: C.border },
@@ -332,7 +333,8 @@ const s = StyleSheet.create({
   title: { ...Type.display, fontSize: 48, lineHeight: 54, color: C.text, marginTop: Spacing.xxl },
   subtitle: { ...Type.body, color: C.textSub, marginTop: Spacing.md },
 
-  helper: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
+  // The field's wrapper already puts 6 between its children; this tops it up to the app's one helper distance.
+  helper: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, marginTop: HELPER_GAP - 6 },
   helperText: { ...Type.cardDesc, color: C.textSub },
 
   // In front of the name field, so its paws hang over the field's top edge rather than under its fill
@@ -344,5 +346,6 @@ const s = StyleSheet.create({
 
   errorText: { color: C.error, fontSize: 13, fontFamily: 'Poppins_400Regular', marginTop: 12 },
 
+  skipHidden: { opacity: 0 },
   footer: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: Spacing.xxl, gap: Spacing.xs },
 });

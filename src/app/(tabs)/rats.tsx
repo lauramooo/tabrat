@@ -1,4 +1,5 @@
 import { PressBtn } from '@/components/PressBtn';
+import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { ActionPill } from '@/components/ActionPill';
 import { AccountRows, findAccountByHandle, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useAddAccountAsking, useIsOnTabRat, type AccountMatch } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
@@ -57,6 +58,7 @@ function EditFriendModal({ friend, onClose }: { friend: Person | null; onClose: 
       {friend && <LinkAccountField friend={friend} />}
 
       <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+        <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
         <Button variant="primary" size="small" label="Save" onPress={handleSave} disabled={linked || name.trim() === (friend?.name ?? '').trim() || !name.trim()} />
       </View>
     </EditSheet>
@@ -127,6 +129,7 @@ function LinkAccountField({ friend }: { friend: Person }) {
 function FriendRow({ friend, index, sharedCount, onEdit }: { friend: Person; index: number; sharedCount: number; onEdit: () => void }) {
   const { removeFriend } = useSplitStore();
   const swipeRef = useRef<Swipeable>(null);
+  const { swipeProps, guard } = useSwipeGuard(swipeRef);
   const color = AVATAR_PALETTE[index % AVATAR_PALETTE.length];
   const bills = sharedCount > 0 ? `${sharedCount} shared bill${sharedCount !== 1 ? 's' : ''}` : 'No shared bills yet';
   // A real account (linked, or you) vs. a guest who's just a name.
@@ -135,6 +138,7 @@ function FriendRow({ friend, index, sharedCount, onEdit }: { friend: Person; ind
   return (
     <Swipeable
       ref={swipeRef}
+      {...swipeProps}
       overshootLeft={false}
       overshootRight={false}
       renderRightActions={(p) => (
@@ -146,7 +150,7 @@ function FriendRow({ friend, index, sharedCount, onEdit }: { friend: Person; ind
           onPress={() => { lightHaptic(); swipeRef.current?.close(); onEdit(); }} />
       )}
     >
-      <Card onPress={onEdit} pressBorderColor={color.bg} style={s.row}>
+      <Card onPress={guard(onEdit)} pressBorderColor={color.bg} style={s.row}>
         <Avatar name={friend.name} index={index} size={42} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={s.name} numberOfLines={1}>{friend.name}</Text>

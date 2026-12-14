@@ -2,7 +2,7 @@ import { PersonLinksProvider } from '@/components/PersonLinks';
 import { PressBtn } from '@/components/PressBtn';
 import { RatBubbles } from '@/components/RatBubbles';
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet, View } from 'react-native';
 import { Portal, Snackbar } from 'react-native-paper';
 import { BalanceChip, Button, FieldLabel, Chevron, ChevronSize, CopiedToastHost, Dropdown, DropdownRow } from '@/components/design';
 import { SendIcon } from '@/components/FigmaIcons';
@@ -20,7 +20,6 @@ import { errorMessage } from '@/utils/errors';
 import { useMyDebts } from '@/utils/useMyDebts';
 import { useMyBalances } from '@/utils/useMyBalances';
 import { sameName, useMyName } from '@/utils/sortPeople';
-import { generateJoinCode } from '@/utils/joinCode';
 import { lightHaptic, mediumHaptic, successHaptic } from '@/utils/haptics';
 
 import { Text } from '@/components/design/Text';
@@ -62,15 +61,10 @@ export default function SummaryScreen() {
   const category = savedRecord?.expenseCategory;
   const categories = activeHomeId ? homeExpenseCategories : expenseCategories;
   const showCategory = !!savedSplitId && !!(activeTripId || activeHomeId);
-  // A bill of its own saved before bills had codes gets one here, as sharing it would give it.
-  useEffect(() => {
-    if (savedRecord && !savedRecord.tripId && !savedRecord.homeId && !savedRecord.joinCode) {
-      updateRecord(savedRecord.id, { joinCode: generateJoinCode() });
-    }
-  }, [savedRecord, updateRecord]);
   const paidIn = (id: string) => payersState.find((p) => p.personId === id)?.amount ?? (id === paidBy && payersState.length === 0 ? total : 0);
   const pickCategory = (cat: string | undefined) => {
     lightHaptic();
+    Keyboard.dismiss();
     if (savedSplitId) updateRecord(savedSplitId, { expenseCategory: cat });
     setCatDropPos(null);
   };

@@ -1,4 +1,5 @@
 import { PressBtn } from '@/components/PressBtn';
+import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -311,9 +312,10 @@ function BillRow({ item, balance, onDeleteRequest, onMarkPaid, onReopen, onEdit,
   isClosed?: boolean;
 }) {
   const swipeRef = useRef<Swipeable>(null);
+  const { swipeProps, guard } = useSwipeGuard(swipeRef);
 
   return (
-    <Swipeable ref={swipeRef} overshootLeft={false} overshootRight={false}
+    <Swipeable ref={swipeRef} {...swipeProps} overshootLeft={false} overshootRight={false}
       renderRightActions={(p) => (
         <View style={{ flexDirection: 'row' }}>
           {isClosed ? (
@@ -329,7 +331,7 @@ function BillRow({ item, balance, onDeleteRequest, onMarkPaid, onReopen, onEdit,
       )}
     >
       <BillCard bill={item} balance={balance} closed={isClosed}
-        onPress={onEdit}
+        onPress={guard(onEdit)}
         onLongPress={() => { lightHaptic(); onQuickEdit(); }} />
     </Swipeable>
   );
@@ -355,11 +357,12 @@ function GroupRow({
   onDeleteRequest: () => void; onMarkPaid: () => void; onReopen?: () => void;
 }) {
   const swipeRef = useRef<Swipeable>(null);
+  const { swipeProps, guard } = useSwipeGuard(swipeRef);
   const [bg, fg] = kind === 'trip' ? [C.tripBg, C.tripFg] : [C.homeBg, C.homeFg];
   const Icon = kind === 'trip' ? TripTypeIcon : HomeTypeIcon;
 
   return (
-    <Swipeable ref={swipeRef} overshootLeft={false} overshootRight={false}
+    <Swipeable ref={swipeRef} {...swipeProps} overshootLeft={false} overshootRight={false}
       renderRightActions={(p) => (
         <View style={{ flexDirection: 'row' }}>
           {!isClosed && (
@@ -386,7 +389,7 @@ function GroupRow({
         sub={<AvatarStrip names={people} size={22} align="left" ringColor={C.card} />}
         right={<ItemBalanceCell balance={balance} total={total} closed={isClosed} currency={balance?.currency} />}
         pressBorderColor={bg}
-        onPress={() => { selectionHaptic(); onPress(); }}
+        onPress={guard(() => { selectionHaptic(); onPress(); })}
         onLongPress={onLongPress && (() => { lightHaptic(); onLongPress(); })}
       />
     </Swipeable>

@@ -5,11 +5,14 @@ import { GiftIcon } from '@/components/FigmaIcons';
 import { Chevron } from './Chevron';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
+import { RatPicker } from '@/components/RatPicker';
 import { C } from '@/constants/colors';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { fmt } from '@/utils/calculator';
 import { selectionHaptic } from '@/utils/haptics';
 import { FieldLabel } from './SectionLabel';
+import { HelperText } from './HelperText';
 import { Text } from './Text';
 
 /**
@@ -18,7 +21,7 @@ import { Text } from './Text';
  * the picks, so a hidden section never changes the split. Shared by trip expenses and itemized
  * bills so both pick gifts the same way.
  */
-export function GiftPicker({ people, coverers = people, colorIndex, covered, coveredBy, onChange, defaultCoverer, preview, currency, style, bare }: {
+export function GiftPicker({ people, coverers = people, colorIndex, covered, coveredBy, onChange, defaultCoverer, preview, currency, style, bare, bubbles, helper }: {
   /** Everyone on the expense, by name. */
   people: string[];
   /** Everyone who could cover them — the whole group, on the expense or not. */
@@ -36,6 +39,10 @@ export function GiftPicker({ people, coverers = people, colorIndex, covered, cov
   style?: object;
   /** Shown open with no "was any of this a gift?" toggle, for when it's already its own sheet. */
   bare?: boolean;
+  /** Rats as bubbles in place of chips, for when it's a pop-up of its own. */
+  bubbles?: boolean;
+  /** A line under the covering rats, once someone's picked (what it comes to). */
+  helper?: string;
 }) {
   // Also open whenever there are picks (e.g. an existing expense loaded after mount).
   const [openPicked, setOpen] = useState(false);
@@ -73,19 +80,28 @@ export function GiftPicker({ people, coverers = people, colorIndex, covered, cov
       {open && (
         <>
           <FieldLabel style={{ marginTop: bare ? 0 : 12 }}>{"WHO'S BEING TREATED?"}</FieldLabel>
-          <View style={s.chips}>
-            {people.map((name) => (
-              <PersonChip key={name} name={name} index={colorIndex(name)} selected={covered.includes(name)} onPress={() => toggleCovered(name)} />
-            ))}
-          </View>
-          {covered.length > 0 && (
-            <>
-              <FieldLabel style={{ marginTop: 16 }}>{"WHO'S COVERING THEM?"}</FieldLabel>
+          {bubbles
+            ? <RatPicker rats={people.map((name) => ({ id: name, name, index: colorIndex(name) }))} selected={covered} onToggle={toggleCovered} />
+            : (
               <View style={s.chips}>
-                {coverers.filter((name) => !covered.includes(name)).map((name) => (
-                  <PersonChip key={name} name={name} index={colorIndex(name)} selected={coveredBy.includes(name)} onPress={() => toggleCoveredBy(name)} />
+                {people.map((name) => (
+                  <PersonChip key={name} name={name} index={colorIndex(name)} selected={covered.includes(name)} onPress={() => toggleCovered(name)} />
                 ))}
               </View>
+            )}
+          {covered.length > 0 && (
+            <>
+              <FieldLabel style={{ marginTop: Spacing.xxl }}>{"WHO'S COVERING THEM?"}</FieldLabel>
+              {bubbles
+                ? <RatPicker rats={coverers.filter((name) => !covered.includes(name)).map((name) => ({ id: name, name, index: colorIndex(name) }))} selected={coveredBy} onToggle={toggleCoveredBy} />
+                : (
+                  <View style={s.chips}>
+                    {coverers.filter((name) => !covered.includes(name)).map((name) => (
+                      <PersonChip key={name} name={name} index={colorIndex(name)} selected={coveredBy.includes(name)} onPress={() => toggleCoveredBy(name)} />
+                    ))}
+                  </View>
+                )}
+              {!!helper && coveredBy.length > 0 && <HelperText>{helper}</HelperText>}
               {!!preview?.length && coveredBy.length > 0 && (
                 <>
                   <FieldLabel style={{ marginTop: 16 }}>WHAT EVERYONE OWES</FieldLabel>

@@ -81,6 +81,7 @@ export function EditHomeModal({
         <View style={{ height: 4 }} />
       </KeyboardAwareScrollView>
       <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+        <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
         <Button variant="primary" size="small" label="Save" disabled={!changed}
           onPress={() => { if (!name.trim()) return; mediumHaptic(); onSave(name.trim(), emoji, members, startDate !== toDay(home.createdAt ?? '') ? startDate : '', endDate); onClose(); }}
         />

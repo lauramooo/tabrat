@@ -16,8 +16,8 @@ import { useSplitStore } from '@/store/useSplitStore';
 import { getStorageItem, setStorageItem } from '@/app/settings';
 import { supabase } from '@/lib/supabase';
 import { parseReceiptViaProxy, UNREADABLE_RECEIPT } from '@/utils/receiptParser';
-import { deleteReceiptImage, saveReceiptImage } from '@/utils/receiptImage';
-import { deleteReceiptPhoto, uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
+import { deleteReceiptImage, readReceiptBase64, resolveReceiptUri, saveReceiptImage } from '@/utils/receiptImage';
+import { deleteReceiptPhoto, receiptPhotoUri, uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
 import type { Rect } from '@/utils/receiptFlight';
 import { errorMessage } from '@/utils/errors';
 import { lightHaptic, mediumHaptic, errorHaptic } from '@/utils/haptics';
@@ -110,13 +110,15 @@ const ReceiptPhoto = memo(function ReceiptPhoto({ uri, onSize, onFail }: {
  * where the receipt was on screen (in window coordinates) so it can fly up to the bill's header.
  * `onCancel` is called if no photo is picked, or the X or Cancel is tapped.
  */
-export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false }: {
+export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false, reuse = false }: {
   onScanned: (from: Rect | null) => void; onCancel: () => void;
   /** Told whether there's a photo to crop yet. Until there is, this draws nothing: the page it was
    *  opened from stays as it is, under the camera / library choice the system puts up. */
   onPhoto?: (has: boolean) => void;
   /** Development only (the dot on the Items tab): plays a scan of a random receipt saved on this device instead of asking for a photo. */
   simulate?: boolean;
+  /** Opens on the bill's own receipt photo, ready to scan again, instead of asking for a new one. */
+  reuse?: boolean;
 }) {
   const { imageUri: storeUri, imageUrl: storeUrl, items, setImage, setReceiptData } = useSplitStore();
 
@@ -306,6 +308,23 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false 
     }
   };
 
+  // The bill's own photo, put back in the crop view. False when it has none, so the caller asks for one.
+  const useCurrentPhoto = () => {
+    const current = receiptPhotoUri(resolveReceiptUri(storeUri), storeUrl);
+    if (!current) return false;
+    setUri(current);
+    setImgSize({ w: 1, h: 1 });
+    setPhotoFailed(false);
+    setCropReady(false);
+    setUserAdjustedCrop(false);
+    Image.getSize(current, (w, h) => { if (w > 0 && h > 0) setImgSize({ w, h }); }, () => {});
+    readReceiptBase64(current).then((b64) => {
+      if (b64) setBase64(b64);
+      else { setUri(null); setError(null); handleImport(); }
+    });
+    return true;
+  };
+
   const handleScan = async () => {
     if (!uri || !base64) { setError('Please select an image first.'); return; }
     if (items.length > 0) { setReplaceVisible(true); return; }
@@ -469,7 +488,9 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false 
   useEffect(() => {
     if (asked.current) return;
     asked.current = true;
-    if (simulate) simulateScan(); else handleImport();
+    if (simulate) simulateScan();
+    else if (reuse && useCurrentPhoto()) return;
+    else handleImport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

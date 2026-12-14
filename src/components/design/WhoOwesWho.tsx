@@ -1,4 +1,5 @@
 import { useRef, useState, type ComponentProps } from 'react';
+import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 
@@ -141,14 +142,15 @@ function DebtCard({ debt, people, myName, currency, onPress, onSettle, onSwipeOp
   debt: Settlement; onPress: () => void; onSettle: () => void; onSwipeOpen: (ref: Swipeable) => void;
 }) {
   const swipeRef = useRef<Swipeable>(null);
+  const { swipeProps, guard } = useSwipeGuard(swipeRef, () => { if (swipeRef.current) onSwipeOpen(swipeRef.current); });
   return (
     <Swipeable ref={swipeRef} overshootRight={false} friction={2} rightThreshold={40}
-      onSwipeableOpen={() => { if (swipeRef.current) onSwipeOpen(swipeRef.current); }}
+      {...swipeProps}
       renderRightActions={(progress) => (
         <ActionPill progress={progress} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Settle" color={C.billBg}
           onPress={() => { swipeRef.current?.close(); onSettle(); }} />
       )}>
-      <Card onPress={onPress} pressBorderColor={AVATAR_PALETTE[Math.max(people.indexOf(debt.from), 0) % AVATAR_PALETTE.length].bg}>
+      <Card onPress={guard(onPress)} pressBorderColor={AVATAR_PALETTE[Math.max(people.indexOf(debt.from), 0) % AVATAR_PALETTE.length].bg}>
         <DebtBubbles from={debt.from} to={debt.to} people={people} />
         <Text style={s.title} numberOfLines={2}>{sentence(debt, myName, 'owes')}</Text>
         <Text style={s.amount}>{fmt(debt.amount, currency)}</Text>

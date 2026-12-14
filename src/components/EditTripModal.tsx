@@ -131,6 +131,7 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
         <View style={{ height: 4 }} />
       </KeyboardAwareScrollView>
       <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+        <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
         <Button variant="primary" size="small" label="Save" disabled={!changed}
           onPress={() => {
             if (!name.trim()) return;

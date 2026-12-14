@@ -1,5 +1,6 @@
 import { PressBtn } from '@/components/PressBtn';
 import { Animated, StyleSheet, View } from 'react-native';
+import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { toSentenceCase } from '@/utils/text';
@@ -15,14 +16,13 @@ export function ActionPill({ progress, iconNode, label, color, textColor = C.tex
   // Swipeable's `progress` is driven by the native animation driver, which doesn't support
   // animating `width` — that interpolation silently never applies, so the pill was permanently
   // stuck at its width:36 starting value (a circle) instead of ever reaching the full pill shape.
-  // Fixing the width and only fading the label in (opacity IS natively supported) gives the same
-  // reveal feel without relying on an animated property that can't actually run here.
-  const textOp = progress.interpolate({ inputRange: [0.5, 0.9], outputRange: [0, 1], extrapolate: 'clamp' });
+  // So the pill is a fixed size and its label is always there, sliding in with it — it used to fade
+  // in only once swiped nearly all the way across.
   return (
     <PressBtn style={s.wrap} onPress={onPress} activeOpacity={0.85} hitSlop={4}>
       <View style={[s.pill, { backgroundColor: color }]}>
         {iconNode(textColor)}
-        <Animated.Text style={[s.label, { opacity: textOp, color: textColor }]}>{toSentenceCase(label)}</Animated.Text>
+        <Text style={[s.label, { color: textColor }]} numberOfLines={1}>{toSentenceCase(label)}</Text>
       </View>
     </PressBtn>
   );

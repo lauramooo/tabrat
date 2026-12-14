@@ -6,7 +6,7 @@ import { useExpenseForm } from '@/components/ExpenseForm';
 import { CameraIcon, LinkIcon, PlusCircleIcon } from '@/components/FigmaIcons';
 import {
   Button, ChevronSize, DetailsToggle, KeyboardAwareScrollView,
-  ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise,
+  ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
 } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
@@ -67,7 +67,7 @@ function AddExpenseCard({ visible, onClose, tripId, homeId }: {
   const [smallH, setSmallH] = useState(0);
   // The 'or' row and the two ways to add under it, when small.
   const [othersH, setOthersH] = useState(0);
-  const bigH = win.height - insets.top - Spacing.md - overlap;
+  const bigH = win.height - insets.top - Spacing.md;
   const scrollRef = useRef<ScrollView>(null);
 
   // anim runs 0 → 1 growing and 1 → 0 shrinking: 0 is small, 1 is big.
@@ -120,13 +120,13 @@ function AddExpenseCard({ visible, onClose, tripId, homeId }: {
     <Modal visible={visible} transparent animationType="none" onRequestClose={small ? close : showLess}>
       {/* The backdrop itself does nothing on a tap: a tap inside the sheet (a field, the amount) would
           bubble up to it and close the sheet. Closing is this dim layer's job, a sibling behind the sheet. */}
-      <ModalBackdrop style={s.backdrop} onPress={() => {}}>
+      <ModalBackdrop style={s.backdrop} onPress={() => {}} lift={false}>
         <Pressable style={StyleSheet.absoluteFill} onPress={small ? close : undefined}>
           <Animated.View style={[StyleSheet.absoluteFill, s.dim, { opacity: enter }]} />
         </Pressable>
         {/* Pinned to the bottom: as the sheet grows, it pushes the other ways to add up and off the top. */}
         <Animated.View style={[s.column, { transform: [{ translateY: rise }] }]} pointerEvents="box-none">
-          <Animated.View style={[sheetCardStyle, { paddingBottom: (overlap > 0 ? 0 : insets.bottom) + Spacing.xl }, height !== undefined && { height }]}
+          <Animated.View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom) }, height !== undefined && { height }]}
             onLayout={small ? (e) => setSmallH(e.nativeEvent.layout.height) : undefined}>
             <ModalHeaderRow title={<Text style={modalTitleStyle}>Add expense</Text>} onClose={close} />
             <KeyboardAwareScrollView ref={scrollRef} style={!small && s.fill} scrollEnabled={stage === 'big'}
@@ -138,7 +138,10 @@ function AddExpenseCard({ visible, onClose, tripId, homeId }: {
             {/* The Edit item pop-up's button row: a small Add on the right, and Show more / less across from it. */}
             <View style={s.actions}>
               <DetailsToggle open={!toSmall} onPress={small ? showMore : stage === 'big' ? showLess : undefined} />
-              <Button variant="primary" size="small" label="Add" disabled={!form.canSave} onPress={form.save} />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Button variant="secondary" size="small" label="Cancel" onPress={close} />
+                <Button variant="primary" size="small" label="Add" disabled={!form.canSave} onPress={form.save} />
+              </View>
             </View>
             {/* The other ways to add, out of the keyboard's way while typing: an 'or', then the two side by side. */}
             {overlap === 0 && (

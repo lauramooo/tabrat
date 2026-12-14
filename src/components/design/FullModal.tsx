@@ -33,6 +33,16 @@ export const sheetCardStyle = {
   padding: Spacing.xl, gap: 12, overflow: 'hidden',
 } as const;
 
+/**
+ * A sheet's bottom padding: the home indicator's room, or — with the keyboard up — the keyboard's own
+ * height, so the sheet stays as tall as it was and reaches down behind the keyboard in its own colour,
+ * with its contents kept above it.
+ */
+export const sheetBottomPad = (keyboardOverlap: number, bottomInset: number) =>
+  // Under 100 points isn't a keyboard (a hardware keyboard's shortcut bar reports one): it would
+  // leave a strip of empty sheet under the buttons.
+  (keyboardOverlap > 100 ? keyboardOverlap : bottomInset) + Spacing.xl;
+
 const RISE_MS = 280;
 const DROP_MS = 220;
 
@@ -72,9 +82,9 @@ export function FullModal({ title, enter, onClose, right, children }: {
   const rise = enter.interpolate({ inputRange: [0, 1], outputRange: [win.height, 0] });
   return (
     // Not dismissed by a tap outside: there's a whole form in it to lose.
-    <ModalBackdrop style={[s.backdrop, { paddingTop: insets.top + Spacing.md }]} onPress={() => {}}>
+    <ModalBackdrop style={[s.backdrop, { paddingTop: insets.top + Spacing.md }]} onPress={() => {}} lift={false}>
       <Animated.View style={[StyleSheet.absoluteFill, s.dim, { opacity: enter }]} />
-      <Animated.View style={[sheetCardStyle, s.card, { paddingBottom: (overlap > 0 ? 0 : insets.bottom) + Spacing.xl, transform: [{ translateY: rise }] }]}>
+      <Animated.View style={[sheetCardStyle, s.card, { paddingBottom: sheetBottomPad(overlap, insets.bottom), transform: [{ translateY: rise }] }]}>
         <ModalHeaderRow title={<Text style={modalTitleStyle} numberOfLines={1}>{title}</Text>} right={right} onClose={onClose} />
         {children}
       </Animated.View>

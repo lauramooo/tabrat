@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, PanResponder, Platform, StyleSheet, View } from 'react-native';
+import { Animated, PanResponder, StyleSheet, View } from 'react-native';
 import { PressBtn } from '@/components/PressBtn';
 import { ChevronButton } from './Chevron';
 import { CenteredModal } from './CenteredModal';
@@ -197,7 +197,9 @@ export function DateRangeCalendarModal({
 
 const CELL_SIZE = 40;
 const SWIPE_DISTANCE = 40;
-const NATIVE_DRIVER = Platform.OS !== 'web';
+// Not the native driver: a natively-driven layer inside a fading modal drew its day numbers before
+// the card around them had faded in.
+const NATIVE_DRIVER = false;
 const GRID_MARGIN = 16;
 
 const s = StyleSheet.create({

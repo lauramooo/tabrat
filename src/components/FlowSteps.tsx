@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { PressBtn } from '@/components/PressBtn';
 import { useEffect, useRef, useState } from 'react';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, usePathname, useRouter } from 'expo-router';
 import { Animated as RNAnimated, Image, Modal, Platform, Pressable, StyleProp, StyleSheet, useWindowDimensions, View, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing, runOnJS, useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
@@ -66,6 +66,15 @@ export function closeBillSheet(then: () => void) {
   dropSheet(billSheetEnter, then);
 }
 
+/**
+ * The dimmed layer behind a bill's card. It lives once, under the bill's inner stack (see
+ * app/(bill)/_layout.tsx), not inside each tab: with one per tab, moving between tabs briefly had
+ * two of them stacked — a darker flash behind the card.
+ */
+export function BillDim() {
+  return <RNAnimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.sheetDim, { opacity: billSheetEnter }]} />;
+}
+
 export function BillSheet({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   const win = useWindowDimensions();
@@ -83,7 +92,6 @@ export function BillSheet({ children }: { children: React.ReactNode }) {
   const rise = billSheetEnter.interpolate({ inputRange: [0, 1], outputRange: [win.height, 0] });
   return (
     <View style={[styles.sheetBackdrop, { paddingTop: insets.top + Spacing.md }]}>
-      <RNAnimated.View style={[StyleSheet.absoluteFill, styles.sheetDim, { opacity: billSheetEnter }]} />
       <RNAnimated.View style={[sheetCardStyle, styles.sheetCard, { paddingBottom: insets.bottom, transform: [{ translateY: rise }] }]}>
         {children}
       </RNAnimated.View>
@@ -213,7 +221,8 @@ export function BillHeader() {
           <FieldLabel>DATE</FieldLabel>
           <DateRangeField single clearable={false} startDate={editDate || receiptDate} onChange={(d) => setEditDate(d)} />
         </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+          <Button variant="secondary" size="small" label="Cancel" onPress={() => setEditModal(false)} />
           <Button variant="primary" size="small" label="Save"
             disabled={editName === (restaurantName || '') && (editDate || receiptDate) === receiptDate}
             onPress={() => { setRestaurantName(editName); if (editDate) setReceiptDate(editDate); setEditModal(false); }} />
@@ -278,20 +287,44 @@ export function ReceiptButton() {
   const [open, setOpen] = useState(false);
   const flying = useReceiptFlight((f) => f.flying);
   const router = useRouter();
+  const pathname = usePathname();
   const win = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [photo, setPhoto] = useState<{ w: number; h: number } | null>(null);
+  // Measured and fetched as soon as the bill has a receipt, not when it's tapped, so it opens at once.
   useEffect(() => {
-    if (!open || !receiptUri) { setPhoto(null); return; }
-    Image.getSize(receiptUri, (w, h) => setPhoto({ w, h }), () => setPhoto({ w: 7, h: 10 }));
-  }, [open, receiptUri]);
+    if (!receiptUri) { setPhoto(null); return; }
+    let live = true;
+    Image.prefetch(receiptUri).catch(() => {});
+    Image.getSize(receiptUri, (w, h) => { if (live) setPhoto({ w, h }); }, () => { if (live) setPhoto({ w: 7, h: 10 }); });
+    return () => { live = false; };
+  }, [receiptUri]);
   // As big as fits the screen with the button under it, in the photo's own proportions.
   const fit = (() => {
-    const maxW = Math.min(win.width - 40, 480), maxH = win.height * 0.72;
+    const maxW = Math.min(win.width - 40, 480), maxH = win.height * 0.64;
     const ratio = photo ? photo.w / photo.h : 0.7;
     const w = Math.min(maxW, maxH * ratio);
     return { w, h: w / ratio };
   })();
+  // Rescanning closes the viewer first and only then goes to the Items tab: navigating while the
+  // pop-up is still dismissing leaves iOS holding a dead overlay over the page, which then ignores every touch.
+  const wantsScan = useRef<'again' | 'change' | null>(null);
+  const goScan = () => {
+    const mode = wantsScan.current;
+    if (!mode) return;
+    wantsScan.current = null;
+    const scan = String(Date.now());
+    // `again` scans the photo the bill already has; without it the scanner asks for a new one.
+    const again = mode === 'again' ? '1' : undefined;
+    if (pathname === '/review') router.setParams({ scan, again });
+    else router.replace({ pathname: '/review', params: again ? { scan, again } : { scan } });
+  };
+  const rescan = (mode: 'again' | 'change') => {
+    wantsScan.current = mode;
+    setOpen(false);
+    // Only iOS reports the dismissal; elsewhere there's no overlay to wait out.
+    if (Platform.OS !== 'ios') setTimeout(goScan, 50);
+  };
   if (!receiptUri) return null;
   return (
     <>
@@ -299,10 +332,10 @@ export function ReceiptButton() {
         <ReceiptHint />
         <PressBtn onPress={() => { lightHaptic(); setOpen(true); }} activeOpacity={0.7} noShadow style={styles.receiptBtn}
           accessibilityLabel="Show the receipt">
-          <BillTypeIcon size={RECEIPT_ICON} color={C.billFg} fill={C.white} />
+          <BillTypeIcon size={RECEIPT_ICON} color={C.text} fill={C.white} />
         </PressBtn>
       </View>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)} onDismiss={goScan}>
         <ModalBackdrop style={styles.receiptOverlay} onPress={() => setOpen(false)}>
           {/* Held invisible until the photo's shape is known, so it doesn't jump from a guess to its size. */}
           <Pressable style={{ alignItems: 'center', gap: Spacing.md, opacity: photo ? 1 : 0 }} onPress={() => {}}>
@@ -313,8 +346,12 @@ export function ReceiptButton() {
             </View>
           </Pressable>
           {/* Scanning it again starts from here, on the Items tab. A big bottom button, laid over whichever button the tab has there. */}
-          <Button variant="primary" size="big" label="Rescan receipt" icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
-            onPress={() => { lightHaptic(); setOpen(false); router.replace({ pathname: '/review', params: { scan: String(Date.now()) } }); }} style={[styles.rescanBtn, { bottom: insets.bottom + 16 }]} />
+          <View style={[styles.rescanBtn, { bottom: insets.bottom + 16 }]}>
+            <Button variant="primary" size="big" label="Rescan receipt" icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
+              onPress={() => { lightHaptic(); rescan('again'); }} style={{ flex: 1 }} />
+            <Button variant="secondary" size="big" label="Change receipt"
+              onPress={() => { lightHaptic(); rescan('change'); }} style={{ flex: 1 }} />
+          </View>
         </ModalBackdrop>
       </Modal>
     </>
@@ -527,10 +564,10 @@ const styles = StyleSheet.create({
   hiddenButton: { opacity: 0 },
   // The receipt button: the icon in a green circle bubble (dark green stroke) beside the big buttons, the same height as they are.
   receiptWrap: { width: RECEIPT_BTN, height: RECEIPT_BTN },
-  receiptBtn: { width: RECEIPT_BTN, height: RECEIPT_BTN, borderRadius: RECEIPT_BTN / 2, backgroundColor: C.billBg, borderWidth: 1.5, borderColor: C.billFg, justifyContent: 'center', alignItems: 'center' },
+  receiptBtn: { width: RECEIPT_BTN, height: RECEIPT_BTN, borderRadius: RECEIPT_BTN / 2, backgroundColor: C.billBg, borderWidth: 1.5, borderColor: C.text, justifyContent: 'center', alignItems: 'center' },
   receiptPulse: { position: 'absolute', width: RECEIPT_BTN * 1.3, height: RECEIPT_BTN * 1.3, borderRadius: RECEIPT_BTN, left: -RECEIPT_BTN * 0.15, top: -RECEIPT_BTN * 0.15, backgroundColor: C.yellow },
   receiptOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  rescanBtn: { position: 'absolute', left: Spacing.screen, right: Spacing.screen },
+  rescanBtn: { position: 'absolute', left: Spacing.screen, right: Spacing.screen, flexDirection: 'row', gap: Spacing.md },
   receiptClose: { position: 'absolute', top: 8, right: 8, zIndex: 10 },
   receiptImage: { width: '100%', height: '100%' },
   receiptEmpty: { height: 200, justifyContent: 'center', alignItems: 'center' },

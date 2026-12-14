@@ -15,24 +15,32 @@ import { lightHaptic, mediumHaptic } from '@/utils/haptics';
 import type { ExtraCharge, Payer } from '@/types';
 
 /** Treat someone: picks are held here until Save, so closing it leaves the split as it was. */
-function TreatSheet({ names, covered, coveredBy, defaultCoverer, onSave, onClose }: {
-  names: string[]; covered: string[]; coveredBy: string[]; defaultCoverer?: string;
+function TreatSheet({ names, owed, covered, coveredBy, onSave, onClose }: {
+  names: string[]; /** What each of them owes, by name: the pot a treat takes out of their hands. */ owed: Record<string, number>;
+  covered: string[]; coveredBy: string[];
   onSave: (covered: string[], coveredBy: string[]) => void; onClose: () => void;
 }) {
   const [draft, setDraft] = useState({ covered, coveredBy });
   const ready = draft.covered.length > 0 && draft.coveredBy.length > 0;
+  // What's being covered, and what each rat covering it takes on.
+  const pot = draft.covered.reduce((sum, n) => sum + (owed[n] ?? 0), 0);
+  const helper = draft.coveredBy.length > 1
+    ? `${fmt(pot / draft.coveredBy.length)} each, ${fmt(pot)} between them.`
+    : `Covering ${fmt(pot)}.`;
   return (
     <EditSheet visible onClose={onClose} title="Treat someone">
       <GiftPicker
         bare
+        bubbles
+        helper={helper}
         people={names}
         colorIndex={(name) => names.indexOf(name)}
         covered={draft.covered}
         coveredBy={draft.coveredBy}
         onChange={(c, by) => setDraft({ covered: c, coveredBy: by })}
-        defaultCoverer={defaultCoverer}
       />
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 12 }}>
+        <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
         <Button variant="primary" size="small" label="Save" onPress={() => onSave(draft.covered, draft.coveredBy)} disabled={!ready} />
       </View>
     </EditSheet>
@@ -46,7 +54,6 @@ export default function PayScreen() {
   const router = useRouter();
   const { items, people, tax, tip, extraCharges, paidBy, coveredPeople, coveredBy, setGift, setPaidBy, removeExtraCharge, savedSplitId } = useSplitStore();
   const payersState = useSplitStore((s) => s.payers);
-  const payer = paidBy ? people.find((p) => p.id === paidBy) ?? null : null;
   const { rawSplits } = useBillSplits();
   const [extrasOpen, setExtrasOpen] = useState<'gift' | null>(null);
   const [creditModal, setCreditModal] = useState<{ credit: ExtraCharge | null } | null>(null);
@@ -74,8 +81,6 @@ export default function PayScreen() {
     }] : []),
   ];
   const total = items.reduce((s, i) => s + i.price, 0) + tax + tip + chargesTotal(extraCharges);
-  // Nobody to treat until something has been put against someone's name.
-  const anyAssigned = items.some((i) => i.assignedTo.length > 0);
 
   return (
     <BillSheet>
@@ -89,7 +94,7 @@ export default function PayScreen() {
           payers={payersState.length ? payersState : paidBy ? [{ personId: paidBy, amount: total }] : []}
           onChange={setPayers}
           onVoucher={() => setCreditModal({ credit: null })}
-          onGift={anyAssigned ? () => setExtrasOpen('gift') : undefined}
+          onGift={people.length > 1 ? () => setExtrasOpen('gift') : undefined}
           extras={extras}
         />
       </KeyboardAwareScrollView>
@@ -104,9 +109,9 @@ export default function PayScreen() {
       {extrasOpen === 'gift' && (
         <TreatSheet
           names={rawSplits.map((sp) => sp.person.name)}
+          owed={Object.fromEntries(rawSplits.map((sp) => [sp.person.name, sp.total]))}
           covered={coveredPeople}
           coveredBy={coveredBy}
-          defaultCoverer={payer?.name}
           onSave={(c, by) => { setGift(c, by); setExtrasOpen(null); }}
           onClose={() => setExtrasOpen(null)}
         />

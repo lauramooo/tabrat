@@ -9,7 +9,7 @@ import { ChipDropdown } from './ChipDropdown';
 export function RatDropdown({ people, myName, value, onChange }: {
   people: string[]; myName: string; value: string; onChange: (value: string) => void;
 }) {
-  const options = ['', ...people].map((name) => ({
+  const options = ['', ...(people.includes(myName) ? [myName, ...people.filter((n) => n !== myName)] : people)].map((name) => ({
     value: name,
     label: !name ? 'All rats' : name === myName ? `${name} (me)` : name,
     icon: name ? (size: number) => <Avatar name={name} index={Math.max(people.indexOf(name), 0)} size={size} /> : undefined,

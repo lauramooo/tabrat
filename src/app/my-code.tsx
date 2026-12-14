@@ -117,6 +117,7 @@ function AddByUsername() {
     <View style={{ alignSelf: 'stretch' }}>
       <FieldLabel>OR ADD BY USERNAME</FieldLabel>
       <Input
+        suggests
         value={search}
         onChangeText={(v) => { setSearch(v); setResult(null); }}
         onSubmitEditing={submit}

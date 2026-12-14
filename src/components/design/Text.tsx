@@ -1,4 +1,5 @@
-import { TextInput as RNTextInput, type TextInputProps } from 'react-native';
+import { useId } from 'react';
+import { InputAccessoryView, Platform, TextInput as RNTextInput, View, type TextInputProps } from 'react-native';
 import { Text as PaperText } from 'react-native-paper';
 
 // How far text may grow with the system text-size setting. Layouts are fixed-height pills, tab
@@ -13,7 +14,20 @@ export const Text = function Text(props: any) {
   return <PaperText maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} />;
 } as unknown as typeof PaperText;
 
+const NUMBER_PADS = ['number-pad', 'decimal-pad', 'numeric', 'phone-pad'];
+
+// On iPhone a number pad has no return key, so React Native hangs a bar with a lone Done on it —
+// which, in a pop-up that rises above the keyboard, sits as a strip between the two. Each number field
+// gets an empty accessory of its own in its place (the pop-ups reach down behind the keyboard instead).
 export const TextInput = function TextInput(props: TextInputProps) {
-  return <RNTextInput maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} />;
+  const id = useId();
+  const numeric = Platform.OS === 'ios' && !!props.keyboardType && NUMBER_PADS.includes(props.keyboardType) && !props.inputAccessoryViewID;
+  if (!numeric) return <RNTextInput maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} />;
+  return (
+    <>
+      <RNTextInput maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} inputAccessoryViewID={id} />
+      <InputAccessoryView nativeID={id}><View style={{ height: 0 }} /></InputAccessoryView>
+    </>
+  );
 } as unknown as typeof RNTextInput;
 export type TextInput = RNTextInput;

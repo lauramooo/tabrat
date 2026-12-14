@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import { Dimensions, Keyboard, StyleSheet, View } from 'react-native';
 import { Chevron } from './Chevron';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
@@ -38,7 +38,7 @@ export function CurrencyDropdown({ options, value, onChange }: {
       <Dropdown visible={!!position} position={position} onClose={() => setPosition(null)} style={s.list}>
         {options.map((code) => (
           <DropdownRow key={code}
-            onPress={() => { selectionHaptic(); onChange(code); setPosition(null); }}
+            onPress={() => { Keyboard.dismiss(); selectionHaptic(); onChange(code); setPosition(null); }}
             selected={value === code}>
             <Text style={s.rowText}>{currencyLabel(code)}</Text>
           </DropdownRow>

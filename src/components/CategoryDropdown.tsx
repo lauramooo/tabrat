@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet } from 'react-native';
 import { CloseCircleIcon, PlusCircleIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { Dropdown, DropdownRow, SearchInput, type DropdownPosition, ChevronSize } from '@/components/design';
@@ -8,10 +8,11 @@ import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { selectionHaptic } from '@/utils/haptics';
+import { useKeyboardOverlap } from '@/utils/keyboard';
 
 /**
- * A trip or home expense's category list: the app's search bar (not focused, so the list shows
- * without the keyboard coming up), each category to pick (the field's X takes it off). Typing narrows the list; a name
+ * A trip or home expense's category list: the app's search bar (focused as it opens, so typing to
+ * search needs no extra tap), each category to pick (the field's X takes it off). Typing narrows the list; a name
  * that isn't one yet gets a + inside the field to add it.
  * Renaming or removing one is the trip or home's edit form (Edit group), not here.
  */
@@ -28,12 +29,14 @@ export function CategoryDropdown({ kind, visible, position, value, onChange, onC
   const addCategory = kind === 'home' ? store.addHomeExpenseCategory : store.addExpenseCategory;
   const [filter, setFilter] = useState('');
   const [addPressed, setAddPressed] = useState(false);
+  // The search brings up the keyboard, so a list that opens upward is kept clear of it.
+  const keyboard = useKeyboardOverlap();
 
   const query = filter.trim();
   const filtered = query ? categories.filter((c) => c.toLowerCase().includes(query.toLowerCase())) : categories;
   const isNew = !!query && !categories.some((c) => c.toLowerCase() === query.toLowerCase());
 
-  const pick = (category: string | null) => { selectionHaptic(); onChange(category); onClose(); setFilter(''); };
+  const pick = (category: string | null) => { Keyboard.dismiss(); selectionHaptic(); onChange(category); onClose(); setFilter(''); };
   const submit = () => {
     if (!query) return;
     const existing = categories.find((c) => c.toLowerCase() === query.toLowerCase());
@@ -47,6 +50,7 @@ export function CategoryDropdown({ kind, visible, position, value, onChange, onC
   const search = (
       <SearchInput
         style={upward ? s.searchBelow : s.search}
+        autoFocus
         value={filter}
         onChangeText={setFilter}
         placeholder="Search or add…"
@@ -67,7 +71,8 @@ export function CategoryDropdown({ kind, visible, position, value, onChange, onC
   );
 
   return (
-    <Dropdown visible={visible} position={position} onClose={() => { onClose(); setFilter(''); }} scroll={false}>
+    <Dropdown visible={visible}
+      position={upward && keyboard > 0 ? { ...position, bottom: Math.max(position!.bottom!, keyboard + 8) } : position} onClose={() => { onClose(); setFilter(''); }} scroll={false}>
       {!upward && search}
       <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {filtered.map((cat) => (

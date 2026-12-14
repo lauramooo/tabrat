@@ -100,7 +100,10 @@ export function AuthGate({ preview }: { preview?: () => void } = {}) {
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="email-address"
-                  textContentType="emailAddress"
+                  // iOS AutoFill's suggestion bar is what makes the keyboard slow to come up and
+                  // jump when moving between these two fields, so it's switched off.
+                  textContentType="none"
+                  autoComplete="off"
                 />
               </View>
 
@@ -114,7 +117,8 @@ export function AuthGate({ preview }: { preview?: () => void } = {}) {
                     secureTextEntry={!passwordVisible}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    textContentType="password"
+                    textContentType="none"
+                    autoComplete="off"
                     onSubmitEditing={() => handleAuth('signin')}
                     returnKeyType="done"
                     style={{ paddingRight: 44 }}

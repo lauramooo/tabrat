@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { PersonChip } from '@/components/PersonChip';
-import { BigAmountInput, Button, EditSheet, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
-import { Text } from '@/components/design/Text';
+import { RatPicker } from '@/components/RatPicker';
+import { BigAmountInput, Button, EditSheet, FieldLabel, HelperText, HELPER_GAP, Input, KeyboardAwareScrollView } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
-import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt, parseAmount, rateOf } from '@/utils/calculator';
 import { lightHaptic, selectionHaptic } from '@/utils/haptics';
@@ -28,6 +27,9 @@ function CreditSheet({ credit, onClose }: { credit: ExtraCharge | null; onClose:
   // Everyone on the bill to start; tick it down to the people it's for.
   const [who, setWho] = useState<string[]>(credit?.personIds ?? people.map((p) => p.id));
   const [splitBy, setSplitBy] = useState<'proportional' | 'equal'>(credit?.splitBy ?? 'proportional');
+  const everyone = who.length === people.length;
+  // Said in one line under the name until it's asked to change; a voucher already set to some of the rats, or split equally, opens showing it.
+  const [open, setOpen] = useState(() => !!credit && (!(credit.personIds?.length === people.length) || credit.splitBy === 'equal'));
   const parsed = parseAmount(amount) || 0;
   // What the chosen rats ordered between them: the same share of it comes off each one's own food.
   const ordered = items.reduce((sum, i) => {
@@ -57,14 +59,17 @@ function CreditSheet({ credit, onClose }: { credit: ExtraCharge | null; onClose:
           <Input placeholder="Gift card, birthday coupon..." placeholderTextColor={C.textDim} value={name} onChangeText={setName}
             returnKeyType="done" onSubmitEditing={save} />
         </View>
+        {!open && (
+          <HelperText style={s.underName} action="Change?" onAction={() => { selectionHaptic(); setOpen(true); }}>
+            {everyone ? 'Applied to everyone.' : `Applied to ${people.filter((p) => who.includes(p.id)).map((p) => p.name).join(' & ') || 'no one'}.`}
+          </HelperText>
+        )}
+        {open && (
+          <>
             <View>
               <FieldLabel>WHO IT APPLIES TO</FieldLabel>
-              <View style={s.chips}>
-                {people.map((p, i) => (
-                  <PersonChip key={p.id} name={p.name} index={i} selected={who.includes(p.id)}
-                    onPress={() => { selectionHaptic(); setWho((w) => (w.includes(p.id) ? w.filter((x) => x !== p.id) : [...w, p.id])); }} />
-                ))}
-              </View>
+              <RatPicker rats={people.map((p, i) => ({ id: p.id, name: p.name, index: i }))} selected={who}
+                onToggle={(id) => setWho((w) => (w.includes(id) ? w.filter((x) => x !== id) : [...w, id]))} />
             </View>
             <View>
               <FieldLabel>HOW TO SPLIT IT</FieldLabel>
@@ -74,14 +79,17 @@ function CreditSheet({ credit, onClose }: { credit: ExtraCharge | null; onClose:
                 <PersonChip black name="Equally" index={0} selected={splitBy === 'equal'}
                   onPress={() => { lightHaptic(); setSplitBy('equal'); }} />
               </View>
-              <Text style={s.hint}>
+              <HelperText>
                 {splitBy === 'proportional' ? (rate ? `${rate} off what each rat ordered` : 'by what each rat ordered') : parsed > 0 && who.length > 0 ? `${fmt(parsed / who.length)} per rat` : ' '}
-              </Text>
+              </HelperText>
             </View>
+          </>
+        )}
       </KeyboardAwareScrollView>
       <View style={s.btns}>
         <View style={s.btnRow}>
           {!!credit && <Button variant="destructive" size="small" label="Remove" onPress={remove} />}
+          <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
           <Button variant="primary" size="small" label={credit ? 'Save' : 'Add'} onPress={save} disabled={!canSave} />
         </View>
       </View>
@@ -90,9 +98,10 @@ function CreditSheet({ credit, onClose }: { credit: ExtraCharge | null; onClose:
 }
 
 const s = StyleSheet.create({
-  body: { gap: Spacing.md },
+  body: { gap: Spacing.xxl },
+  // Sits right under the name field, closer than the sections' own gap.
+  underName: { marginTop: -(Spacing.xxl - HELPER_GAP) },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  hint: { ...Type.caption, color: C.textDim, marginTop: 6 },
   btns: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
   btnRow: { flexDirection: 'row', gap: 10 },
 });

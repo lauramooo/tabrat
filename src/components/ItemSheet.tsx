@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressBtn } from '@/components/PressBtn';
 import {
   Button, FieldLabel, useShowToast, Input, KeyboardAwareScrollView, OptionRow,
-  ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise,
+  ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
   PriceInput,
 } from '@/components/design';
 import { Text, TextInput } from '@/components/design/Text';
@@ -92,32 +92,33 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
 
   return (
     <Modal visible transparent animationType="none" onRequestClose={close}>
-      <ModalBackdrop style={s.backdrop} onPress={() => {}}>
+      <ModalBackdrop style={s.backdrop} onPress={() => {}} lift={false}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close}>
           <Animated.View style={[StyleSheet.absoluteFill, s.dim, { opacity: enter }]} />
         </Pressable>
         <Animated.View style={[s.column, { transform: [{ translateY: rise }] }]} pointerEvents="box-none">
-          <View style={[sheetCardStyle, { paddingBottom: (overlap > 0 ? 0 : insets.bottom) + Spacing.xl, maxHeight: win.height - insets.top - Spacing.md - overlap }]}>
+          <View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom), maxHeight: win.height - insets.top - Spacing.md }]}>
             <ModalHeaderRow title={<Text style={modalTitleStyle} numberOfLines={1}>{isEdit ? 'Edit item' : 'Add item'}</Text>} onClose={close} />
             <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
               contentContainerStyle={s.body}>
+              {/* The name, quantity and price stay while choosing what to add it to. */}
+              <Input placeholder="Item name" placeholderTextColor={C.textDim} value={name} onChangeText={setName}
+                autoFocus={!isEdit} />
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <FieldLabel>QTY</FieldLabel>
+                  <Input value={qty} onChangeText={(v) => setQty(sanitizeNumberInput(v))} keyboardType="number-pad"
+                    placeholder="1" placeholderTextColor={C.textDim} />
+                </View>
+                <View style={{ flex: 2 }}>
+                  <FieldLabel>UNIT PRICE</FieldLabel>
+                  <PriceInput value={unitPrice} onChangeText={setUnitPrice} />
+                </View>
+              </View>
+              {parsedQty > 1 && parsedUnit > 0 && <Text style={s.subtotal}>Total: {fmt(total)}</Text>}
+
               {mode === 'own' ? (
                 <>
-                  <Input placeholder="Item name" placeholderTextColor={C.textDim} value={name} onChangeText={setName}
-                    autoFocus={!isEdit} />
-                  <View style={{ flexDirection: 'row', gap: 10 }}>
-                    <View style={{ flex: 1 }}>
-                      <FieldLabel>QTY</FieldLabel>
-                      <Input value={qty} onChangeText={(v) => setQty(sanitizeNumberInput(v))} keyboardType="number-pad"
-                        placeholder="1" placeholderTextColor={C.textDim} />
-                    </View>
-                    <View style={{ flex: 2 }}>
-                      <FieldLabel>UNIT PRICE</FieldLabel>
-                      <PriceInput value={unitPrice} onChangeText={setUnitPrice} />
-                    </View>
-                  </View>
-                  {parsedQty > 1 && parsedUnit > 0 && <Text style={s.subtotal}>Total: {fmt(total)}</Text>}
-
                   {extras.length > 0 && (
                     <View style={{ gap: 6 }}>
                       <FieldLabel>ADDED TO THIS ITEM</FieldLabel>
@@ -131,12 +132,14 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
                       ))}
                     </View>
                   )}
+                  {/* A sub-option sits over the buttons, never in line with them. */}
+                  {canJoin && (
+                    <PressBtn onPress={() => { lightHaptic(); setMode('part'); }} activeOpacity={0.7} noShadow hitSlop={8} style={s.subOption}>
+                      <Text style={s.toggleText}>PART OF ANOTHER ITEM?</Text>
+                    </PressBtn>
+                  )}
                   <View style={s.btns}>
-                    {canJoin ? (
-                      <PressBtn onPress={() => { lightHaptic(); setMode('part'); }} activeOpacity={0.7} noShadow hitSlop={8}>
-                        <Text style={s.toggleText}>PART OF ANOTHER ITEM?</Text>
-                      </PressBtn>
-                    ) : <View />}
+                    <Button variant="secondary" size="small" label="Cancel" onPress={close} />
                     <Button variant="primary" size="small" label={isEdit ? 'Save' : 'Add'} onPress={save} disabled={!canSave} />
                   </View>
                 </>
@@ -154,21 +157,23 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
                     </View>
                   </View>
                   <FieldLabel style={s.tightLabel}>ADD IT TO…</FieldLabel>
-                  <ScrollView style={{ maxHeight: 220 }} contentContainerStyle={{ gap: 8 }} showsVerticalScrollIndicator={false}>
+                  <ScrollView style={{ maxHeight: 220 }} showsVerticalScrollIndicator={false}>
                     {targets.map((t) => {
                       const on = t.id === targetId;
                       return (
                         <OptionRow key={t.id} selected={on} onPress={() => setTargetId(t.id)}>
-                          <Text style={s.rowName} numberOfLines={1}>{t.name}</Text>
-                          <Text style={s.rowPrice}>{fmt(t.price)}</Text>
+                          <View style={s.optionLine}>
+                            <Text style={s.rowName} numberOfLines={1}>{t.name}</Text>
+                            <Text style={s.rowPrice}>{fmt(t.price)}</Text>
+                          </View>
                         </OptionRow>
                       );
                     })}
                   </ScrollView>
+                  <PressBtn onPress={() => { lightHaptic(); setMode('own'); }} activeOpacity={0.7} noShadow hitSlop={8} style={s.subOption}>
+                    <Text style={s.toggleText}>KEEP AS ITS OWN ITEM</Text>
+                  </PressBtn>
                   <View style={s.btns}>
-                    <PressBtn onPress={() => { lightHaptic(); setMode('own'); }} activeOpacity={0.7} noShadow hitSlop={8}>
-                      <Text style={s.toggleText}>KEEP AS ITS OWN ITEM</Text>
-                    </PressBtn>
                     <Button variant="primary" size="small" label="Combine" onPress={combine} disabled={!target} />
                   </View>
                 </>
@@ -185,15 +190,17 @@ const s = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end' },
   dim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   column: { width: '100%' },
-  body: { gap: 12 },
+  body: { gap: Spacing.xxl },
   // The sheet's gap plus the label's own bottom margin is more than a line item's label leaves: take it back to 6.
   tightLabel: { marginBottom: -6 },
 
   subtotal: { color: C.textSub, fontSize: 13, textAlign: 'right', fontFamily: 'Poppins_400Regular' },
-  btns: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  btns: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 10 },
+  subOption: { alignSelf: 'flex-start', marginBottom: -Spacing.md },
   toggleText: { ...Type.fieldLabel, color: C.textSub },
 
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, padding: Spacing.md, backgroundColor: C.card, borderRadius: Radius.sm },
+  optionLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   rowName: { flex: 1, color: C.text, ...Type.cardDesc },
   rowQty: { color: C.textDim, ...Type.pillLabel },
   rowPrice: { color: C.text, ...Type.cardTitle, minWidth: 52, textAlign: 'right' },

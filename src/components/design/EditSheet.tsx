@@ -3,7 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Spacing } from '@/constants/spacing';
 import { useKeyboardOverlap } from '@/utils/keyboard';
 import { ModalBackdrop } from './ModalBackdrop';
-import { ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise } from './FullModal';
+import { ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise } from './FullModal';
 import { Text } from './Text';
 
 /**
@@ -27,12 +27,12 @@ function Sheet({ onClose, title, children }: { onClose: () => void; title: strin
   const dismiss = () => close(onClose);
   return (
     <Modal visible transparent animationType="none" onRequestClose={dismiss}>
-      <ModalBackdrop style={s.backdrop} onPress={() => {}}>
+      <ModalBackdrop style={s.backdrop} onPress={() => {}} lift={false}>
         <Pressable style={StyleSheet.absoluteFill} onPress={dismiss}>
           <Animated.View style={[StyleSheet.absoluteFill, s.dim, { opacity: enter }]} />
         </Pressable>
         <Animated.View style={{ width: '100%', transform: [{ translateY: rise }] }} pointerEvents="box-none">
-          <View style={[sheetCardStyle, { paddingBottom: (overlap > 0 ? 0 : insets.bottom) + Spacing.xl, maxHeight: win.height - insets.top - Spacing.md - overlap }]}>
+          <View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom), maxHeight: win.height - insets.top - Spacing.md }]}>
             <ModalHeaderRow
               title={typeof title === 'string' ? <Text style={modalTitleStyle} numberOfLines={1}>{title}</Text> : title}
               onClose={dismiss} />

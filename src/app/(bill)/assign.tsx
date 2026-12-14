@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AddRats } from '@/components/AddRats';
-import { Button, Card, FieldLabel, ChevronSize, Chevron, DROPDOWN_REVEAL, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
+import { Button, Card, FieldLabel, ChevronSize, Chevron, DROPDOWN_REVEAL, HELPER_GAP, HelperText, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
 import { BillHeader, BillSheet, BillSwipe, FlowSteps, ReceiptButton, ScanReceiptButton } from '@/components/FlowSteps';
 import { WalletPaidIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
@@ -15,6 +15,7 @@ import { itemDetailLabels } from '@/utils/items';
 import { fmt } from '@/utils/calculator';
 import { errorHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
+import { meFirst, useMyName } from '@/utils/sortPeople';
 
 type SplitMode = 'item' | 'even';
 const SPLIT_MODES: { value: SplitMode; label: string }[] = [
@@ -30,7 +31,9 @@ export default function AssignScreen() {
     toggleAssignment, setItemAssignees, splitItemQtyAssigned,
   } = useSplitStore();
 
-  const sortedPeople = people; // the order they were added, which is how they sat
+  const myName = useMyName();
+  // You first, then the order they were added; a rat's color stays with their place in that order.
+  const sortedPeople = meFirst(people.map((person, i) => ({ person, i })), (x) => x.person.name, myName);
   const [error, setError] = useState<string | null>(null);
 
   // Local expand state — subAssigns[itemId][unitIdx] = personId[]
@@ -162,11 +165,11 @@ export default function AssignScreen() {
       </View>
 
       {mode === 'even' ? (
-        <Text style={styles.evenNote}>
+        <HelperText style={styles.evenNote}>
           {people.length > 1
             ? `Everything's split equally between ${people.length} rats: ${fmt(subtotal / people.length)} each before tax and tip.`
             : 'Add the rats to split it between.'}
-        </Text>
+        </HelperText>
       ) : (
       <>
       <View style={styles.itemsSection}>
@@ -223,7 +226,7 @@ export default function AssignScreen() {
                         <Text style={styles.subRowPrice}>{fmt(unitPrice)}</Text>
                         <View style={styles.subMain}>
                         <View style={styles.subChips}>
-                          {sortedPeople.map((person, i) => {
+                          {sortedPeople.map(({ person, i }) => {
                             const selected = unitAssignees.includes(person.id);
                             return (
                               <PersonChip
@@ -231,7 +234,6 @@ export default function AssignScreen() {
                                 name={person.name}
                                 index={i}
                                 selected={selected}
-                                size="sm"
                                 onPress={() => toggleSubAssign(item.id, unitIdx, person.id)}
                               />
                             );
@@ -243,12 +245,8 @@ export default function AssignScreen() {
                           </Text>
                         )}
                         </View>
-                        <PressBtn
-                          style={[styles.allBtn, allUnitAssigned && styles.allBtnActive]}
-                          onPress={() => setAllSubUnit(item.id, unitIdx, allUnitAssigned ? [] : allIds)}
-                        >
-                          <Text style={[styles.allBtnText, allUnitAssigned && styles.allBtnTextActive]}>All</Text>
-                        </PressBtn>
+                        <PersonChip yellow name="All" index={0} selected={allUnitAssigned}
+                          onPress={() => setAllSubUnit(item.id, unitIdx, allUnitAssigned ? [] : allIds)} />
                       </View>
                     );
                   })}
@@ -257,7 +255,7 @@ export default function AssignScreen() {
                 <>
                   <View style={styles.chipsRow}>
                     <View style={styles.chips}>
-                      {sortedPeople.map((person, i) => {
+                      {sortedPeople.map(({ person, i }) => {
                         const selected = item.assignedTo.includes(person.id);
                         return (
                           <PersonChip
@@ -265,19 +263,14 @@ export default function AssignScreen() {
                             name={person.name}
                             index={i}
                             selected={selected}
-                            size="sm"
                             onPress={() => { selectionHaptic(); toggleAssignment(item.id, person.id); }}
                           />
                         );
                       })}
                     </View>
                     <View style={styles.chipSep} />
-                    <PressBtn
-                      style={[styles.allBtn, allAssigned && styles.allBtnActive]}
-                      onPress={() => { selectionHaptic(); setItemAssignees(item.id, allAssigned ? [] : allIds); }}
-                    >
-                      <Text style={[styles.allBtnText, allAssigned && styles.allBtnTextActive]}>All</Text>
-                    </PressBtn>
+                    <PersonChip yellow name="All" index={0} selected={allAssigned}
+                      onPress={() => { selectionHaptic(); setItemAssignees(item.id, allAssigned ? [] : allIds); }} />
                   </View>
                   {item.assignedTo.length > 1 && (
                     <Text variant="bodySmall" style={styles.splitNote}>
@@ -320,7 +313,7 @@ const styles = StyleSheet.create({
   modeSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.xxl },
   modeRow: { flexDirection: 'row', gap: 8 },
   itemsSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.xxl },
-  evenNote: { ...Type.note, color: C.textDim, paddingHorizontal: Spacing.screen, paddingTop: Spacing.md },
+  evenNote: { paddingHorizontal: Spacing.screen },
   progressSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: 10 },
 
   scroll: { flex: 1 },
@@ -339,11 +332,7 @@ const styles = StyleSheet.create({
   chipsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   chips: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chipSep: { width: 1, alignSelf: 'stretch', backgroundColor: 'rgba(0,0,0,0.12)', marginHorizontal: 2 },
-  allBtn: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, borderWidth: 1.5, borderColor: 'transparent', backgroundColor: 'transparent' },
-  allBtnActive: { backgroundColor: C.yellow, borderColor: '#1A1A1A' },
-  allBtnText: { ...Type.pillLabel, color: C.textSub },
-  allBtnTextActive: { color: C.text },
-  splitNote: { ...Type.cardDesc, color: C.textSub },
+  splitNote: { ...Type.cardDesc, color: C.textSub, marginTop: HELPER_GAP - 10 },
 
   // Sub-rows (expanded qty view)
   subRows: { gap: 0 },

@@ -8,22 +8,27 @@ import { Type } from '@/constants/typography';
 
 /** The one size of a rat's bubble, wherever rats sit side by side (Assign's Splitting with, the Split tab's Balances, the share sheet). */
 export const RAT_BUBBLE = 52;
+/** The picked rat's ring: how thick, and how far out from the circle (a 2pt gap, then the stroke). */
+export const RING_W = 3;
+const RING_OUT = RING_W + 2;
 
 /**
  * A rat as a bubble: the circle with their photo or initials, their name under it.
- * - `kind="rat"` (default): the avatar. `ring` draws the black ring (the one picked); `checked` the yellow tick (on the bill).
+ * - `kind="rat"` (default): the avatar. `ring` draws the yellow ring (the one picked); `checked` the yellow tick (on the bill).
  * - `kind="all"`: the grey "All" circle that leads a row of rats.
  * - `kind="invite"`: the dashed + circle, the way to add one more.
  * `emphasis` sets the name: `on` bold, `off` quiet, `plain` the normal weight. `faded` is for a suggestion who isn't on yet.
  * `caption` is a small line under the name ("you", "guest").
  */
-export function RatBubble({ name, index = 0, kind = 'rat', label, caption, ring, checked, faded, emphasis = 'plain', onPress, accessibilityLabel }: {
+export function RatBubble({ name, index = 0, kind = 'rat', label, caption, reserveCaption, ring, checked, faded, emphasis = 'plain', onPress, accessibilityLabel }: {
   name?: string;
   index?: number;
   kind?: 'rat' | 'all' | 'invite';
   /** Under the circle, when it isn't the name (All, Invite). */
   label?: string;
   caption?: string;
+  /** Keeps the caption's room when there's none, so a row of bubbles doesn't change height as captions come and go. */
+  reserveCaption?: boolean;
   ring?: boolean;
   checked?: boolean;
   faded?: boolean;
@@ -42,7 +47,7 @@ export function RatBubble({ name, index = 0, kind = 'rat', label, caption, ring,
         {checked && <View pointerEvents="none" style={st.tick}><CheckCircleIcon size={22} color={C.text} filled fillColor={C.yellow} /></View>}
       </View>
       <Text style={[st.name, emphasis === 'on' && st.nameOn, emphasis === 'off' && st.nameOff]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{text}</Text>
-      {!!caption && <Text style={st.caption}>{caption}</Text>}
+      {!!caption ? <Text style={st.caption}>{caption}</Text> : reserveCaption ? <Text style={[st.caption, { opacity: 0 }]}> </Text> : null}
     </PressBtn>
   );
 }
@@ -54,7 +59,8 @@ const st = StyleSheet.create({
   allText: { ...Type.cardTitle, color: C.text },
   // Dashed: there's no rat there yet.
   invite: { width: RAT_BUBBLE, height: RAT_BUBBLE, borderRadius: RAT_BUBBLE / 2, borderWidth: 1.5, borderColor: C.textDim, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
-  ring: { position: 'absolute', top: 0, left: 0, width: RAT_BUBBLE, height: RAT_BUBBLE, borderRadius: RAT_BUBBLE / 2, borderWidth: 1.5, borderColor: C.text },
+  // Round the avatar with a hair of space between: the app's yellow, drawn outside the circle.
+  ring: { position: 'absolute', top: -RING_OUT, left: -RING_OUT, width: RAT_BUBBLE + RING_OUT * 2, height: RAT_BUBBLE + RING_OUT * 2, borderRadius: RAT_BUBBLE / 2 + RING_OUT, borderWidth: RING_W, borderColor: C.yellow },
   tick: { position: 'absolute', right: -6, bottom: -4, borderRadius: 13, borderWidth: 2, borderColor: C.bg, backgroundColor: C.bg },
   name: { ...Type.caption, textAlign: 'center', color: C.text, fontFamily: 'Poppins_600SemiBold' },
   nameOn: { fontFamily: 'Poppins_900Black', color: C.text },

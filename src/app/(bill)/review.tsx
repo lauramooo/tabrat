@@ -1,4 +1,5 @@
 import { ActionPill } from '@/components/ActionPill';
+import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { PressBtn } from '@/components/PressBtn';
 import { InfoIcon, MegaphoneIcon, PencilIcon, ReorderIcon, TagIcon, TrashIcon } from '@/components/FigmaIcons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -8,7 +9,7 @@ import { Animated, Dimensions, Modal, Platform, Pressable, ScrollView, StyleShee
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeyboardOverlap } from '@/utils/keyboard';
 import { Swipeable } from 'react-native-gesture-handler';
-import { AddRowButton, Button, Chevron, CopiedToastHost, useShowToast, ChevronSize, FieldLabel, Input, KeyboardAwareScrollView, ModalBackdrop, ModalHeaderRow, modalTitleStyle, NoticeCard, OptionRow, sheetCardStyle, useSheetRise, PaymentMethodChooser, TotalsTotal } from '@/components/design';
+import { AddRowButton, Button, Chevron, CopiedToastHost, useShowToast, ChevronSize, FieldLabel, Input, KeyboardAwareScrollView, ModalBackdrop, ModalHeaderRow, modalTitleStyle, NoticeCard, OptionRow, sheetBottomPad, sheetCardStyle, useSheetRise, PaymentMethodChooser, TotalsTotal } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { InputMetrics, Radius, Spacing } from '@/constants/spacing';
@@ -52,10 +53,12 @@ function ItemRow({ item, onEdit, drag, isActive, combineTarget, webDragStart }: 
 }) {
   const { removeItem } = useSplitStore();
   const swipeRef = useRef<Swipeable>(null);
+  const { swipeProps, guard } = useSwipeGuard(swipeRef);
   return (
     <RowDecorator>
       <Swipeable
         ref={swipeRef}
+        {...swipeProps}
         overshootRight={false}
         enabled={!isActive}
         // The lifted row is tilted and shadowed: the container clips by default, which cropped its corners.
@@ -97,7 +100,7 @@ function ItemRow({ item, onEdit, drag, isActive, combineTarget, webDragStart }: 
           )}
           <PressBtn
             style={{ flex: 1 }}
-            onPress={() => { lightHaptic(); onEdit(item); }}
+            onPress={guard(() => { lightHaptic(); onEdit(item); })}
             activeOpacity={0.6}
             noShadow
           >
@@ -405,14 +408,14 @@ function ChargeSheet({ subtotal, tipMath, billNote, charge, figure, onClose: clo
 
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose}>
-      <ModalBackdrop style={s.sheetBackdrop} onPress={() => {}}>
+      <ModalBackdrop style={s.sheetBackdrop} onPress={() => {}} lift={false}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose}>
           <Animated.View style={[StyleSheet.absoluteFill, s.sheetDim, { opacity: enter }]} />
         </Pressable>
         <Animated.View style={{ width: '100%', transform: [{ translateY: rise }] }} pointerEvents="box-none">
-          <View style={[sheetCardStyle, { paddingBottom: (overlap > 0 ? 0 : insets.bottom) + Spacing.xl, maxHeight: win.height - insets.top - Spacing.md - overlap }]}>
+          <View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom), maxHeight: win.height - insets.top - Spacing.md }]}>
             <ModalHeaderRow title={<Text style={modalTitleStyle} numberOfLines={1}>{title}</Text>} onClose={onClose} />
-            <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+            <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.xxl }}>
       {/* Set like PayModal's two tabs — the same pair of chips picking which of two things the
           sheet under them is about. Only when adding: what a charge already on the bill is was
           settled when it was added, or printed on the receipt it was read from. */}
@@ -470,7 +473,7 @@ function ChargeSheet({ subtotal, tipMath, billNote, charge, figure, onClose: clo
       {canPickItem && pickItem && (
         <>
           <FieldLabel style={s.tightLabel}>TAKE IT OFF…</FieldLabel>
-          <ScrollView style={{ maxHeight: 200 }} contentContainerStyle={{ gap: 8 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
+          <ScrollView style={{ maxHeight: 200 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
             {items.map((i) => (
               <OptionRow key={i.id} selected={i.id === itemId} onPress={() => {
                 setItemId(i.id);
@@ -478,23 +481,25 @@ function ChargeSheet({ subtotal, tipMath, billNote, charge, figure, onClose: clo
                 const d = i.price * (parseAmount(pct) || 0) / 100;
                 if (pct && d > 0) setAmount(d.toFixed(2));
               }}>
-                <Text style={s.itemOptionName} numberOfLines={1}>{i.name}</Text>
-                <Text style={s.itemOptionPrice}>{fmt(i.price)}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md }}>
+                  <Text style={s.itemOptionName} numberOfLines={1}>{i.name}</Text>
+                  <Text style={s.itemOptionPrice}>{fmt(i.price)}</Text>
+                </View>
               </OptionRow>
             ))}
           </ScrollView>
         </>
       )}
-      <View style={s.modalBtnsSpread}>
-        {canPickItem ? (
-          <PressBtn onPress={() => { lightHaptic(); setPickItem(!pickItem); if (pickItem) setItemId(null); }} activeOpacity={0.7} noShadow hitSlop={8}>
-            <Text style={s.toggleText}>{pickItem ? 'APPLIES TO THE WHOLE BILL' : 'APPLIES TO ONE ITEM?'}</Text>
-          </PressBtn>
-        ) : <View />}
-        <View style={s.modalBtns}>
-          {((!!charge && !charge.cardOnly) || (!!figure && figure.amount > 0)) && <Button variant="destructive" size="small" label="Remove" onPress={remove} />}
-          <Button variant="primary" size="small" label={charge || figure ? 'Save' : 'Add'} onPress={submit} disabled={!changed || (!figure && parsedAmount <= 0) || (pickItem && isDiscount && !itemId)} />
-        </View>
+      {/* A sub-option sits over the buttons, never in line with them. */}
+      {canPickItem && (
+        <PressBtn onPress={() => { lightHaptic(); setPickItem(!pickItem); if (pickItem) setItemId(null); }} activeOpacity={0.7} noShadow hitSlop={8} style={{ alignSelf: 'flex-start' }}>
+          <Text style={s.toggleText}>{pickItem ? 'APPLIES TO THE WHOLE BILL' : 'APPLIES TO ONE ITEM?'}</Text>
+        </PressBtn>
+      )}
+      <View style={s.modalBtns}>
+        {((!!charge && !charge.cardOnly) || (!!figure && figure.amount > 0)) && <Button variant="destructive" size="small" label="Remove" onPress={remove} />}
+        <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
+        <Button variant="primary" size="small" label={charge || figure ? 'Save' : 'Add'} onPress={submit} disabled={!changed || (!figure && parsedAmount <= 0) || (pickItem && isDiscount && !itemId)} />
       </View>
             </KeyboardAwareScrollView>
           </View>
@@ -655,7 +660,7 @@ function ReviewContent() {
   const { imageUri, imageUrl } = useSplitStore();
   const receiptUri = receiptPhotoUri(resolveReceiptUri(imageUri), imageUrl);
   // Asked to scan from Assign or the receipt's viewer: the param changes each time, so it opens each time.
-  const { scan } = useLocalSearchParams<{ scan?: string }>();
+  const { scan, again } = useLocalSearchParams<{ scan?: string; again?: string }>();
   const [scanOpen, setScanOpen] = useState(!!scan);
   useEffect(() => { if (scan) setScanOpen(true); }, [scan]);
   // The scanner has a photo to crop: until then the page stays as it is, under the camera / library choice.
@@ -761,7 +766,7 @@ function ReviewContent() {
         <ScanPreviewDot onPress={() => { setSimulating(true); setScanOpen(true); }} style={s.scanPreviewDot} />
       )}
       {scanOpen && (
-        <ReceiptScanner simulate={simulating} onScanned={onScanned} onPhoto={setScanPhoto}
+        <ReceiptScanner simulate={simulating} reuse={!!again} onScanned={onScanned} onPhoto={setScanPhoto}
           onCancel={() => { setScanOpen(false); setScanPhoto(false); setSimulating(false); }} />
       )}
       {!scanPhoto && (
@@ -1049,7 +1054,6 @@ const s = StyleSheet.create({
   mathBody: { gap: 2, paddingTop: Spacing.xs },
   mathLine: { ...Type.cardDesc, color: C.textSub },
   mathNote: { ...Type.cardDesc, color: C.textDim },
-  modalBtnsSpread: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.md },
   toggleText: { ...Type.fieldLabel, color: C.textSub },
   tightLabel: { marginBottom: -6 },
   itemOptionName: { flex: 1, color: C.text, ...Type.cardDesc },
