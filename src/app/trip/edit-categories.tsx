@@ -123,7 +123,9 @@ export default function EditCategoriesScreen() {
               disabled={!newCat.trim()}
               activeOpacity={0.7}
             >
-              <PlusButton color={newCat.trim() ? C.white : C.textDim} />
+              {({ pressed }: { pressed: boolean }) => (
+                <PlusButton color={newCat.trim() ? C.white : C.textDim} pressed={pressed && !!newCat.trim()} />
+              )}
             </PressBtn>
           </View>
 

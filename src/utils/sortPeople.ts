@@ -46,21 +46,15 @@ export function useMyPhoto(): string | null {
   return useProfileValue('profile_photo');
 }
 
-// me first, then alphabetical. works for string[] and { name: string }[]
+// You first, everyone else in the order they were added. One order everywhere (tabs, trips and homes), so a rat
+// keeps its place and its colour whichever screen it's on. Works for string[] and { name: string }[].
 export function sortWithMeFirst(items: string[], myName?: string | null): string[];
 export function sortWithMeFirst<T extends { name: string }>(items: T[], myName?: string | null): T[];
 export function sortWithMeFirst(items: any[], myName?: string | null): any[] {
-  const lo = myName?.toLowerCase();
-  return [...items].sort((a, b) => {
-    const an: string = typeof a === 'string' ? a : a.name;
-    const bn: string = typeof b === 'string' ? b : b.name;
-    if (lo && an.toLowerCase() === lo) return -1;
-    if (lo && bn.toLowerCase() === lo) return 1;
-    return an.localeCompare(bn);
-  });
+  return meFirst(items, (x) => (typeof x === 'string' ? x : x.name), myName);
 }
 
-/** You first, everyone else in the order they were. Unlike sortWithMeFirst, nothing is re-sorted by name. */
+/** You first, everyone else in the order they were. Nothing is re-sorted by name. */
 export function meFirst<T>(items: T[], nameOf: (item: T) => string, myName?: string | null): T[] {
   const lo = myName?.trim().toLowerCase();
   if (!lo) return items;

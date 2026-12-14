@@ -77,8 +77,8 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
 
   const nameOf = (id: string) => { const p = people.find((x) => x.id === id); return p ? (isMe(p) ? 'me' : p.name) : ''; };
   const helper = !many ? null
-    : uneven ? `Not split evenly: ${payers.map((p) => `${nameOf(p.personId)} ${fmt(p.amount)}`).join(', ')}.`
-    : `${fmt(total / picked.length)} each, split evenly.`;
+    : uneven ? `Not split evenly: ${payers.map((p) => `${nameOf(p.personId)} ${fmt(p.amount)}`).join(', ')}`
+    : `${fmt(total / picked.length)} each, split evenly`;
 
   return (
     <View>
@@ -90,8 +90,7 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
       />
       {many && (
         <>
-          <HelperText>{helper}</HelperText>
-          <DetailsToggle noun="options" open={sheet} onPress={() => setSheet((o) => !o)} style={s.toggle} />
+          <DetailsToggle noun="options" summary={helper ?? undefined} open={sheet} onPress={() => setSheet((o) => !o)} style={s.toggle} />
         </>
       )}
 
@@ -222,9 +221,9 @@ function UnevenOptions({ people, total, current, onSave, onEven }: {
 
 const s = StyleSheet.create({
   // Every section starts the same distance below the one before (the Bill breakdown's gap on Items).
-  section: { marginTop: Spacing.xxl },
-  toggle: { marginTop: Spacing.sm },
-  options: { marginTop: Spacing.lg },
+  section: { marginTop: Spacing.section },
+  toggle: { marginTop: Spacing.section },
+  options: { marginTop: Spacing.section },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   // The same size as a rat's chip, outlined with dashes, like the Add chip on Assign.
   multiChip: {

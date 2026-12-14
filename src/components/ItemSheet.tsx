@@ -190,7 +190,7 @@ const s = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end' },
   dim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   column: { width: '100%' },
-  body: { gap: Spacing.xxl },
+  body: { gap: Spacing.section },
   // The sheet's gap plus the label's own bottom margin is more than a line item's label leaves: take it back to 6.
   tightLabel: { marginBottom: -6 },
 

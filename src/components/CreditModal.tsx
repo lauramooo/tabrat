@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { PersonChip } from '@/components/PersonChip';
 import { RatPicker } from '@/components/RatPicker';
-import { BigAmountInput, Button, DetailsToggle, EditSheet, FieldLabel, HelperText, HELPER_GAP, Input, KeyboardAwareScrollView } from '@/components/design';
+import { BigAmountInput, Button, DetailsToggle, EditSheet, FieldLabel, HelperText, Input, KeyboardAwareScrollView } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -59,12 +59,8 @@ function CreditSheet({ credit, onClose }: { credit: ExtraCharge | null; onClose:
           <Input placeholder="Gift card, birthday coupon..." placeholderTextColor={C.textDim} value={name} onChangeText={setName}
             returnKeyType="done" onSubmitEditing={save} />
         </View>
-        {!open && (
-          <HelperText style={s.underName}>
-            {everyone ? 'Applied to everyone.' : `Applied to ${people.filter((p) => who.includes(p.id)).map((p) => p.name).join(' & ') || 'no one'}.`}
-          </HelperText>
-        )}
-        <DetailsToggle noun="options" open={open} onPress={() => setOpen((o) => !o)} style={open ? undefined : s.toggle} />
+        <DetailsToggle noun="options" open={open} onPress={() => setOpen((o) => !o)}
+          summary={everyone ? 'Applied to everyone' : `Applied to ${people.filter((p) => who.includes(p.id)).map((p) => p.name).join(' & ') || 'no one'}`} />
         {open && (
           <>
             <View>
@@ -99,11 +95,7 @@ function CreditSheet({ credit, onClose }: { credit: ExtraCharge | null; onClose:
 }
 
 const s = StyleSheet.create({
-  body: { gap: Spacing.xxl },
-  // Sits right under the name field, closer than the sections' own gap.
-  underName: { marginTop: -(Spacing.xxl - HELPER_GAP) },
-  // Close under the helper line, not a section's gap below it.
-  toggle: { marginTop: -(Spacing.xxl - HELPER_GAP) },
+  body: { gap: Spacing.section },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   btns: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
   btnRow: { flexDirection: 'row', gap: 10 },

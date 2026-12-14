@@ -491,7 +491,7 @@ export function BillShareModal({ personId, initialKey, onClose }: { personId?: s
       }))}
       extra={!!code && <TabCodeRow code={code} />}
       actions={!!code && (ways ?? (
-        <Button variant="secondary" size="small" label="Share link" icon={<SendIcon color={C.text} size={13} />}
+        <Button variant="secondary" filled size="small" label="Share link" icon={<SendIcon color={C.text} size={13} />}
           onPress={() => send(joinInviteMessage(kind, code, group?.name ?? (name || undefined)))} />
       ))}
     />
@@ -527,7 +527,7 @@ export function BillInviteSheet({ onClose }: { onClose: () => void }) {
                 <View style={st.qrWrap}><QRCode value={joinLink(code)} size={200} color={C.text} backgroundColor={C.bg} /></View>
                 <TabCodeRow code={code} large />
                 <View style={st.shareRow}>
-                  {ways ?? <Button variant="secondary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />} onPress={() => send(joinInviteMessage(kind, code, groupName ?? (restaurantName || undefined)))} />}
+                  {ways ?? <Button variant="secondary" filled size="small" label="Share" icon={<SendIcon color={C.text} size={13} />} onPress={() => send(joinInviteMessage(kind, code, groupName ?? (restaurantName || undefined)))} />}
                 </View>
               </View>
             )}

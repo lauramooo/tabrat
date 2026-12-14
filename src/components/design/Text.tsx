@@ -14,17 +14,18 @@ export const Text = function Text(props: any) {
   return <PaperText maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} />;
 } as unknown as typeof PaperText;
 
-// Poppins sits low in iOS's text field: the typed text and the placeholder hug the bottom of the field. Every
-// one-line field gets the same fix here, so no screen patches its own: no top padding, and a bottom padding
-// that lifts the line onto the field's centre (a quarter of the font size). Appended after the caller's style,
-// so a stray `padding` or `paddingVertical` can't undo it. Android centres by itself.
+// The one rule for text in a field: it sits vertically centred. Poppins' line box is 1.05em above the baseline and
+// 0.35em below, plus a 0.1em line gap on top, so iOS draws it 0.125em low in a centred field. Every one-line field
+// is lifted by that here, once, with no top padding and an equal bottom padding (padding moves the line half of it).
+// No screen sets its own. Android centres by itself.
+const POPPINS_DROP_EM = 0.125;
 function centered(style: TextInputProps['style'], multiline?: boolean): TextInputProps['style'] {
   if (multiline || Platform.OS !== 'ios') return style;
   const flat = StyleSheet.flatten(style);
   // A field laid over text we draw ourselves (BigAmountInput) already lines up with it.
   if (flat?.position === 'absolute') return style;
   const fontSize = flat?.fontSize ?? 14;
-  return [style, { paddingTop: 0, paddingBottom: Math.round(fontSize * 0.27) }];
+  return [style, { paddingTop: 0, paddingBottom: fontSize * POPPINS_DROP_EM * 2 }];
 }
 
 const NUMBER_PADS = ['number-pad', 'decimal-pad', 'numeric', 'phone-pad'];

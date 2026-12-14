@@ -17,8 +17,12 @@ export const AddRowButton = forwardRef<View, { label: string; onPress: () => voi
     return (
       <View ref={ref} collapsable={false} style={style}>
         <PressBtn style={[s.btn, (bold || card) && s.btnBold, card && s.btnCard]} onPress={onPress} activeOpacity={0.7} noShadow>
-          <PlusButton color={C.textSub} />
-          <Text style={[s.text, (bold || card) && s.textBold]}>{label}</Text>
+          {({ pressed }: { pressed: boolean }) => (
+            <>
+              <PlusButton color={C.textSub} pressed={pressed} />
+              <Text style={[s.text, (bold || card) && s.textBold]}>{label}</Text>
+            </>
+          )}
         </PressBtn>
       </View>
     );
