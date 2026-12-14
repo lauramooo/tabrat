@@ -229,7 +229,7 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
           {/* The preview is the card itself, live, so its text stays sharp — a scaled-down snapshot of it
               came out blurry. The inner View claims touches so a drag scrolls the preview instead of
               going to the card's Pressable. */}
-          <ScrollView style={[{ flexGrow: 0, flexShrink: 1 }, variants.length > 1 ? { height: windowH * 0.48 } : { maxHeight: windowH * 0.55 }]} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+          <ScrollView style={[{ flexGrow: 0, flexShrink: 1 }, { maxHeight: variants.length > 1 ? windowH * 0.48 : windowH * 0.55 }]} nestedScrollEnabled showsVerticalScrollIndicator={false}>
             <View onStartShouldSetResponder={() => true}>
               <ReceiptFrame fluid>{current.content}</ReceiptFrame>
             </View>

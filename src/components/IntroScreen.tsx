@@ -23,15 +23,15 @@ const FONT = cheeseH / 0.6;
 
 // Still for a moment, as the splash was, then a crumb appears on the cheese, pops up a little, and
 // drops off its right side to the floor, bouncing to rest.
-const START_MS = 200;
+const START_MS = 0;
 // The cheese falls from the very top of the screen and bounces to rest in its place; the crumb comes
 // off it once it has landed.
-const FALL_MS = 1000;
+const FALL_MS = 600;
 const CRUMB_AT_MS = START_MS + FALL_MS;
 const CRUMB_POP_MS = 160;
 const CRUMB_MS = 600;
 // Long enough for the crumb to land and rest a moment before the fade.
-const HOLD_MS = 650;
+const HOLD_MS = 500;
 const FADE_MS = 250;
 
 // Shown every time the app opens, before anything else: the splash picture, "TAB RAT" and its

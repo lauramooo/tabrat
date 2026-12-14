@@ -11,12 +11,16 @@ import { Text } from './Text';
  * for "more options / less options"). One version for the add-expense sheet, a bill's split choices and a voucher's. `onPress` is left out when the
  * toggle is only showing state (mid-animation).
  */
-export function DetailsToggle({ open, onPress, style, noun = 'details' }: { open: boolean; onPress?: () => void; style?: object; noun?: 'details' | 'options' }) {
+export function DetailsToggle({ open, onPress, style, noun = 'details', summary }: {
+  open: boolean; onPress?: () => void; style?: object; noun?: 'details' | 'options';
+  /** What's chosen now, said in the toggle's own line while it's closed: "Split equally, more options". */
+  summary?: string;
+}) {
   return (
     <PressBtn style={[s.toggle, style]} onPress={onPress && (() => { selectionHaptic(); onPress(); })} activeOpacity={0.7} noShadow hitSlop={8}>
       {({ pressed }: { pressed: boolean }) => (
         <>
-          <Text style={s.text}>{`${open ? 'LESS' : 'MORE'} ${noun.toUpperCase()}`}</Text>
+          <Text style={s.text}>{`${!open && summary ? `${summary}, ` : ''}${open ? 'LESS' : 'MORE'} ${noun}`.toUpperCase()}</Text>
           <Chevron open={open} pressed={pressed} color={C.textSub} size="small" />
         </>
       )}
@@ -25,6 +29,6 @@ export function DetailsToggle({ open, onPress, style, noun = 'details' }: { open
 }
 
 const s = StyleSheet.create({
-  toggle: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 4 },
-  text: { ...Type.fieldLabel, color: C.textSub },
+  toggle: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 4, maxWidth: '100%' },
+  text: { ...Type.fieldLabel, color: C.textSub, flexShrink: 1 },
 });

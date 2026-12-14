@@ -91,7 +91,7 @@ export function GiftPicker({ people, coverers = people, colorIndex, covered, cov
             )}
           {covered.length > 0 && (
             <>
-              <FieldLabel style={{ marginTop: Spacing.xxl }}>{"WHO'S COVERING THEM?"}</FieldLabel>
+              <FieldLabel style={{ marginTop: Spacing.section }}>{"WHO'S COVERING THEM?"}</FieldLabel>
               {bubbles
                 ? <RatPicker rats={coverers.filter((name) => !covered.includes(name)).map((name) => ({ id: name, name, index: colorIndex(name) }))} selected={coveredBy} onToggle={toggleCoveredBy} />
                 : (

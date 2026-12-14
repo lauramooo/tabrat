@@ -14,9 +14,11 @@ export type ButtonSize = 'small' | 'big';
 const BIG_HEIGHT = 54;
 
 export function Button({
-  variant, size = 'big', active = false, label, icon, iconRight = false, onPress, disabled, style,
+  variant, size = 'big', active = false, filled = false, label, icon, iconRight = false, onPress, disabled, style,
 }: {
   variant: ButtonVariant; size?: ButtonSize; active?: boolean;
+  /** A secondary button that rests on a gray fill instead of the page, for one that would blend into its background (a pop-up). */
+  filled?: boolean;
   /** A function gets whether the button is held, to change the icon while it's pressed. */
   label: string; icon?: React.ReactNode | ((pressed: boolean) => React.ReactNode);
   /** Puts the icon after the label (e.g. a "next" arrow) instead of before it. */
@@ -54,7 +56,7 @@ export function Button({
       bold = pressed;
       break;
     case 'secondary':
-      bg = pressed ? C.yellow : 'transparent';
+      bg = pressed ? C.yellow : filled ? C.card : 'transparent';
       borderWidth = 1.5;
       bold = pressed;
       break;
@@ -91,9 +93,9 @@ export function Button({
     ? cloneElement(iconNode as React.ReactElement<{ color?: string; size?: number; pressed?: boolean }>, {
         // The circle controls have their own sizes (medium, 20); the other icons are scaled to the button.
         ...(isCircleControl ? null : { size: iconSize }),
-        // The circle controls (Chevron, PlusButton, CheckMark) keep their stroke and fill yellow while the button is held.
+        // The circle controls (Chevron, PlusButton, CheckMark): the stroke stays as it is, the fill turns yellow while the button is held.
         pressed,
-        ...(effectiveVariant === 'inactive' || effectiveVariant === 'black' ? { color: textColor } : null),
+        ...(effectiveVariant === 'inactive' || (effectiveVariant === 'black' && !pressed) ? { color: textColor } : null),
       })
     : iconNode;
 

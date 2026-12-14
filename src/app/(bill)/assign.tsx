@@ -161,7 +161,7 @@ export default function AssignScreen() {
       <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} style={styles.scroll} keyboardShouldPersistTaps="handled">
 
       <View style={styles.modeSection}>
-        <DetailsToggle noun="options" open={optionsOpen} onPress={() => setOptionsOpen((o) => !o)} />
+        <DetailsToggle noun="options" summary={mode === 'even' ? 'Split equally' : 'Split by item'} open={optionsOpen} onPress={() => setOptionsOpen((o) => !o)} />
         {optionsOpen && (
           <View style={styles.modeOptions}>
             <FieldLabel>HOW WILL IT BE SPLIT?</FieldLabel>
@@ -321,10 +321,10 @@ const styles = StyleSheet.create({
   ratsSection: { ...RATS_HEAD },
   // The split's two chips, over the progress bar.
   modeSection: { paddingHorizontal: Spacing.screen, paddingTop: RATS_HEAD_GAP },
-  modeOptions: { marginTop: Spacing.md },
+  modeOptions: { marginTop: Spacing.section },
   modeRow: { flexDirection: 'row', gap: 8 },
-  itemsSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.lg },
-  evenNote: { paddingHorizontal: Spacing.screen },
+  itemsSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.section },
+  evenNote: { paddingHorizontal: Spacing.screen, marginTop: Spacing.section },
   progressSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: 10 },
 
   scroll: { flex: 1 },

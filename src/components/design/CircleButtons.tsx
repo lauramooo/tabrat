@@ -51,8 +51,9 @@ export function Chevron({
   const px = ChevronSize[size];
   const draw = (pressed: boolean) => {
     const props = {
-      // The stroke is the same held or not (light on a black button); only the fill turns yellow.
-      color: color ?? (onDark ? C.bg : C.text),
+      // The one press rule for every circle control: only the fill turns yellow and the stroke is black (the only stroke
+      // that isn't already is the light one on a black button, which goes black over the yellow).
+      color: color ?? (onDark && !pressed ? C.bg : C.text),
       size: px, filled: pressed || !!restFill, fillColor: pressed ? C.yellow : restFill ?? C.yellow,
     };
     // Left and right are the up and down chevrons turned a quarter, as the calendar has always drawn them.

@@ -27,7 +27,7 @@ export function useSendText() {
     shareText(message);
   };
   const ways = pending === null ? null : SEND_WITH.map((way) => (
-    <Button key={way.label} variant="secondary" size="small" label={way.label}
+    <Button key={way.label} variant="secondary" filled size="small" label={way.label}
       onPress={() => { mediumHaptic(); Linking.openURL(way.url(encodeURIComponent(pending))); }} />
   ));
   return { send, ways, reset: () => setPending(null) };

@@ -415,7 +415,7 @@ function ChargeSheet({ subtotal, tipMath, billNote, charge, figure, onClose: clo
         <Animated.View style={{ width: '100%', transform: [{ translateY: rise }] }} pointerEvents="box-none">
           <View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom), maxHeight: win.height - insets.top - Spacing.md }]}>
             <ModalHeaderRow title={<Text style={modalTitleStyle} numberOfLines={1}>{title}</Text>} onClose={onClose} />
-            <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.xxl }}>
+            <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.section }}>
       {/* Set like PayModal's two tabs — the same pair of chips picking which of two things the
           sheet under them is about. Only when adding: what a charge already on the bill is was
           settled when it was added, or printed on the receipt it was read from. */}
@@ -833,7 +833,7 @@ function ReviewContent() {
               first, then the receipt's own charges, then the tip (or, where the restaurant has
               charged for service, that charge and the extra on top of it), and last the offer to
               add something the receipt didn't print. */}
-          <Text style={[s.sectionLabel, { marginTop: Spacing.xxl }]}>BILL BREAKDOWN</Text>
+          <Text style={[s.sectionLabel, { marginTop: Spacing.section }]}>BILL BREAKDOWN</Text>
           <ChargeColumns.Provider value={{ ...cols, report: reportColumn }}>
           <View>
             {itemsMismatch && (
@@ -1026,12 +1026,12 @@ const s = StyleSheet.create({
   // the button, so the button reads as the end of the list rather than the start of the totals.
   // One card for the figures that make up the total: subtotal, what's been charged on top, and the offer to add more.
   breakdown: { backgroundColor: C.card, borderRadius: Radius.sm, padding: Spacing.md },
-  totalsSection: { marginTop: Spacing.xxl, paddingBottom: 8 },
+  totalsSection: { marginTop: Spacing.section, paddingBottom: 8 },
 
   // The two notices over the line items — what's already included, and what paying by card would
   // add — are one box (`NoticeCard`); all that's set here is how they sit on this page.
   serviceNotice: { marginBottom: Spacing.sm },
-  paymentBlock: { marginBottom: Spacing.xxl },
+  paymentBlock: { marginBottom: Spacing.section },
 
   // Footer
   footer: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8, flexDirection: 'row', gap: 10 },
