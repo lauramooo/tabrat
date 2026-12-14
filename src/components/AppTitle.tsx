@@ -45,7 +45,8 @@ export function AppTitle({ style, size = Type.hero.fontSize, stacked, cheeseStyl
 }) {
   const fs = size;
   // Stacked, the two lines sit closer together. The cheese keeps its place against the baseline
-  // however tall the line is: the line's bottom is (lh / 2 - 0.35) font-sizes under it.
+  // however tall the line is: the line's bottom is (lh / 2 - 0.35) font-sizes under it, so that is
+  // how far up the cheese's bottom edge goes to sit level with the letters' feet.
   const lh = stacked ? 0.9 : 1.05;
   // A line height under the font's own clips the tops of the letters on a phone, so the text gets a
   // roomy one and negative margins pull its box back to `lh` for the layout (and the cheese).
@@ -53,7 +54,7 @@ export function AppTitle({ style, size = Type.hero.fontSize, stacked, cheeseStyl
   const text = { fontSize: fs, lineHeight: fs * TEXT_LH, marginVertical: -fs * (TEXT_LH - lh) / 2 };
   const crumb = fs * CRUMB_EM;
   const cheese = (
-    <View style={{ marginLeft: fs * 0.04, marginBottom: fs * (lh / 2 - 0.425) }}>
+    <View style={{ marginLeft: fs * 0.04, marginBottom: fs * (lh / 2 - 0.35) }}>
       <Animated.Image source={CHEESE} resizeMode="contain"
         style={[{ width: fs * CHEESE_H_EM * CHEESE_RATIO, height: fs * CHEESE_H_EM }, cheeseStyle]} />
       {crumbStyle && (

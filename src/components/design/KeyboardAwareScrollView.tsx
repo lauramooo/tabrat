@@ -16,6 +16,12 @@ type Props = ScrollViewProps & {
   revealBelow?: number;
   /** A ScrollView-compatible container to render instead (e.g. the draggable list's NestableScrollContainer). */
   component?: ComponentType<any>;
+  /**
+   * A view (the form's buttons, say) sitting below the fields that is kept in view with them: when a field
+   * is focused the page rises until this view's bottom clears the keyboard by the usual distance, as far
+   * as the field itself can stay on screen. Give it `collapsable={false}`.
+   */
+  keepInView?: React.RefObject<View | null>;
 };
 
 // The one scroll container for anything with text fields — full screens and pop-up cards alike.
@@ -25,7 +31,7 @@ type Props = ScrollViewProps & {
 // last field can scroll that far. Replaces the per-screen mix of KeyboardAvoidingView and
 // automaticallyAdjustKeyboardInsets, which each covered some layouts and not others.
 export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
-  function KeyboardAwareScrollView({ revealBelow = 0, component: Container = ScrollView as ComponentType<any>, children, style, contentContainerStyle, ...props }, ref) {
+  function KeyboardAwareScrollView({ revealBelow = 0, keepInView, component: Container = ScrollView as ComponentType<any>, children, style, contentContainerStyle, ...props }, ref) {
     const scrollRef = useRef<ScrollView>(null);
     useImperativeHandle(ref, () => scrollRef.current as ScrollView);
     const contentRef = useRef<View>(null);
@@ -43,16 +49,30 @@ export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
         const input = TextInput.State.currentlyFocusedInput?.() as any;
         const scroll = scrollRef.current as any;
         const content = contentRef.current as any;
+        // Going from one field to another with the keyboard already up: the keyboard is changing under
+        // the finger (email → password swaps its keys), so the page jumps rather than scrolling as well.
+        const switched = lastFocused != null && input !== lastFocused;
         lastFocused = input;
         if (!input || !scroll?.measureInWindow || !content || keyboardTop.current == null) return;
         scroll.measureInWindow((_sx: number, sy: number, _sw: number, sh: number) => {
-          const kbTop = keyboardTop.current;
-          if (kbTop == null) return;
+          const kbTopNow = keyboardTop.current;
+          if (kbTopNow == null) return;
+          const kbTop: number = kbTopNow;
           setViewH(sh);
-          setBottomPad(Math.max(0, sy + sh - kbTop) + KEYBOARD_CLEARANCE + FIELD_HELPER_ROOM);
+          // A scroll view that reaches behind the keyboard needs room to scroll its last field clear of it.
+          // One that already ends above it (a pop-up sheet, which sits KEYBOARD_CLEARANCE over the keys) needs
+          // none: padding there only opens an empty gap between its buttons and the keyboard.
+          const behind = sy + sh - kbTop;
+          setBottomPad(behind > 0 ? behind + KEYBOARD_CLEARANCE + FIELD_HELPER_ROOM : Math.max(0, behind + KEYBOARD_CLEARANCE));
           // measureLayout fails when the focused field isn't inside this scroll view (e.g. it's in
           // a pop-up over this screen) — then there's nothing for this one to do.
           input.measureLayout(content, (_x: number, y: number, _w: number, h: number) => {
+            const keep = keepInView?.current as any;
+            if (!keep?.measureLayout) { place(y, h, 0); return; }
+            keep.measureLayout(content, (_kx: number, ky: number, _kw: number, kh: number) => place(y, h, ky + kh - (y + h)), () => place(y, h, 0));
+          }, () => {});
+
+          function place(y: number, h: number, keepBelow: number) {
             // The content view starts at the top of the scrolled content, so how far it sits above
             // the scroll view's top edge is the current scroll offset.
             content.measureInWindow((_cx: number, cy: number) => {
@@ -60,14 +80,14 @@ export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
               const visibleH = Math.min(sh, kbTop - sy) - KEYBOARD_CLEARANCE;
               if (visibleH <= 0) return;
               let target = offset;
-              const below = plainFields.has(input) ? FIELD_HELPER_ROOM : revealBelow;
+              const below = Math.max(plainFields.has(input) ? FIELD_HELPER_ROOM : revealBelow, keepBelow);
               if (y + h + below > offset + visibleH) target = Math.min(y + h + below - visibleH, y - MARGIN);
               else if (y < offset + MARGIN) target = y - MARGIN;
               if (Math.abs(target - offset) < 1) return;
               // Let the bottom padding render first so a target past the old content end is reachable.
-              setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, target), animated: true }), 30);
+              setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, target), animated: !switched }), 30);
             });
-          }, () => {});
+          }
         });
       };
 
@@ -100,7 +120,7 @@ export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
         if (current && current !== lastFocused) reveal();
       }, 200);
       return () => { show.remove(); hide.remove(); clearInterval(poll); clearTimeout(revealTimer); clearTimeout(hideTimer); };
-    }, [revealBelow]);
+    }, [revealBelow, keepInView]);
 
     return (
       <Container

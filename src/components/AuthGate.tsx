@@ -37,6 +37,8 @@ export function AuthGate({ preview }: { preview?: () => void } = {}) {
   const [loadingAction, setLoadingAction] = useState<'signin' | 'signup' | OAuthProvider | null>(null);
   const [error, setError] = useState<string | null>(null);
   const loading = loadingAction !== null;
+  // Sign in / Sign up ride up with the fields while typing, so they sit the usual distance over the keyboard too (not the Apple / Google buttons).
+  const buttonsRef = useRef<View>(null);
 
   const handleOAuth = async (provider: OAuthProvider) => {
     setError(null);
@@ -79,6 +81,7 @@ export function AuthGate({ preview }: { preview?: () => void } = {}) {
       <KeyboardAwareScrollView
         style={s.flex}
         contentContainerStyle={s.center}
+        keepInView={buttonsRef}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -136,7 +139,7 @@ export function AuthGate({ preview }: { preview?: () => void } = {}) {
 
               {error && <Text style={s.errorText}>{error}</Text>}
 
-              <View style={s.authRow}>
+              <View ref={buttonsRef} collapsable={false} style={s.authRow}>
                 <Button
                   variant="secondary"
                   size="big"

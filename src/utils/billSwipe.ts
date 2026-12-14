@@ -10,8 +10,13 @@ import { makeMutable } from 'react-native-reanimated';
 /** The page's own sideways offset, in px — negative dragging towards Split, positive towards Receipt. */
 export const billSwipeDrag = makeMutable(0);
 
-/** The same drag as a share of one whole tab's travel: -1 … 1, same sign as `billSwipeDrag`. */
-export const billSwipeStep = makeMutable(0);
+/**
+ * Where the mark under the step icons is during a swipe, as a (fractional) tab index counted from Items = 0;
+ * -1 when no swipe is under way, and the mark just sits under its own tab. Absolute rather than "how far
+ * from this tab", so the tab being left and the one arriving each place the mark from the same number
+ * and it never snaps back between the two.
+ */
+export const billSwipePos = makeMutable(-1);
 
 /**
  * Set by the tab being swiped away from, just before it navigates, and taken by the one that
@@ -37,5 +42,5 @@ export function takeBillSwipeArriving() {
 /** Back to rest — for a tab that is being opened outright rather than swiped to. */
 export function resetBillSwipe() {
   billSwipeDrag.set(0);
-  billSwipeStep.set(0);
+  billSwipePos.set(-1);
 }

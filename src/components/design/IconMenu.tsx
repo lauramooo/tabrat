@@ -21,14 +21,14 @@ export type IconMenuItem = {
 };
 
 // The pill bar of icons under a header — a bill's steps.
-export function IconMenu({ items, active, onSelect, progress }: {
+export function IconMenu({ items, active, onSelect, position }: {
   items: IconMenuItem[]; active: string; onSelect: (key: string) => void;
   /**
-   * A swipe in progress across the page below, as a share of what it takes to change tab:
-   * -1 … 1, positive towards the item on the left. The mark travels with it, so the bar moves
-   * with the page instead of jumping once the swipe is over.
+   * Where the mark is during a swipe across the page below, as a (fractional) index into `items`;
+   * -1 when there is no swipe and it sits under the active one. The mark travels with the page, so the
+   * bar moves with it instead of jumping once the swipe is over.
    */
-  progress?: SharedValue<number>;
+  position?: SharedValue<number>;
 }) {
   // One pill's width, for how far the mark has to travel to reach its neighbour: the bar's inner
   // width (its padding sits on both sides) shared out between the items.
@@ -36,10 +36,8 @@ export function IconMenu({ items, active, onSelect, progress }: {
   const activeIndex = items.findIndex((item) => item.key === active);
 
   const markStyle = useAnimatedStyle(() => {
-    const p = progress ? progress.get() : 0;
-    // Nothing to travel towards at either end of the bar.
-    const deadEnd = (p > 0 && activeIndex <= 0) || (p < 0 && activeIndex >= items.length - 1);
-    return { transform: [{ translateX: deadEnd ? 0 : -p * pillWidth }] };
+    const at = position ? position.get() : -1;
+    return { transform: [{ translateX: at < 0 ? 0 : (at - activeIndex) * pillWidth }] };
   });
 
   return (

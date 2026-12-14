@@ -16,7 +16,7 @@ import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
-import { billSwipeDrag, billSwipeStep, resetBillSwipe, setBillSwipeArriving, takeBillSwipeArriving } from '@/utils/billSwipe';
+import { billSwipeDrag, billSwipePos, resetBillSwipe, setBillSwipeArriving, takeBillSwipeArriving } from '@/utils/billSwipe';
 import { fmtDate, fmtDateRange } from '@/utils/date';
 import { resolveReceiptUri } from '@/utils/receiptImage';
 import { receiptPhotoUri } from '@/lib/receiptPhotos';
@@ -344,14 +344,14 @@ export function ReceiptButton() {
               <Image source={{ uri: receiptUri }} style={styles.receiptImage} resizeMode="cover" />
               <CircleIconButton variant="close" size={22} color={C.text} restFill={C.white} onPress={() => setOpen(false)} style={styles.receiptClose} />
             </View>
+            {/* Scanning it again starts from here, on the Items tab: under the photo, as wide as the screen's margins. */}
+            <View style={[styles.rescanBtn, { width: win.width - Spacing.screen * 2 }]}>
+              <Button variant="primary" size="big" label="Rescan receipt" icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
+                onPress={() => { lightHaptic(); rescan('again'); }} style={{ flex: 1 }} />
+              <Button variant="secondary" size="big" label="Change receipt"
+                onPress={() => { lightHaptic(); rescan('change'); }} style={{ flex: 1 }} />
+            </View>
           </Pressable>
-          {/* Scanning it again starts from here, on the Items tab. A big bottom button, laid over whichever button the tab has there. */}
-          <View style={[styles.rescanBtn, { bottom: insets.bottom + 16 }]}>
-            <Button variant="primary" size="big" label="Rescan receipt" icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
-              onPress={() => { lightHaptic(); rescan('again'); }} style={{ flex: 1 }} />
-            <Button variant="secondary" size="big" label="Change receipt"
-              onPress={() => { lightHaptic(); rescan('change'); }} style={{ flex: 1 }} />
-          </View>
         </ModalBackdrop>
       </Modal>
     </>
@@ -376,7 +376,7 @@ export function FlowSteps({ active }: { active: number }) {
       items={STEPS.map((step, i) => ({ ...step, dim: i > current }))}
       active={STEPS[current].key}
       // So the mark under the icons travels with a swipe as it happens, not only once it lands.
-      progress={billSwipeStep}
+      position={billSwipePos}
       onSelect={(key) => { selectionHaptic(); router.replace(key as (typeof STEPS)[number]['key']); }}
     />
   );
@@ -434,7 +434,7 @@ export function BillSwipe({ active, enabled = true, style, children }: {
   // starts from rest rather than inheriting whatever got left behind.
   useEffect(() => {
     if (takeBillSwipeArriving()) {
-      billSwipeStep.set(0);
+      billSwipePos.set(-1);
       billSwipeDrag.set(withTiming(0, { duration: ENTER_MS, easing: ENTER_EASING }));
     } else {
       resetBillSwipe();
@@ -450,8 +450,8 @@ export function BillSwipe({ active, enabled = true, style, children }: {
     if (next >= STEPS.length) return;
     // Park the page at the edge the swipe was heading away from before the arriving tab mounts, so
     // its very first frame is already off-screen and it has somewhere to come in from.
+    // The mark stays where the swipe left it, under the tab being arrived at, until that tab takes over.
     billSwipeDrag.set(step === 1 ? width : -width);
-    billSwipeStep.set(0);
     setBillSwipeArriving();
     router.replace(STEPS[next].key);
   };
@@ -470,12 +470,12 @@ export function BillSwipe({ active, enabled = true, style, children }: {
         const pulled = Math.abs(e.translationX);
         const held = (pulled * DEAD_END_LIMIT) / (pulled + DEAD_END_LIMIT);
         billSwipeDrag.set(e.translationX > 0 ? held : -held);
-        billSwipeStep.set(0);
+        billSwipePos.set(-1);
         return;
       }
       const moved = Math.max(-width, Math.min(width, e.translationX));
       billSwipeDrag.set(moved);
-      billSwipeStep.set(moved / width);
+      billSwipePos.set(current - moved / width);
     })
     .onEnd((e, success) => {
       const step = e.translationX > 0 ? -1 : 1;
@@ -487,7 +487,7 @@ export function BillSwipe({ active, enabled = true, style, children }: {
           // Nothing of the bill's to hand over to — the stack's own back animation takes it from
           // here, so the page itself goes home rather than off the side.
           billSwipeDrag.set(withSpring(0, SETTLE));
-          billSwipeStep.set(withSpring(0, SETTLE));
+          billSwipePos.set(-1);
           runOnJS(go)(step);
           return;
         }
@@ -496,7 +496,7 @@ export function BillSwipe({ active, enabled = true, style, children }: {
         const speed = Math.abs(e.velocityX);
         const duration = Math.max(110, Math.min(EXIT_MS, speed > 1 ? (left / speed) * 1000 : EXIT_MS));
         const exit = { duration, easing: EXIT_EASING };
-        billSwipeStep.set(withTiming(step === -1 ? 1 : -1, exit));
+        billSwipePos.set(withTiming(current + step, exit));
         billSwipeDrag.set(withTiming(step === -1 ? width : -width, exit, (finished) => {
           if (finished) runOnJS(go)(step);
         }));
@@ -504,7 +504,8 @@ export function BillSwipe({ active, enabled = true, style, children }: {
       }
       // Not far enough (or the gesture was cancelled): back where it started.
       billSwipeDrag.set(withSpring(0, SETTLE));
-      billSwipeStep.set(withSpring(0, SETTLE));
+      // A pull against a dead end never moved the mark (it's at rest, -1): nothing to bring back.
+      if (billSwipePos.get() >= 0) billSwipePos.set(withSpring(current, SETTLE, (finished) => { if (finished) billSwipePos.set(-1); }));
     });
 
   const pageStyle = useAnimatedStyle(() => ({ transform: [{ translateX: billSwipeDrag.get() }] }));
@@ -567,7 +568,7 @@ const styles = StyleSheet.create({
   receiptBtn: { width: RECEIPT_BTN, height: RECEIPT_BTN, borderRadius: RECEIPT_BTN / 2, backgroundColor: C.billBg, borderWidth: 1.5, borderColor: C.text, justifyContent: 'center', alignItems: 'center' },
   receiptPulse: { position: 'absolute', width: RECEIPT_BTN * 1.3, height: RECEIPT_BTN * 1.3, borderRadius: RECEIPT_BTN, left: -RECEIPT_BTN * 0.15, top: -RECEIPT_BTN * 0.15, backgroundColor: C.yellow },
   receiptOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  rescanBtn: { position: 'absolute', left: Spacing.screen, right: Spacing.screen, flexDirection: 'row', gap: Spacing.md },
+  rescanBtn: { flexDirection: 'row', gap: Spacing.md },
   receiptClose: { position: 'absolute', top: 8, right: 8, zIndex: 10 },
   receiptImage: { width: '100%', height: '100%' },
   receiptEmpty: { height: 200, justifyContent: 'center', alignItems: 'center' },

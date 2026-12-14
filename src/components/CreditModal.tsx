@@ -24,7 +24,7 @@ function CreditSheet({ credit, onClose }: { credit: ExtraCharge | null; onClose:
   const { people, items, currency, addExtraChargeWithDetails, updateExtraCharge, removeExtraCharge } = useSplitStore();
   const [name, setName] = useState(credit?.name ?? '');
   const [amount, setAmount] = useState(credit ? credit.amount.toFixed(2) : '');
-  // Everyone on the bill to start; tick it down to the people it's for.
+  // Everyone on the bill to start; "Change?" then shows the rats with none picked, to choose who it's for.
   const [who, setWho] = useState<string[]>(credit?.personIds ?? people.map((p) => p.id));
   const [splitBy, setSplitBy] = useState<'proportional' | 'equal'>(credit?.splitBy ?? 'proportional');
   const everyone = who.length === people.length;
@@ -60,7 +60,7 @@ function CreditSheet({ credit, onClose }: { credit: ExtraCharge | null; onClose:
             returnKeyType="done" onSubmitEditing={save} />
         </View>
         {!open && (
-          <HelperText style={s.underName} action="Change?" onAction={() => { selectionHaptic(); setOpen(true); }}>
+          <HelperText style={s.underName} action="Change?" onAction={() => { selectionHaptic(); if (everyone) setWho([]); setOpen(true); }}>
             {everyone ? 'Applied to everyone.' : `Applied to ${people.filter((p) => who.includes(p.id)).map((p) => p.name).join(' & ') || 'no one'}.`}
           </HelperText>
         )}
