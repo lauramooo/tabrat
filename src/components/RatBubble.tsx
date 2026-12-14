@@ -1,9 +1,10 @@
 import { StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
-import { CheckCircleIcon, PlusIcon } from '@/components/FigmaIcons';
+import { PlusIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
+import { CheckMark } from '@/components/design/CircleButtons';
 import { Type } from '@/constants/typography';
 
 /** The one size of a rat's bubble, wherever rats sit side by side (Assign's Splitting with, the Split tab's Balances, the share sheet). */
@@ -44,7 +45,7 @@ export function RatBubble({ name, index = 0, kind = 'rat', label, caption, reser
         {kind === 'invite' && <View style={st.invite}><PlusIcon color={C.text} size={20} /></View>}
         {kind === 'rat' && <Avatar name={name ?? ''} index={index} size={RAT_BUBBLE} />}
         {ring && <View pointerEvents="none" style={st.ring} />}
-        {checked && <View pointerEvents="none" style={st.tick}><CheckCircleIcon size={22} color={C.text} filled fillColor={C.yellow} /></View>}
+        {checked && <View pointerEvents="none" style={st.tick}><CheckMark /></View>}
       </View>
       <Text style={[st.name, emphasis === 'on' && st.nameOn, emphasis === 'off' && st.nameOff]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{text}</Text>
       {!!caption ? <Text style={st.caption}>{caption}</Text> : reserveCaption ? <Text style={[st.caption, { opacity: 0 }]}> </Text> : null}

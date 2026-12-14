@@ -1,13 +1,7 @@
 import { StyleSheet, View } from 'react-native';
-import { CheckCircleIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
-import { ChevronSize } from './Chevron';
-
-/** The tick beside the chosen option in every dropdown — the same size as the dropdown's chevron. */
-export function DropdownCheck() {
-  return <CheckCircleIcon size={ChevronSize.medium} color={C.text} filled fillColor={C.yellow} />;
-}
+import { CheckMark } from './CircleButtons';
 
 /**
  * One option in a dropdown: no lines between them; the chosen one (`selected`) is filled pale yellow, with
@@ -26,7 +20,7 @@ export function DropdownRow({
     <PressBtn style={[styles.row, selected && styles.selected]} onPress={onPress} activeOpacity={0.7} noShadow>
       {icon}
       <View style={styles.content}>{children}</View>
-      {trailing ?? (selected ? <DropdownCheck /> : null)}
+      {trailing ?? (selected ? <CheckMark /> : null)}
     </PressBtn>
   );
 }

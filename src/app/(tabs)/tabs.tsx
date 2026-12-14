@@ -10,8 +10,9 @@ import { ActionPill } from '@/components/ActionPill';
 import { AvatarStrip } from '@/components/AvatarStrip';
 import { BillCard } from '@/components/BillCard';
 import { Avatar } from '@/components/Avatar';
-import { BillTypeIcon, CalendarIcon, CheckCircleIcon, CloseCircleIcon, EmptyStateIcon, HomeTypeIcon, PinIcon, ReopenIcon, TrashIcon, TripTypeIcon } from '@/components/FigmaIcons';
-import { Button, CircleIconButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditableTitle, FieldLabel, IconBadge, ItemBalanceCell, ItemCard, SearchInput, SectionLabel, ModalBackdrop } from '@/components/design';
+import { BillTypeIcon, CalendarIcon, EmptyStateIcon, HomeTypeIcon, PinIcon, ReopenIcon, TrashIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { CheckMark } from '@/components/design/CircleButtons';
+import { Button, CloseButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditableTitle, FieldLabel, IconBadge, ItemBalanceCell, ItemCard, SearchInput, SectionLabel, ModalBackdrop } from '@/components/design';
 import { JoinCodeModal } from '@/components/JoinCodeModal';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -43,7 +44,7 @@ function PersonPaidRow({ name, index, paid, amount, onToggle }: {
           <ActionPill progress={p} iconNode={(c) => <ReopenIcon color={c} size={15} />} label="Reopen" color={C.pillInfo}
             onPress={() => { lightHaptic(); swipeRef.current?.close(); onToggle(); }} />
         ) : (
-          <ActionPill progress={p} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Settle" color={C.pillPaid}
+          <ActionPill progress={p} iconNode={(c) => <CheckMark selected={false} color={c} />} label="Settle" color={C.pillPaid}
             onPress={() => { lightHaptic(); swipeRef.current?.close(); onToggle(); }} />
         )
       )}
@@ -53,7 +54,7 @@ function PersonPaidRow({ name, index, paid, amount, onToggle }: {
         <Text style={[qst.personName, paid && st.closedTitle]} numberOfLines={1}>{name}</Text>
         {paid ? (
           <View style={st.paidAmountRow}>
-            <CheckCircleIcon color={C.success} size={13} />
+            <CheckMark selected={false} color={C.success} />
             <Text style={st.paidAmountText}>{fmt(amount)}</Text>
           </View>
         ) : (
@@ -98,7 +99,7 @@ function QuickEditModal({ item, onClose }: { item: SplitRecord; onClose: () => v
         <Pressable style={qst.card} onPress={() => {}}>
           <View style={qst.topRow}>
             <EditableTitle value={name} onChangeText={commitName} placeholder="Bill title" fallback="Receipt" />
-            <CircleIconButton variant="close" size={20} color={C.text} onPress={onClose} />
+            <CloseButton onPress={onClose} />
           </View>
 
           {/* Date */}
@@ -120,7 +121,7 @@ function QuickEditModal({ item, onClose }: { item: SplitRecord; onClose: () => v
                         <Avatar name={person.name} index={i} size={Badge.avatarSize} />
                         <Text style={qst.personName} numberOfLines={1}>{person.name}</Text>
                         <View style={st.paidAmountRow}>
-                          <CheckCircleIcon color={C.success} size={13} />
+                          <CheckMark selected={false} color={C.success} />
                           <Text style={st.paidAmountText}>Paid the bill</Text>
                         </View>
                       </View>
@@ -148,7 +149,7 @@ function QuickEditModal({ item, onClose }: { item: SplitRecord; onClose: () => v
           <View style={qst.savedRow}>
             {savedFlash && (
               <>
-                <CheckCircleIcon color={C.success} size={13} />
+                <CheckMark selected={false} color={C.success} />
                 <Text style={qst.savedText}>Saved</Text>
               </>
             )}
@@ -173,7 +174,7 @@ function TabPaidRow({ label, paid, amount, onToggle }: {
           <ActionPill progress={p} iconNode={(c) => <ReopenIcon color={c} size={15} />} label="Reopen" color={C.pillInfo}
             onPress={() => { lightHaptic(); swipeRef.current?.close(); onToggle(); }} />
         ) : (
-          <ActionPill progress={p} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Settle" color={C.pillPaid}
+          <ActionPill progress={p} iconNode={(c) => <CheckMark selected={false} color={c} />} label="Settle" color={C.pillPaid}
             onPress={() => { lightHaptic(); swipeRef.current?.close(); onToggle(); }} />
         )
       )}
@@ -185,7 +186,7 @@ function TabPaidRow({ label, paid, amount, onToggle }: {
         <Text style={[qst.personName, paid && st.closedTitle]} numberOfLines={1}>{label}</Text>
         {paid ? (
           <View style={st.paidAmountRow}>
-            <CheckCircleIcon color={C.success} size={13} />
+            <CheckMark selected={false} color={C.success} />
             <Text style={st.paidAmountText}>{fmt(amount)}</Text>
           </View>
         ) : (
@@ -229,7 +230,7 @@ function TripQuickModal({ trip, onClose }: { trip: Trip; onClose: () => void }) 
         <Pressable style={qst.card} onPress={() => {}}>
           <View style={qst.topRow}>
             <EditableTitle value={name} onChangeText={commitName} placeholder="Trip name" fallback="Trip" />
-            <CircleIconButton variant="close" size={20} color={C.text} onPress={onClose} />
+            <CloseButton onPress={onClose} />
           </View>
 
           <View>
@@ -265,7 +266,7 @@ function TripQuickModal({ trip, onClose }: { trip: Trip; onClose: () => void }) 
           <View style={qst.savedRow}>
             {savedFlash && (
               <>
-                <CheckCircleIcon color={C.success} size={13} />
+                <CheckMark selected={false} color={C.success} />
                 <Text style={qst.savedText}>Saved</Text>
               </>
             )}
@@ -322,7 +323,7 @@ function BillRow({ item, balance, onDeleteRequest, onMarkPaid, onReopen, onEdit,
             <ActionPill progress={p} iconNode={(c) => <ReopenIcon color={c} size={15} />} label="Reopen" color={C.pillInfo}
               onPress={() => { lightHaptic(); swipeRef.current?.close(); onReopen?.(); }} />
           ) : (
-            <ActionPill progress={p} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Settle" color={C.pillPaid}
+            <ActionPill progress={p} iconNode={(c) => <CheckMark selected={false} color={c} />} label="Settle" color={C.pillPaid}
               onPress={() => { lightHaptic(); swipeRef.current?.close(); onMarkPaid(); }} />
           )}
           <ActionPill progress={p} iconNode={(c) => <TrashIcon color={c} size={15} />} label="Delete" color={C.error}
@@ -373,7 +374,7 @@ function GroupRow({
             <ActionPill progress={p} iconNode={(c) => <ReopenIcon color={c} size={15} />} label="Reopen" color={C.pillInfo}
               onPress={() => { lightHaptic(); swipeRef.current?.close(); onReopen?.(); }} />
           ) : (
-            <ActionPill progress={p} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Settle" color={C.pillPaid}
+            <ActionPill progress={p} iconNode={(c) => <CheckMark selected={false} color={c} />} label="Settle" color={C.pillPaid}
               onPress={() => { lightHaptic(); swipeRef.current?.close(); onMarkPaid(); }} />
           )}
           <ActionPill progress={p} iconNode={(c) => <TrashIcon color={c} size={15} />} label="Delete" color={C.error}
@@ -568,9 +569,7 @@ export default function TabsScreen() {
           onChangeText={setSearchQuery}
           placeholder="Search"
           trailing={searchQuery.length > 0 && (
-            <PressBtn onPress={() => setSearchQuery('')} hitSlop={8} style={{ paddingHorizontal: 6 }}>
-              <CloseCircleIcon size={15} color={C.textDim} />
-            </PressBtn>
+            <CloseButton size="medium" color={C.textDim} accessibilityLabel="Clear search" onPress={() => setSearchQuery('')} style={{ paddingHorizontal: 6 }} />
           )}
         />
       </View>
@@ -679,7 +678,7 @@ export default function TabsScreen() {
             : 'This will mark the bill as settled and move it to Settled. You can still view it there.'
         }
         confirmLabel="Mark settled"
-        confirmIcon={<CheckCircleIcon color={C.text} size={16} />}
+        confirmIcon={<CheckMark selected={false} color={C.text} />}
         onConfirm={doPaid}
       />
 

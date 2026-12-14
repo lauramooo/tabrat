@@ -150,10 +150,12 @@ export default function AssignScreen() {
       <FlowSteps active={1} />
 
       <BillSwipe active={1}>
-      <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} style={styles.scroll} keyboardShouldPersistTaps="handled">
+      {/* Pinned: the rats stay exactly where they are, a set distance under the steps, however the page below scrolls or bounces. */}
       <View style={styles.ratsSection}>
         <AddRats onChange={() => setError(null)} />
       </View>
+
+      <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} style={styles.scroll} keyboardShouldPersistTaps="handled">
 
       <View style={styles.modeSection}>
         <FieldLabel>HOW WILL IT BE SPLIT?</FieldLabel>

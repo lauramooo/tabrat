@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Dimensions, Platform, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { ActionPill } from '@/components/ActionPill';
-import { Chevron, ChevronSize, Dropdown, DropdownRow, FieldLabel, HELPER_GAP, Input, type DropdownPosition } from '@/components/design';
-import { CloseCircleIcon, PayAppLogoIcon, StarIcon, TrashIcon } from '@/components/FigmaIcons';
+import { Chevron, ChevronSize, CloseButton, Dropdown, DropdownRow, FieldLabel, HELPER_GAP, Input, type DropdownPosition } from '@/components/design';
+import { PayAppLogoIcon, StarIcon, TrashIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { InputMetrics, Spacing } from '@/constants/spacing';
@@ -314,9 +314,7 @@ function HandleRow({ id, value, preferred, onChange, onClear, onPrefer, onDelete
             </View>
           )}
           {!!bare && (
-            <PressBtn style={s.clear} hitSlop={8} accessibilityLabel={`Clear ${app.name}`} onPress={onClear}>
-              <CloseCircleIcon size={18} color={C.textSub} />
-            </PressBtn>
+            <CloseButton size="medium" color={C.textSub} style={s.clear} accessibilityLabel={`Clear ${app.name}`} onPress={onClear} />
           )}
         </View>
         <PressBtn hitSlop={8} accessibilityRole="radio" accessibilityState={{ checked: preferred }}

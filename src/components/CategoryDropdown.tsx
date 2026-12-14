@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Keyboard, ScrollView, StyleSheet } from 'react-native';
-import { CloseCircleIcon, PlusCircleIcon } from '@/components/FigmaIcons';
-import { PressBtn } from '@/components/PressBtn';
-import { Dropdown, DropdownRow, SearchInput, type DropdownPosition, ChevronSize } from '@/components/design';
+import { PlusButton } from '@/components/design/CircleButtons';
+import { Dropdown, DropdownRow, SearchInput, type DropdownPosition, CloseButton } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
@@ -28,7 +27,6 @@ export function CategoryDropdown({ kind, visible, position, value, onChange, onC
   const categories = kind === 'home' ? store.homeExpenseCategories : store.expenseCategories;
   const addCategory = kind === 'home' ? store.addHomeExpenseCategory : store.addExpenseCategory;
   const [filter, setFilter] = useState('');
-  const [addPressed, setAddPressed] = useState(false);
   // The search brings up the keyboard, so a list that opens upward is kept clear of it.
   const keyboard = useKeyboardOverlap();
 
@@ -58,14 +56,9 @@ export function CategoryDropdown({ kind, visible, position, value, onChange, onC
         onSubmitEditing={submit}
         trailing={isNew ? (
           // The people pickers' add button, inside the field.
-          <PressBtn onPress={submit} onPressIn={() => setAddPressed(true)} onPressOut={() => setAddPressed(false)}
-            hitSlop={8} activeOpacity={0.7} accessibilityLabel={`Add ${query}`}>
-            <PlusCircleIcon color={C.primary} size={ChevronSize.medium} strokeWidth={1.8} filled={addPressed} />
-          </PressBtn>
+          <PlusButton color={C.primary} strokeWidth={1.8} accessibilityLabel={`Add ${query}`} onPress={submit} />
         ) : filter.length > 0 ? (
-          <PressBtn onPress={() => setFilter('')} hitSlop={8} accessibilityLabel="Clear search">
-            <CloseCircleIcon size={ChevronSize.medium} color={C.textDim} />
-          </PressBtn>
+          <CloseButton size="medium" color={C.textDim} accessibilityLabel="Clear search" onPress={() => setFilter('')} />
         ) : null}
       />
   );

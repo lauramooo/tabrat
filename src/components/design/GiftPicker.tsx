@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { GiftIcon } from '@/components/FigmaIcons';
-import { Chevron } from './Chevron';
+import { Chevron } from './CircleButtons';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
 import { RatPicker } from '@/components/RatPicker';

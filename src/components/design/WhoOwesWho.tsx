@@ -5,8 +5,8 @@ import { Swipeable } from 'react-native-gesture-handler';
 
 import { ActionPill } from '@/components/ActionPill';
 import { PressBtn } from '@/components/PressBtn';
-import { CheckCircleIcon, ReopenIcon, SendIcon } from '@/components/FigmaIcons';
-import { Chevron } from './Chevron';
+import { ReopenIcon, SendIcon } from '@/components/FigmaIcons';
+import { CheckMark, Chevron } from './CircleButtons';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -147,7 +147,7 @@ function DebtCard({ debt, people, myName, currency, onPress, onSettle, onSwipeOp
     <Swipeable ref={swipeRef} overshootRight={false} friction={2} rightThreshold={40}
       {...swipeProps}
       renderRightActions={(progress) => (
-        <ActionPill progress={progress} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Settle" color={C.billBg}
+        <ActionPill progress={progress} iconNode={(c) => <CheckMark selected={false} color={c} />} label="Settle" color={C.billBg}
           onPress={() => { swipeRef.current?.close(); onSettle(); }} />
       )}>
       <Card onPress={guard(onPress)} pressBorderColor={AVATAR_PALETTE[Math.max(people.indexOf(debt.from), 0) % AVATAR_PALETTE.length].bg}>
@@ -171,7 +171,7 @@ export function PaidCard({ payment, people, myName, currency, onUndo, onSwipeOpe
         <Text style={s.date}>{fmtMonthDay(payment.date)}</Text>
       </View>
       <View style={s.paidAmountRow}>
-        <CheckCircleIcon color={C.success} size={13} />
+        <CheckMark selected={false} color={C.success} />
         <Text style={s.paidAmount}>{fmt(payment.amount, currency)}</Text>
       </View>
     </Card>
@@ -231,7 +231,7 @@ export function SettleForm({ debt, people, myName, currency, onSettle }: Who & {
           />
         </View>
         <Button variant="primary" size="small" label={partial ? 'Settle partial' : 'Mark settled'}
-          icon={<CheckCircleIcon color={C.text} size={13} />} onPress={() => { setText(''); onSettle(amount); }} />
+          icon={<CheckMark selected={false} color={C.text} />} onPress={() => { setText(''); onSettle(amount); }} />
       </View>
     </View>
   );

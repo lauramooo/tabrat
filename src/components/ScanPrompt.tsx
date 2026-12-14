@@ -1,7 +1,8 @@
+import { PlusButton } from '@/components/design/CircleButtons';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { PressBtn } from '@/components/PressBtn';
-import { CameraIcon, PlusCircleIcon } from '@/components/FigmaIcons';
+import { CameraIcon } from '@/components/FigmaIcons';
 import { ReadingRat } from '@/components/ReadingRat';
 import { Button, ChevronSize } from '@/components/design';
 import { Text } from '@/components/design/Text';
@@ -70,7 +71,7 @@ export function AddItemsMyself({ folding, onPress }: { folding: boolean; onPress
   return (
     <Animated.View style={[s.manualWrap, { opacity }]} pointerEvents={folding ? 'none' : 'auto'}>
       <Text style={s.or}>OR</Text>
-      <Button variant="secondary" size="big" label="Add items myself" icon={<PlusCircleIcon color={C.text} size={ChevronSize.medium} />} onPress={onPress} />
+      <Button variant="secondary" size="big" label="Add items myself" icon={<PlusButton color={C.text} />} onPress={onPress} />
     </Animated.View>
   );
 }

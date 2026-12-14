@@ -4,7 +4,7 @@ import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { Card } from './Card';
-import { CircleIconButton } from './CircleIconButton';
+import { CloseButton } from './CircleButtons';
 import { Text } from './Text';
 
 /**
@@ -40,7 +40,7 @@ export function NoticeCard({ icon, text, tone = 'yellow', below, onDismiss, styl
             `size` that makes its icon the same HEIGHT as the others; the slot does the rest. */}
         <View style={s.iconSlot}>{icon}</View>
         <Text style={s.text} numberOfLines={2}>{text}</Text>
-        {!!onDismiss && <CircleIconButton variant="close" size={18} onPress={onDismiss} />}
+        {!!onDismiss && <CloseButton size="small" onPress={onDismiss} />}
       </View>
       {below}
     </Card>

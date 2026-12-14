@@ -1,5 +1,6 @@
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { CheckCircleIcon } from '@/components/FigmaIcons';
+import {  } from '@/components/FigmaIcons';
+import { CheckMark } from '@/components/design/CircleButtons';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
@@ -65,7 +66,7 @@ export function ItemAmount({ children, closed, color }: { children: string; clos
   if (closed) {
     return (
       <View style={s.paidRow}>
-        <CheckCircleIcon color={C.success} size={13} />
+        <CheckMark selected={false} color={C.success} />
         <Text style={s.paidText}>{children}</Text>
       </View>
     );

@@ -3,7 +3,7 @@ import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { selectionHaptic } from '@/utils/haptics';
-import { Chevron } from './Chevron';
+import { Chevron } from './CircleButtons';
 import { Text } from './Text';
 
 /**

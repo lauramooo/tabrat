@@ -1,11 +1,10 @@
+import { PlusButton } from './CircleButtons';
 import { forwardRef } from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { PlusCircleIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { InputMetrics } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { ChevronSize } from './Chevron';
 import { Text } from './Text';
 
 /**
@@ -18,7 +17,7 @@ export const AddRowButton = forwardRef<View, { label: string; onPress: () => voi
     return (
       <View ref={ref} collapsable={false} style={style}>
         <PressBtn style={[s.btn, (bold || card) && s.btnBold, card && s.btnCard]} onPress={onPress} activeOpacity={0.7} noShadow>
-          <PlusCircleIcon color={C.textSub} size={ChevronSize.medium} />
+          <PlusButton color={C.textSub} />
           <Text style={[s.text, (bold || card) && s.textBold]}>{label}</Text>
         </PressBtn>
       </View>

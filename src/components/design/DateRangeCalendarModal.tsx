@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, PanResponder, StyleSheet, View } from 'react-native';
 import { PressBtn } from '@/components/PressBtn';
-import { ChevronButton } from './Chevron';
+import { Chevron } from './CircleButtons';
 import { CenteredModal } from './CenteredModal';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
@@ -137,9 +137,9 @@ export function DateRangeCalendarModal({
       </View>
 
       <View style={s.monthNavRow}>
-        <ChevronButton direction="left" accessibilityLabel="Previous month" onPress={() => slideMonth(-1)} />
+        <Chevron direction="left" accessibilityLabel="Previous month" onPress={() => slideMonth(-1)} />
         <Text style={s.monthLabel}>{MONTH_NAMES[viewMonth]} {viewYear}</Text>
-        <ChevronButton direction="right" accessibilityLabel="Next month" onPress={() => slideMonth(1)} />
+        <Chevron direction="right" accessibilityLabel="Next month" onPress={() => slideMonth(1)} />
       </View>
 
       <View style={s.grid} onLayout={(e) => { gridWidth.current = e.nativeEvent.layout.width; }} {...swipe.panHandlers}>

@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { PressBtn } from '@/components/PressBtn';
-import { BigAmountInput, Chevron, ChevronSize, FieldLabel, Input } from '@/components/design';
-import { CloseCircleIcon } from '@/components/FigmaIcons';
+import { BigAmountInput, Chevron, CloseButton, FieldLabel, Input } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { InputMetrics } from '@/constants/spacing';
@@ -49,11 +48,7 @@ export function ExpenseBasics({
                   <Text style={[s.catText, !category && { color: C.textDim }]} numberOfLines={1}>{category ?? 'Category'}</Text>
                   {category ? (
                     // One tap clears it, in the chevron's place and at its size.
-                    <PressBtn onPress={onClearCategory} hitSlop={10} noShadow activeOpacity={1} accessibilityLabel="Clear category">
-                      {({ pressed: xPressed }: { pressed: boolean }) => (
-                        <CloseCircleIcon size={ChevronSize.medium} color={C.text} filled={xPressed} fillColor={C.yellow} />
-                      )}
-                    </PressBtn>
+                    <CloseButton size="medium" accessibilityLabel="Clear category" onPress={onClearCategory} />
                   ) : (
                     <Chevron open={categoryOpen} pressed={pressed} />
                   )}

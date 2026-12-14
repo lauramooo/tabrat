@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CircleIconButton } from './CircleIconButton';
+import { CloseButton } from './CircleButtons';
 import { ModalBackdrop } from './ModalBackdrop';
 import { Text } from './Text';
 import { C } from '@/constants/colors';
@@ -19,7 +19,7 @@ export function ModalHeaderRow({ title, right, onClose }: { title: React.ReactNo
     <View style={s.headerRow}>
       <View style={{ flex: 1 }}>{title}</View>
       {right}
-      <CircleIconButton variant="close" size={22} color={C.text} onPress={onClose} />
+      <CloseButton onPress={onClose} />
     </View>
   );
 }

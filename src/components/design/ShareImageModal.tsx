@@ -7,7 +7,8 @@ import { Type } from '@/constants/typography';
 import { lightHaptic, mediumHaptic } from '@/utils/haptics';
 import { waitForPhotos } from '@/utils/photoLoading';
 import { Button } from './Button';
-import { CircleIconButton } from './CircleIconButton';
+import { CloseButton } from './CircleButtons';
+import { modalTitleStyle } from './FullModal';
 import { ModalBackdrop } from './ModalBackdrop';
 import { Text } from './Text';
 
@@ -213,7 +214,7 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
         <Pressable style={s.modalCard} onPress={() => {}}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Text style={s.modalTitle}>{title}</Text>
-            <CircleIconButton variant="close" size={20} color={C.text} onPress={onClose} />
+            <CloseButton onPress={onClose} />
           </View>
 
           {variants.length > 1 && (
@@ -256,7 +257,7 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
 const s = StyleSheet.create({
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center', padding: 32 },
   modalCard: { flexShrink: 1, backgroundColor: C.bg, borderRadius: 20, width: '100%', padding: 20, gap: 14, maxHeight: '85%' },
-  modalTitle: { ...Type.h3, color: C.text, lineHeight: 26 },
+  modalTitle: modalTitleStyle,
   modeToggle: { flexDirection: 'row', justifyContent: 'center', gap: 8, flexWrap: 'wrap' },
   footer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 },
   shareCard: { backgroundColor: '#fff', padding: 20, gap: 10 },

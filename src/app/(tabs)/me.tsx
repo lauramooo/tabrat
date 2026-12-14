@@ -9,7 +9,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, CenteredModal, ChevronSize, CircleIconButton, CurrencyPickerList, EditableTitle, IconBadge, SectionLabel } from '@/components/design';
+import { Button, Card, CenteredModal, ChevronSize, CloseButton, CurrencyPickerList, EditableTitle, IconBadge, SectionLabel } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -164,7 +164,7 @@ export default function MeScreen() {
         <View>
         <View style={s.currencyHeader}>
           <Text style={s.currencyHeaderTitle}>Currency</Text>
-          <CircleIconButton variant="close" size={20} color={C.text} onPress={() => setCurrencyPickerVisible(false)} />
+          <CloseButton onPress={() => setCurrencyPickerVisible(false)} />
         </View>
         <CurrencyPickerList selected={[defaultCurrency ?? 'USD']}
           onToggle={(code) => { lightHaptic(); setDefaultCurrency(code); setCurrencyPickerVisible(false); }} />

@@ -1,11 +1,12 @@
+import { PlusButton } from '@/components/design/CircleButtons';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useExpenseForm } from '@/components/ExpenseForm';
-import { CameraIcon, LinkIcon, PlusCircleIcon } from '@/components/FigmaIcons';
+import { CameraIcon, LinkIcon } from '@/components/FigmaIcons';
 import {
-  Button, ChevronSize, DetailsToggle, KeyboardAwareScrollView,
+  Button, DetailsToggle, KeyboardAwareScrollView,
   ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
 } from '@/components/design';
 import { Text } from '@/components/design/Text';
@@ -30,7 +31,7 @@ export function AddExpenseMenu({ tripId, homeId }: { tripId?: string; homeId?: s
     // The page's footer, the same on a trip and a home (the button centred in it).
     <View style={s.footer}>
       {/* Hidden while the menu's open, so it doesn't show through the dimmed page. */}
-      <Button variant="primary" size="big" label="Add expense" icon={<PlusCircleIcon color={C.text} size={ChevronSize.medium} />}
+      <Button variant="primary" size="big" label="Add expense" icon={<PlusButton color={C.text} />}
         style={open && s.hidden} onPress={() => { mediumHaptic(); setSession((n) => n + 1); setOpen(true); }} />
       <AddExpenseCard key={session} visible={open} onClose={() => setOpen(false)} tripId={tripId} homeId={homeId} />
     </View>

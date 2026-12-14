@@ -1,12 +1,12 @@
+import { PlusButton } from '@/components/design/CircleButtons';
 import { Avatar } from '@/components/Avatar';
-import { PressBtn } from '@/components/PressBtn';
-import { HomeTypeIcon, PlusCircleIcon } from '@/components/FigmaIcons';
+import { HomeTypeIcon } from '@/components/FigmaIcons';
 import { Stack, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, ChevronButton, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
+import { Button, Chevron, modalTitleStyle, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -26,7 +26,6 @@ export default function NewHomeScreen() {
   const [myName, setMyName] = useState('');
   const [friendSearch, setFriendSearch] = useState('');
   const [friendDropOpen, setFriendDropOpen] = useState(false);
-  const [addPressed, setAddPressed] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -74,7 +73,7 @@ export default function NewHomeScreen() {
         headerTitleAlign: 'center',
         headerTransparent: false,
         headerStyle: { backgroundColor: C.bg },
-        headerTitleStyle: { ...Type.h3, color: C.text },
+        headerTitleStyle: modalTitleStyle,
       }} />
       <View style={{ flex: 1 }}>
       <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL}
@@ -128,17 +127,9 @@ export default function NewHomeScreen() {
             onSubmitEditing={() => submit(friendSearch)}
             returnKeyType="done"
             trailing={friendSearch.trim() ? (
-              <PressBtn
-                onPress={() => submit(friendSearch)}
-                onPressIn={() => setAddPressed(true)}
-                onPressOut={() => setAddPressed(false)}
-                hitSlop={8}
-                activeOpacity={0.7}
-              >
-                <PlusCircleIcon color={C.primary} size={ChevronSize.medium} strokeWidth={1.8} filled={addPressed} />
-              </PressBtn>
+              <PlusButton color={C.primary} strokeWidth={1.8} onPress={() => submit(friendSearch)} />
             ) : (
-              <ChevronButton open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
+              <Chevron open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
             )}
           />
           <Dropdown mode="inline" visible={showDrop} position={{ top: 4 }} onClose={() => setFriendDropOpen(false)}>

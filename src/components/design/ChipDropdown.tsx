@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Dimensions, Keyboard, StyleSheet, View } from 'react-native';
 
-import { Chevron } from './Chevron';
+import { Chevron } from './CircleButtons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { Radius } from '@/constants/spacing';

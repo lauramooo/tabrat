@@ -3,7 +3,7 @@ import { Animated, ScrollView, StyleProp, StyleSheet, useWindowDimensions, View,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppSlogan, AppTitle, stackedTitleSize } from '@/components/AppTitle';
 import { RatPeekBodyArt } from '@/components/FigmaIcons';
-import { Button, NextChevron } from '@/components/design';
+import { Button, Chevron } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -79,7 +79,7 @@ export function WelcomeScreen({ onGetStarted }: { onGetStarted: () => void }) {
         </View>
         <Button variant="black" size="big" iconRight label="Get started"
           onPress={() => { mediumHaptic(); onGetStarted(); }}
-          icon={(pressed: boolean) => <NextChevron pressed={pressed} />} />
+          icon={(pressed: boolean) => <Chevron direction="right" onDark pressed={pressed} />} />
       </View>
     </SafeAreaView>
   );

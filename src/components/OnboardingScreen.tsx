@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, HELPER_GAP, ChevronSize, NextChevron, CircleIconButton, CurrencyField, DROPDOWN_REVEAL, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
-import { CheckCircleIcon, CloseCircleIcon, HangingTailArt, HANGING_TAIL, PEEKING_RAT, PeekingRatArt } from '@/components/FigmaIcons';
+import { Button, HELPER_GAP, Chevron, CloseButton, CurrencyField, DROPDOWN_REVEAL, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
+import { HangingTailArt, HANGING_TAIL, PEEKING_RAT, PeekingRatArt } from '@/components/FigmaIcons';
+import { CheckMark } from '@/components/design/CircleButtons';
 import { PayPreferencesFields, usePayPreferences } from '@/components/PayPreferences';
 import { PhotoSourceModal } from '@/components/PhotoSourceModal';
 import { ProfilePhotoButton } from '@/components/ProfilePhotoButton';
@@ -155,7 +156,7 @@ export function OnboardingScreen({ onComplete, preview, previewPage, onPreviewPa
             across the top. The two sides share the width equally so the bar stays centered. */}
         <View style={s.topRow}>
           <View style={s.topSide}>
-            <CircleIconButton variant="back" size={ChevronSize.large} color={C.primary} onPress={handleBack} />
+            <Chevron direction="left" size="big" color={C.primary} accessibilityLabel="Back" onPress={handleBack} />
           </View>
           <ProgressBar count={2} current={page} />
           <View style={s.topSide} />
@@ -233,7 +234,7 @@ export function OnboardingScreen({ onComplete, preview, previewPage, onPreviewPa
           <Button variant="black" size="big" iconRight
             label={loading ? 'Please wait...' : page === 0 ? 'Next' : 'Done'}
             onPress={loading ? undefined : page === 0 ? handleNext : () => handleFinish()}
-            icon={loading ? undefined : (pressed: boolean) => <NextChevron pressed={pressed} />} />
+            icon={loading ? undefined : (pressed: boolean) => <Chevron direction="right" onDark pressed={pressed} />} />
           {/* Page two: saves the profile and none of the pay preferences. */}
           {/* On page one it's there but unseen, so Next sits exactly where Done does. */}
           <View style={page === 0 && s.skipHidden} pointerEvents={page === 0 ? 'none' : 'auto'}>
@@ -279,7 +280,7 @@ function useUsernameStatus(handle: string): UsernameStatus {
 function FieldProblem({ text }: { text: string }) {
   return (
     <View style={s.helper}>
-      <CloseCircleIcon size={ChevronSize.small} color={C.text} filled fillColor={C.error} />
+      <CloseButton size="small" restFill={C.error} />
       <Text style={[s.helperText, { color: C.error }]}>{text}</Text>
     </View>
   );
@@ -290,7 +291,7 @@ function UsernameHelper({ status, focused }: { status: UsernameStatus; focused: 
   if (status === 'available') {
     return (
       <View style={s.helper}>
-        <CheckCircleIcon size={ChevronSize.small} color={C.text} filled fillColor={C.successBg} />
+        <CheckMark size="small" color={C.text} fillColor={C.successBg} />
         <Text style={[s.helperText, { color: C.success }]}>Username available</Text>
       </View>
     );

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Animated, Easing, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { CHEESE, CHEESE_RATIO } from '@/components/AppTitle';
-import { CheckCircleIcon, ScissorIcon } from '@/components/FigmaIcons';
+import { ScissorIcon } from '@/components/FigmaIcons';
+import { CheckMark } from '@/components/design/CircleButtons';
 import { ReadingRat } from '@/components/ReadingRat';
 import { PressBtn } from '@/components/PressBtn';
 import { fmt } from '@/utils/calculator';
@@ -103,7 +104,7 @@ function FoundChip({ item, currency }: { item: FoundItem; currency?: string }) {
   const translateX = show.interpolate({ inputRange: [0, 1], outputRange: [24, 0] });
   return (
     <Animated.View style={[s.foundChip, { opacity: show, transform: [{ translateX }] }]}>
-      <CheckCircleIcon color={C.text} size={15} filled fillColor={C.successBg} />
+      <CheckMark size="small" color={C.text} fillColor={C.successBg} />
       <Text style={s.foundName} numberOfLines={1}>{item.name}</Text>
       <Text style={s.foundPrice}>· {fmt(item.price, currency)}</Text>
     </Animated.View>

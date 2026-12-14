@@ -8,7 +8,7 @@ import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActionPill } from '@/components/ActionPill';
-import { ExpenseRowText, Button, Card, Chevron, CircleIconButton, ConfirmModal, DateRangeField, Dropdown, DropdownRow, EditSheet, EmptyPie, FieldLabel, IconBadge, Input, SectionLabel, ModalBackdrop, RatDropdown, SpendingPie } from '@/components/design';
+import { ExpenseRowText, Button, Card, Chevron, ConfirmModal, DateRangeField, Dropdown, DropdownRow, EditSheet, EmptyPie, FieldLabel, IconBadge, Input, SectionLabel, ModalBackdrop, RatDropdown, SpendingPie } from '@/components/design';
 import { HeaderMonthPicker } from '@/components/GroupHeader';
 import { AddExpenseMenu } from '@/components/AddExpenseMenu';
 import { GroupPageTop } from '@/components/GroupPageTop';

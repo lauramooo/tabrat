@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Keyboard, ScrollView, StyleSheet, View } from 'react-native';
-import { ChevronButton } from './Chevron';
+import { Chevron } from './CircleButtons';
 import { CURRENCIES } from '@/constants/currencies';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
@@ -78,7 +78,7 @@ export function CurrencyField({ selected, onToggle, outlined, single }: Selectio
         // Delayed so a tap on a row lands before the list goes.
         onBlur={() => setTimeout(() => { if (!inputRef.current?.isFocused()) setOpen(false); }, 150)}
         trailing={(
-          <ChevronButton open={open} accessibilityLabel={open ? 'Close currencies' : 'Show currencies'}
+          <Chevron open={open} accessibilityLabel={open ? 'Close currencies' : 'Show currencies'}
             onPress={() => {
               if (open) { setOpen(false); inputRef.current?.blur(); }
               else { setOpen(true); inputRef.current?.focus(); }

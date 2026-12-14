@@ -13,7 +13,7 @@ import type { PayMethod } from '@/utils/payMethods';
 import type { SettlePayment } from '@/types';
 import { BalanceChip, balanceChipLabel } from './BalanceChip';
 import { Button } from './Button';
-import { Chevron } from './Chevron';
+import { Chevron } from './CircleButtons';
 import { Divider } from './Divider';
 import { IconBadge } from './IconBadge';
 import { ShareCardHeader } from './ShareImageModal';

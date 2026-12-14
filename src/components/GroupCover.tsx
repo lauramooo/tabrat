@@ -6,7 +6,7 @@ import { AvatarStrip } from '@/components/AvatarStrip';
 import { CameraIcon, MoreIcon } from '@/components/FigmaIcons';
 import { PhotoSourceModal, type PickedPhoto } from '@/components/PhotoSourceModal';
 import { PressBtn } from '@/components/PressBtn';
-import { ChevronSize, CircleIconButton } from '@/components/design';
+import { Chevron, ChevronSize } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { COVER_BODY_HEIGHT, COVER_HEADER_HEIGHT as HEADER_HEIGHT } from '@/constants/cover';
@@ -15,7 +15,7 @@ import { Type } from '@/constants/typography';
 import { selectionHaptic } from '@/utils/haptics';
 
 const ROUND_BUTTON = 32;
-const BACK_SIZE = ChevronSize.large;
+const BACK_SIZE = ChevronSize.big;
 
 // The top of a trip or home's page: its cover photo (or the type's color) running up behind the
 // status bar, with the back button top left, the camera (photo) button and ⋮ menu top right and, bottom left, a
@@ -57,7 +57,7 @@ export function GroupCover({ kind, name, dateText, subtitle, people, photoUri, b
       )}
 
       <View style={[s.back, { top: insets.top + (HEADER_HEIGHT - BACK_SIZE) / 2 }]}>
-        <CircleIconButton variant="back" size={BACK_SIZE} color={C.primary} restFill={C.bg} onPress={onBack} />
+        <Chevron direction="left" size="big" color={C.primary} restFill={C.bg} accessibilityLabel="Back" onPress={onBack} />
       </View>
 
       <View style={[s.actions, { top: insets.top + (HEADER_HEIGHT - ROUND_BUTTON) / 2 }]}>

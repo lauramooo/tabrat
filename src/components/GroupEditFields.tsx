@@ -1,11 +1,11 @@
+import { PlusButton, XMark } from '@/components/design/CircleButtons';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useIsGuest, useSubmitRat } from '@/components/AccountMatches';
-import { ChevronDownCircleIcon, ChevronUpCircleIcon, PlusCircleIcon, XMarkIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
-import { Card, Divider, Dropdown, DropdownRow, Input, SearchInput, ChevronSize } from '@/components/design';
+import { Card, Divider, Dropdown, DropdownRow, Input, SearchInput, Chevron } from '@/components/design';
 import { Text, TextInput } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { InputMetrics } from '@/constants/spacing';
@@ -29,7 +29,6 @@ export function RatsField({ names, onChange, myName, links }: {
   const inputRef = useRef<TextInput>(null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
-  const [addPressed, setAddPressed] = useState(false);
 
   const add = (n: string) => {
     const t = n.trim();
@@ -79,19 +78,9 @@ export function RatsField({ names, onChange, myName, links }: {
             onSubmitEditing={() => submit(query)}
             returnKeyType="done"
             trailing={query.trim() ? (
-              <PressBtn
-                onPress={() => submit(query)}
-                onPressIn={() => setAddPressed(true)}
-                onPressOut={() => setAddPressed(false)}
-                hitSlop={8}
-                activeOpacity={0.7}
-              >
-                <PlusCircleIcon color={C.primary} size={ChevronSize.medium} strokeWidth={1.8} filled={addPressed} />
-              </PressBtn>
+              <PlusButton color={C.primary} strokeWidth={1.8} onPress={() => submit(query)} />
             ) : (
-              <PressBtn onPress={() => setOpen((o) => !o)} hitSlop={8} activeOpacity={0.7}>
-                {open ? <ChevronUpCircleIcon color={C.text} size={15} /> : <ChevronDownCircleIcon color={C.text} size={15} />}
-              </PressBtn>
+              <Chevron open={open} onPress={() => setOpen((o) => !o)} />
             )}
           />
         </Pressable>
@@ -122,7 +111,6 @@ export function CategoriesField({ categories, onAdd, onRename, onRemove, countUs
   const [editing, setEditing] = useState<string | null>(null);
   const [value, setValue] = useState('');
   const [newCat, setNewCat] = useState('');
-  const [addPressed, setAddPressed] = useState(false);
 
   const commitRename = () => {
     const from = editing;
@@ -162,7 +150,7 @@ export function CategoriesField({ categories, onAdd, onRename, onRemove, countUs
                 </Pressable>
               )}
               <PressBtn onPress={() => onRemove(cat)} hitSlop={10} noShadow accessibilityLabel={`Remove ${cat}`}>
-                <XMarkIcon color={C.text} size={10} />
+                <XMark color={C.text} />
               </PressBtn>
             </View>
             {renameCount > 0 && (
@@ -185,15 +173,7 @@ export function CategoriesField({ categories, onAdd, onRename, onRemove, countUs
           returnKeyType="done"
         />
         {newCat.trim() ? (
-          <PressBtn
-            onPress={commitAdd}
-            onPressIn={() => setAddPressed(true)}
-            onPressOut={() => setAddPressed(false)}
-            hitSlop={8}
-            noShadow
-          >
-            <PlusCircleIcon color={C.text} size={ChevronSize.medium} filled={addPressed} />
-          </PressBtn>
+          <PlusButton color={C.text} onPress={commitAdd} />
         ) : null}
       </View>
     </Card>

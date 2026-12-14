@@ -1,8 +1,9 @@
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 
-import { CheckCircleIcon, CircleIcon, MoneyIcon, WalletPaidIcon } from '@/components/FigmaIcons';
+import { MoneyIcon, WalletPaidIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
+import { CheckMark } from './CircleButtons';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import type { ExtraCharge } from '@/types';
@@ -48,7 +49,7 @@ function MethodRow({ method, label, amount, note, chosen, currency, onPress }: {
         <Text style={s.rowNote}>{note}</Text>
       </View>
       <Text style={s.rowTitle}>{fmt(amount, currency)}</Text>
-      {chosen && <CheckCircleIcon size={16} color={C.text} filled fillColor={C.yellow} />}
+      {chosen && <CheckMark />}
     </Card>
   );
 }
@@ -156,8 +157,8 @@ export function MethodOption({ label, amount, note, chosen, currency, onPress }:
   return (
     <PressBtn style={s.option} onPress={onPress}>
       {chosen
-        ? <CheckCircleIcon size={16} color={C.text} filled fillColor={C.yellow} />
-        : <CircleIcon size={16} color={C.textDim} />}
+        ? <CheckMark />
+        : <CheckMark ring color={C.textDim} />}
       <Text style={text}>{label}</Text>
       {amount !== undefined && <Text style={text}>{fmt(amount, currency)}</Text>}
       {/* What paying this way adds, after the total it's already in — the figure comes first

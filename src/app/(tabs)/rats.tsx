@@ -1,14 +1,14 @@
-import { PressBtn } from '@/components/PressBtn';
+import { PlusButton } from '@/components/design/CircleButtons';
 import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { ActionPill } from '@/components/ActionPill';
 import { AccountRows, findAccountByHandle, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useAddAccountAsking, useIsOnTabRat, type AccountMatch } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
-import { PencilIcon, PlusCircleIcon, TrashIcon, UserIcon } from '@/components/FigmaIcons';
+import { PencilIcon, TrashIcon, UserIcon } from '@/components/FigmaIcons';
 import { useMemo, useRef, useState } from 'react';
 import { SectionList, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, EditSheet, Dropdown, FieldLabel, IconBadge, Input, SearchInput, SectionLabel, ChevronSize } from '@/components/design';
+import { Button, Card, EditSheet, Dropdown, FieldLabel, IconBadge, Input, SearchInput, SectionLabel } from '@/components/design';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -170,7 +170,7 @@ function SuggestionRow({ name, onAdd }: { name: string; onAdd: () => void }) {
         <Text style={[s.avatarText, { color: C.textSub }]}>{initials(name)}</Text>
       </View>
       <Text style={[s.name, { flex: 1, color: C.textSub }]}>{name}</Text>
-      <Button variant="secondary" size="small" icon={<PlusCircleIcon color={C.text} size={14} />} label="Add" onPress={onAdd} />
+      <Button variant="secondary" size="small" icon={<PlusButton color={C.text} />} label="Add" onPress={onAdd} />
     </View>
   );
 }
@@ -180,7 +180,6 @@ function SuggestionRow({ name, onAdd }: { name: string; onAdd: () => void }) {
 export default function RatsTab() {
   const { friends, addFriend, linkFriend, history, trips, homes } = useSplitStore();
   const myName = useMyName();
-  const [addPressed, setAddPressed] = useState(false);
   const asking = useAddAccountAsking();
   const [input, setInput] = useState('');
   const [editFriend, setEditFriend] = useState<Person | null>(null);
@@ -253,9 +252,7 @@ export default function RatsTab() {
           autoCapitalize={input.startsWith('@') ? 'none' : 'words'}
           autoCorrect={false}
           trailing={!!input.trim() && (
-            <PressBtn onPress={handleAdd} onPressIn={() => setAddPressed(true)} onPressOut={() => setAddPressed(false)} hitSlop={8} activeOpacity={0.7}>
-              <PlusCircleIcon color={C.primary} size={ChevronSize.medium} strokeWidth={1.8} filled={addPressed} />
-            </PressBtn>
+            <PlusButton color={C.primary} strokeWidth={1.8} onPress={handleAdd} />
           )}
         />
       </View>

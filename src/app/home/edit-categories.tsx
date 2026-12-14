@@ -1,5 +1,6 @@
+import { CheckMark, PlusButton, XMark } from '@/components/design/CircleButtons';
 import { PressBtn } from '@/components/PressBtn';
-import { CheckCircleIcon, PencilIcon, PlusCircleIcon, XMarkIcon } from '@/components/FigmaIcons';
+import { PencilIcon } from '@/components/FigmaIcons';
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -85,7 +86,7 @@ export default function HomeEditCategoriesScreen() {
                     }}
                   >
                     {editingCat === cat
-                      ? <CheckCircleIcon size={15} color={C.primary} />
+                      ? <CheckMark selected={false} color={C.primary} />
                       : <PencilIcon color={C.textDim} size={18} />}
                   </PressBtn>
                   <PressBtn
@@ -97,7 +98,7 @@ export default function HomeEditCategoriesScreen() {
                       removeHomeExpenseCategory(cat);
                     }}
                   >
-                    <XMarkIcon size={18} color={C.error} />
+                    <XMark color={C.error} />
                   </PressBtn>
                 </View>
               </View>
@@ -122,7 +123,7 @@ export default function HomeEditCategoriesScreen() {
               disabled={!newCat.trim()}
               activeOpacity={0.7}
             >
-              <PlusCircleIcon color={newCat.trim() ? '#fff' : C.textDim} size={20} />
+              <PlusButton color={newCat.trim() ? C.white : C.textDim} />
             </PressBtn>
           </View>
 

@@ -5,6 +5,7 @@ import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { Input } from './Input';
+import { modalTitleStyle } from './FullModal';
 
 /**
  * Tap-the-pencil-to-edit title: shows bold display text with a small pencil icon; tapping the
@@ -72,8 +73,8 @@ const styles = StyleSheet.create({
   // Every non-compact usage of this component IS a modal's title (see usages) — Type.h3 matches
   // the size every other (non-editable) modal title in the app uses; this was previously
   // Type.cardTitle, sized for a card row rather than a modal header, which read as much too small.
-  text: { ...Type.h3, color: C.text, lineHeight: 26, flexShrink: 1 },
-  input: { flex: 1, ...Type.h3, color: C.text, lineHeight: 26, borderColor: C.text, height: 52, minHeight: 52 },
+  text: { ...modalTitleStyle, flexShrink: 1 },
+  input: { flex: 1, ...modalTitleStyle, borderColor: C.text, height: 52, minHeight: 52 },
   textCompact: { ...Type.cardTitle, color: C.text, flexShrink: 1 },
   inputCompact: {
     flex: 1, ...Type.cardTitle, color: C.text, borderColor: C.text,

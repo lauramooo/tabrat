@@ -1,8 +1,8 @@
 import { StyleSheet, View } from 'react-native';
 import type { ReactNode } from 'react';
-import { CheckCircleIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
+import { CheckMark } from './CircleButtons';
 import { Radius, Spacing } from '@/constants/spacing';
 import { DropdownRow } from './DropdownRow';
 import { lightHaptic } from '@/utils/haptics';
@@ -21,7 +21,7 @@ export function OptionRow({ selected, multiple, onPress, children }: {
   return (
     <PressBtn style={[s.option, selected && s.optionOn]} activeOpacity={0.7} noShadow onPress={() => { lightHaptic(); onPress(); }}>
       {multiple
-        ? <CheckCircleIcon size={22} color={C.text} filled={selected} fillColor={C.yellow} />
+        ? <CheckMark selected={selected} />
         : <View style={s.radio}>{selected && <View style={s.radioDot} />}</View>}
       {children}
     </PressBtn>

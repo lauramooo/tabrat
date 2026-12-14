@@ -1,6 +1,7 @@
 import { PersonLinksProvider } from '@/components/PersonLinks';
 import { useSwipeGuard } from '@/utils/useSwipeGuard';
-import { BillTypeIcon, CheckCircleIcon, ExpenseIcon, LinkIcon, ReopenIcon, TrashIcon } from '@/components/FigmaIcons';
+import { BillTypeIcon, ExpenseIcon, LinkIcon, ReopenIcon, TrashIcon } from '@/components/FigmaIcons';
+import { CheckMark } from '@/components/design/CircleButtons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -87,7 +88,7 @@ function PersonPaidRow({ name, index, paid, amount, onToggle }: {
           <ActionPill progress={p} iconNode={(c) => <ReopenIcon color={c} size={15} />} label="Reopen" color={C.pillInfo}
             onPress={() => { lightHaptic(); swipeRef.current?.close(); onToggle(); }} />
         ) : (
-          <ActionPill progress={p} iconNode={(c) => <CheckCircleIcon color={c} size={15} />} label="Settle" color={C.pillPaid}
+          <ActionPill progress={p} iconNode={(c) => <CheckMark selected={false} color={c} />} label="Settle" color={C.pillPaid}
             onPress={() => { lightHaptic(); swipeRef.current?.close(); onToggle(); }} />
         )
       )}
@@ -97,7 +98,7 @@ function PersonPaidRow({ name, index, paid, amount, onToggle }: {
         <Text style={[qst.personName, paid && qst.personNamePaid]} numberOfLines={1}>{name}</Text>
         {paid ? (
           <View style={qst.paidAmountRow}>
-            <CheckCircleIcon color={C.success} size={13} />
+            <CheckMark selected={false} color={C.success} />
             <Text style={qst.paidAmountText}>{fmt(amount)}</Text>
           </View>
         ) : (
@@ -164,7 +165,7 @@ function ExpenseQuickModal({ item, onClose }: { item: SplitRecord; onClose: () =
       <View style={qst.savedRow}>
         {savedFlash && (
           <>
-            <CheckCircleIcon color={C.success} size={13} />
+            <CheckMark selected={false} color={C.success} />
             <Text style={qst.savedText}>Saved</Text>
           </>
         )}

@@ -6,12 +6,11 @@ import { Animated as RNAnimated, Image, Modal, Platform, Pressable, StyleProp, S
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing, runOnJS, useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, ChevronSize, CircleIconButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditSheet, FieldLabel, Input, IconMenu, ModalBackdrop, sheetCardStyle } from '@/components/design';
+import { Button, ChevronSize, CloseButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditSheet, FieldLabel, Input, IconMenu, ModalBackdrop, sheetCardStyle } from '@/components/design';
 import { dropSheet, riseSheet } from '@/components/design/FullModal';
 import { BillShareModal } from '@/components/BillShareModal';
-import {
-  BillTypeIcon, CalendarIcon, CameraIcon, CheckCircleIcon, ItemsIcon, MoreIcon, PencilIcon, ScanIcon, ScissorIcon, SendIcon, TagIcon, TrashIcon, WalletPaidIcon,
-} from '@/components/FigmaIcons';
+import { BillTypeIcon, CalendarIcon, CameraIcon, ItemsIcon, MoreIcon, PencilIcon, ScanIcon, ScissorIcon, SendIcon, TagIcon, TrashIcon, WalletPaidIcon } from '@/components/FigmaIcons';
+import { CheckMark } from '@/components/design/CircleButtons';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -127,7 +126,7 @@ export function TitleBar({ title, date, left, right }: {
         </View>
         <View style={[side, styles.bhRight]}>
           {right}
-          <CircleIconButton variant="close" size={22} color={C.text} onPress={leave} />
+          <CloseButton onPress={leave} />
         </View>
       </View>
       {/* The date under the name, the name itself level with the buttons either side. */}
@@ -200,7 +199,7 @@ export function BillHeader() {
             </PressBtn>
             {!!savedSplitId && (
               <PressBtn style={[styles.actionsRow, styles.actionsRowDivider]} onPress={() => { setActionsModal(false); closeTab(savedSplitId); reset(); closeBillSheet(() => router.replace('/')); }} activeOpacity={0.6}>
-                <CheckCircleIcon color={C.textSub} size={17} />
+                <CheckMark selected={false} color={C.textSub} />
                 <Text style={styles.actionsRowText}>Close bill</Text>
               </PressBtn>
             )}
@@ -342,7 +341,7 @@ export function ReceiptButton() {
             {/* The photo at its own shape, edge to edge: nothing dark round it. */}
             <View style={fit && { width: fit.w, height: fit.h }}>
               <Image source={{ uri: receiptUri }} style={styles.receiptImage} resizeMode="cover" />
-              <CircleIconButton variant="close" size={22} color={C.text} restFill={C.white} onPress={() => setOpen(false)} style={styles.receiptClose} />
+              <CloseButton restFill={C.white} onPress={() => setOpen(false)} style={styles.receiptClose} />
             </View>
             {/* Scanning it again starts from here, on the Items tab: under the photo, as wide as the screen's margins. */}
             <View style={[styles.rescanBtn, { width: win.width - Spacing.screen * 2 }]}>

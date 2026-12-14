@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { PressBtn } from '@/components/PressBtn';
-import { CalendarIcon, CloseCircleIcon } from '@/components/FigmaIcons';
+import { CalendarIcon } from '@/components/FigmaIcons';
+import { CloseButton } from './CircleButtons';
 import { DateRangeCalendarModal } from './DateRangeCalendarModal';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
@@ -34,9 +35,7 @@ export function DateRangeField({
           {startDate ? fmtDateRange(startDate, endDate) : placeholder}
         </Text>
         {clearable && startDate ? (
-          <PressBtn onPress={() => onChange('', '')} hitSlop={10}>
-            <CloseCircleIcon size={15} color={C.textDim} />
-          </PressBtn>
+          <CloseButton size="medium" color={C.textDim} accessibilityLabel="Clear date" onPress={() => onChange('', '')} />
         ) : null}
       </PressBtn>
       <DateRangeCalendarModal

@@ -1,5 +1,5 @@
+import { XMark } from '@/components/design/CircleButtons';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { XMarkIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
@@ -10,7 +10,7 @@ import { Text } from './Text';
 export function RemoveChip({ onPress, style }: { onPress: () => void; style?: StyleProp<ViewStyle> }) {
   return (
     <PressBtn style={[s.chip, style]} onPress={() => { lightHaptic(); onPress(); }} hitSlop={8} accessibilityLabel="Remove photo">
-      <XMarkIcon size={13} color={C.white} />
+      <XMark color={C.white} />
       <Text style={s.label}>Remove</Text>
     </PressBtn>
   );

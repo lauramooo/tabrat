@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { PressBtn } from '@/components/PressBtn';
 import { COIN_RAT, CoinRatArt, RAT_PEEK, RatPeekBodyArt } from '@/components/FigmaIcons';
-import { Button, Card, NextChevron } from '@/components/design';
+import { Button, Card, Chevron } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
@@ -85,7 +85,7 @@ export function BalanceCard({ side, amount, currency, rats = 0, onPress, compact
       {!compact && onPress && (
         <Button variant="black" size="small" iconRight label={action} style={s.button}
           onPress={() => { selectionHaptic(); onPress(); }}
-          icon={(pressed: boolean) => <NextChevron pressed={pressed} />} />
+          icon={(pressed: boolean) => <Chevron direction="right" onDark pressed={pressed} />} />
       )}
     </Card>
   );

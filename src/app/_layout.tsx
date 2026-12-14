@@ -1,5 +1,5 @@
 import '../global.css';
-import { ChevronSize, CircleIconButton } from '@/components/design';
+import { Chevron, modalTitleStyle } from '@/components/design';
 import {
   Poppins_400Regular,
   Poppins_500Medium,
@@ -283,12 +283,12 @@ export default function RootLayout() {
             headerStyle: { backgroundColor: 'transparent' },
             headerTransparent: true,
             headerTintColor: C.text,
-            headerTitleStyle: { ...Type.h3, color: C.text },
+            headerTitleStyle: modalTitleStyle,
             headerTitleAlign: 'center',
             contentStyle: { backgroundColor: 'transparent' },
             headerShadowVisible: false,
             headerLeft: () => (
-              <CircleIconButton variant="back" size={ChevronSize.large} color={C.text} onPress={() => router.back()} style={{ paddingHorizontal: 12 }} />
+              <Chevron direction="left" size="big" accessibilityLabel="Back" onPress={() => router.back()} style={{ paddingHorizontal: 12 }} />
             ),
           }}
         >

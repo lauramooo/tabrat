@@ -1,6 +1,6 @@
+import { XMark } from '@/components/design/CircleButtons';
 import { StyleProp, ViewStyle } from 'react-native';
 
-import { XMarkIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C, CHIP_PALETTE } from '@/constants/colors';
 import { SMALL_HEIGHT } from '@/constants/spacing';
@@ -44,7 +44,7 @@ export function PersonChip({
     >
       <Text style={{ color: black && selected ? C.white : C.text, fontFamily: 'Poppins_600SemiBold', fontSize }}>{name}</Text>
       {guest && <Text style={{ color: C.textSub, fontFamily: 'Poppins_500Medium', fontSize: fontSize - 2 }}>(guest)</Text>}
-      {removable && <XMarkIcon color={C.text} size={10} />}
+      {removable && <XMark color={C.text} />}
     </PressBtn>
   );
 }

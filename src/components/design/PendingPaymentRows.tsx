@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { CheckCircleIcon, ProgressIcon } from '@/components/FigmaIcons';
+import { ProgressIcon } from '@/components/FigmaIcons';
+import { CheckMark } from '@/components/design/CircleButtons';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import type { SettlePayment } from '@/types';
@@ -68,7 +69,7 @@ export function PendingPaymentRows({ payments, people, myName, currency, onConfi
             <Button variant="secondary" size="small" label={isMe(open.to) ? 'Not settled' : 'Take back'}
               onPress={() => { onReject(open.id); setOpen(null); }} />
             {isMe(open.to) && (
-              <Button variant="primary" size="small" label="Confirm settled" icon={<CheckCircleIcon color={C.text} size={13} />}
+              <Button variant="primary" size="small" label="Confirm settled" icon={<CheckMark selected={false} color={C.text} />}
                 onPress={() => { onConfirm(open.id); setOpen(null); }} />
             )}
           </View>

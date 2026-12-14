@@ -1,7 +1,8 @@
+import { XMark } from '@/components/design/CircleButtons';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
-import { CouponIcon, GiftIcon, XMarkIcon } from '@/components/FigmaIcons';
+import { CouponIcon, GiftIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
 import { RatPicker } from '@/components/RatPicker';
@@ -115,7 +116,7 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
                   <Text style={s.multiText} numberOfLines={1}>{x.label}</Text>
                 </PressBtn>
                 <PressBtn style={s.extraX} activeOpacity={0.7} noShadow hitSlop={8} accessibilityLabel={`Remove ${x.label}`} onPress={() => { selectionHaptic(); x.onRemove(); }}>
-                  <XMarkIcon color={C.text} size={10} />
+                  <XMark color={C.text} />
                 </PressBtn>
               </View>
             ))}

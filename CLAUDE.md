@@ -87,7 +87,7 @@ The app converged this design language from the Tabs tab outward; new screens sh
 - `IconBadge` — circular colored badge wrapping an icon, default size from `Badge.size`.
 - The **"list-card" pattern**: each row is its own `<Card onPress pressBorderColor>` containing an `IconBadge` (colored from `AVATAR_PALETTE[index]`) + a bold title / muted subtitle text stack — not one bordered card with divider-separated rows.
 - A row that starts something (the + menu's Split a bill / Create a group, a group's Itemize / Link a bill) is an `ItemCard` with an `ItemCaption`, like Home's bills.
-- `CircleIconButton` — the single canonical back-chevron/close-X button (black stroke, yellow fill on press). All back/close affordances app-wide must route through this rather than hand-rolled SVG buttons.
+- `Chevron`, `CloseButton`, `CheckMark`, `PlusButton` (always medium) and `XMark` (plain X, always 19) (`design/CircleButtons.tsx`) — the only circle controls in the app, in three sizes (`ChevronSize`): **big 30** = a page's back button (`<Chevron direction="left" size="big" onPress>`) and every modal's close; **medium 20** = anything inside a button, input or dropdown (Next / Get started via `onDark`, dropdown toggles, the clear X in a search field, option ticks); **small 15** = beside muted text ("Show more details", the currency next to an amount). Black stroke, yellow fill on press. Never draw a chevron, back arrow, close X or selection tick any other way.
 - `CenteredModal` / `ConfirmModal` / `DateRangeCalendarModal` — modals are always centered with `animationType="fade"`, **never a bottom sheet** — the one exception is the Add expense sheet (`AddExpenseMenu`). `FullModal` is the same card as tall as the screen, for a whole route presented as a `transparentModal` (`group-expense`).
 - Every date field uses the app's own calendar: `DateRangeField` (add `single` for one date) or `DateRangeCalendarModal` — never the native date picker or a web `<input type="date">`.
 - `Button`, `Input`, `Dropdown`/`DropdownRow`, `EditableTitle`, `SectionLabel`/`FieldLabel`, `Divider`.
@@ -104,7 +104,7 @@ The reading rat (`src/components/ReadingRat.tsx`, on the scan card and the scann
 
 ### Header conventions
 
-The root `Stack` (`src/app/_layout.tsx`) defaults every screen to a fully transparent floating header with a `CircleIconButton` back chevron. Screens with real form/card content override this per-screen via their own `<Stack.Screen options={{ headerTransparent: false, headerStyle: { backgroundColor: C.bg } }} />` — do this for any new screen that isn't a thin overlay on scrolling content.
+The root `Stack` (`src/app/_layout.tsx`) defaults every screen to a fully transparent floating header with a big `Chevron` back button. Screens with real form/card content override this per-screen via their own `<Stack.Screen options={{ headerTransparent: false, headerStyle: { backgroundColor: C.bg } }} />` — do this for any new screen that isn't a thin overlay on scrolling content.
 
 ## Key conventions
 

@@ -41,8 +41,6 @@ export default function SummaryScreen() {
   // The rats header holds at the top once the scroll reaches it, and nothing above it does. Past that
   // point a copy of it is laid over the top of the list (the one in the list is exactly under it), so
   // nothing follows the scroll frame by frame and there's nothing to lag or jump.
-  const ratsY = useRef(0);
-  const [stuck, setStuck] = useState(false);
   const savedRef = useRef(false);
   const [snackVisible, setSnackVisible] = useState(false);
   const [inviteVisible, setInviteVisible] = useState(false);
@@ -213,18 +211,13 @@ export default function SummaryScreen() {
       </Dropdown>
 
       <View style={st.scroll}>
-      <ScrollView style={st.scroll} contentContainerStyle={st.content} keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
-        onScroll={(e) => { const past = e.nativeEvent.contentOffset.y >= ratsY.current; if (past !== stuck) setStuck(past); }}>
+      {/* Pinned above the scroll: the rats stay exactly where they are, a set distance under the steps, however the page scrolls or bounces. */}
+      {anyAssigned && <View style={st.ratsHead}>{ratsBar}</View>}
+      <ScrollView style={st.scroll} contentContainerStyle={st.content} keyboardShouldPersistTaps="handled">
         {!anyAssigned && (
           <Text style={st.unassignedNote}>
             No items are assigned yet. Put them against a rat on the Assign tab and everyone&apos;s share shows up here.
           </Text>
-        )}
-        {/* Its own child of the scroll view so it can stick: it locks in once the scroll reaches it, with nothing above it held. */}
-        {anyAssigned && (
-            <View style={st.ratsHead} onLayout={(e) => { ratsY.current = e.nativeEvent.layout.y; }}>
-            {ratsBar}
-            </View>
         )}
         {anyAssigned && (
           <>
@@ -273,7 +266,6 @@ export default function SummaryScreen() {
           </>
         )}
       </ScrollView>
-      {anyAssigned && stuck && <View style={st.ratsStuck}>{ratsBar}</View>}
       </View>
 
       <View style={[st.footer, { flexDirection: 'row', gap: 10 }]}>
@@ -315,9 +307,8 @@ const st = StyleSheet.create({
   unassignedNote: { ...Type.note, color: C.textDim, paddingTop: Spacing.xl },
 
   // Held at the top once scrolled to; the page's own fill, so what scrolls under it doesn't show through.
-  ratsStuck: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, backgroundColor: C.bg, paddingHorizontal: Spacing.screen, paddingTop: 8, paddingBottom: 8, gap: 0 },
   // 10 (the list's gap) + 6 + 8 (its own top padding) = the 24 between sections on the Items tab.
-  ratsHead: { backgroundColor: C.bg, marginTop: 0, marginHorizontal: -Spacing.screen, paddingHorizontal: Spacing.screen, paddingTop: Spacing.xl, paddingBottom: 8, gap: 0 },
+  ratsHead: { backgroundColor: C.bg, paddingHorizontal: Spacing.screen, paddingTop: Spacing.xl, paddingBottom: 8, gap: 0 },
     // Narrower than the screen: a receipt is a slip, not a page.
   tag: { alignSelf: 'center', marginTop: 4 },
   showItems: { width: '100%', maxWidth: 360, alignSelf: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8, marginTop: Spacing.xxl - 18 },

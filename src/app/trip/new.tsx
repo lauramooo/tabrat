@@ -1,6 +1,6 @@
+import { PlusButton } from '@/components/design/CircleButtons';
 import { Avatar } from '@/components/Avatar';
-import { PressBtn } from '@/components/PressBtn';
-import { PlusCircleIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { TripTypeIcon } from '@/components/FigmaIcons';
 import { Stack, useRouter } from 'expo-router';
 import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useSubmitRat } from '@/components/AccountMatches';
 import { ScreenHeaderTitle } from '@/components/FlowSteps';
@@ -8,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, ChevronButton, CurrencyField, DateRangeField, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
+import { Button, Card, Chevron, CurrencyField, DateRangeField, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { CURRENCIES } from '@/constants/currencies';
@@ -36,7 +36,6 @@ export default function NewTripScreen() {
   const [myName, setMyName] = useState('');
   const [friendSearch, setFriendSearch] = useState('');
   const [friendDropOpen, setFriendDropOpen] = useState(false);
-  const [addPressed, setAddPressed] = useState(false);
   const [myBudget, setMyBudget] = useState('');
   const [groupBudget, setGroupBudget] = useState('');
   const [focusedMoneyField, setFocusedMoneyField] = useState<string | null>(null);
@@ -169,17 +168,9 @@ export default function NewTripScreen() {
             onSubmitEditing={() => submit(friendSearch)}
             returnKeyType="done"
             trailing={friendSearch.trim() ? (
-              <PressBtn
-                onPress={() => submit(friendSearch)}
-                onPressIn={() => setAddPressed(true)}
-                onPressOut={() => setAddPressed(false)}
-                hitSlop={8}
-                activeOpacity={0.7}
-              >
-                <PlusCircleIcon color={C.primary} size={ChevronSize.medium} strokeWidth={1.8} filled={addPressed} />
-              </PressBtn>
+              <PlusButton color={C.primary} strokeWidth={1.8} onPress={() => submit(friendSearch)} />
             ) : (
-              <ChevronButton open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
+              <Chevron open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
             )}
           />
           <Dropdown mode="inline" visible={showDrop} position={{ top: 4 }} onClose={() => setFriendDropOpen(false)}>

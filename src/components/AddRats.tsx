@@ -20,8 +20,8 @@ const MAX_RECENTS = 10;
  * a friend, an account by @username, or a guest by name), then the rats on the bill, ticked (tap one to
  * take them off — you too), then faded suggestions from the rats on your recent bills and groups (tap
  * one to add them, and they get the tick). Puts the device user on a new bill, and makes them the payer
- * if no one is yet. At the top of the Assign step. Must sit in a KeyboardAwareScrollView with
- * `revealBelow={DROPDOWN_REVEAL}`, for the list under the search.
+ * if no one is yet. At the top of the Assign step, pinned above the page's scroll (never inside it, so it can't move
+ * as the page scrolls); the list under the search opens in place and pushes the page down.
  */
 export function AddRats({ colorIndex, onChange }: {
   /** Each chip's colour; the position in the list (the device user first) when left out. */

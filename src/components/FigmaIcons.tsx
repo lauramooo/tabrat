@@ -13,18 +13,6 @@ function lineWidth(weight: number | undefined, box: number, size: number) {
   return weight ? (weight * box) / size : 1.3;
 }
 
-export function BackCircleIcon({
-  color = '#141B34', size = 22, filled = false, fillColor = '#F7D76A',
-}: { color?: string; size?: number; filled?: boolean; fillColor?: string }) {
-  const { width, height } = sizeFor(15, 15, size);
-  return (
-    <Svg width={width} height={height} viewBox="0 0 15 15" fill="none">
-      <Path d="M7.32959 14.0094C11.0187 14.0094 14.0093 11.0188 14.0093 7.32971C14.0093 3.64062 11.0187 0.650024 7.32959 0.650024C3.6405 0.650024 0.649902 3.64062 0.649902 7.32971C0.649902 11.0188 3.6405 14.0094 7.32959 14.0094Z" fill={filled ? fillColor : 'none'} stroke={color} strokeWidth={1.3} />
-      <Path d="M8.33154 10.0016C8.33154 10.0016 6.32764 8.03375 6.32764 7.32971C6.32764 6.6256 8.33154 4.65784 8.33154 4.65784" stroke={color} strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" />
-    </Svg>
-  );
-}
-
 export function CloseCircleIcon({
   color = '#141B34', size = 22, filled = false, fillColor = '#F7D76A',
 }: { color?: string; size?: number; filled?: boolean; fillColor?: string }) {

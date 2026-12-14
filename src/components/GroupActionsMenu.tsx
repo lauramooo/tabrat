@@ -2,7 +2,8 @@ import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressBtn } from '@/components/PressBtn';
-import { CheckCircleIcon, MoreIcon, PencilIcon, ReopenIcon, SendIcon, TrashIcon } from '@/components/FigmaIcons';
+import { MoreIcon, PencilIcon, ReopenIcon, SendIcon, TrashIcon } from '@/components/FigmaIcons';
+import { CheckMark } from '@/components/design/CircleButtons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { Text } from '@/components/design/Text';
@@ -53,7 +54,7 @@ export function GroupActionsMenu({ visible, onDismiss, closeLabel, closed, onEdi
             </PressBtn>
           ) : (
             <PressBtn style={s.row} onPress={pick(onCloseGroup)} activeOpacity={0.6}>
-              <CheckCircleIcon color={C.textSub} size={17} />
+              <CheckMark selected={false} color={C.textSub} />
               <Text style={s.rowText}>{closeLabel}</Text>
             </PressBtn>
           )}

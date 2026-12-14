@@ -7,7 +7,7 @@ import {
   ActionSheetIOS, Alert, Image, PanResponder, Platform,
   StyleSheet, View,
 } from 'react-native';
-import { Button, ChevronSize, CircleIconButton, ConfirmModal } from '@/components/design';
+import { Button, ChevronSize, CloseButton, ConfirmModal } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -48,7 +48,7 @@ const B = 28;   // bracket width/height
 const BI = 4;   // inset from crop box corner
 
 // The close X beside the photo: its width and the gap to it, kept out of the photo's room.
-const CLEAR_W = 22;
+const CLEAR_W = ChevronSize.medium;
 const CLEAR_GAP = 10;
 // The photo and its X take this share of the column's width.
 const PHOTO_COLUMN = 0.85;
@@ -560,7 +560,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
                 )}
               </View>
               <View style={styles.imageClearBtn}>
-                <CircleIconButton variant="close" size={CLEAR_W} color={C.text} onPress={clearImage} />
+                <CloseButton size="medium" accessibilityLabel="Remove photo" onPress={clearImage} />
               </View>
             </View>
           </View>

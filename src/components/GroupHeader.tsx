@@ -1,6 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
-import { ChevronSize, CircleIconButton } from '@/components/design';
+import { Chevron } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { Type } from '@/constants/typography';
 
@@ -12,10 +12,10 @@ export function HeaderMonthPicker({ label, onPrev, onNext, nextDisabled, color }
 }) {
   return (
     <View style={s.monthRow}>
-      <CircleIconButton variant="back" size={ChevronSize.medium} color={color} onPress={onPrev} hitSlop={10} />
+      <Chevron direction="left" color={color} accessibilityLabel="Previous" onPress={onPrev} />
       <Text style={[s.date, { color }]}>{label}</Text>
-      <CircleIconButton variant="back" size={ChevronSize.medium} color={color} onPress={onNext}
-        disabled={nextDisabled} hitSlop={10} style={[{ transform: [{ rotate: '180deg' }] }, nextDisabled && { opacity: 0.35 }]} />
+      <Chevron direction="right" color={color} accessibilityLabel="Next" onPress={onNext}
+        disabled={nextDisabled} style={nextDisabled && { opacity: 0.35 }} />
     </View>
   );
 }

@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement } from 'react';
 import { Modal, Pressable, StyleSheet, TextStyle, View } from 'react-native';
-import { CircleIconButton } from './CircleIconButton';
+import { CloseButton } from './CircleButtons';
 import { ModalBackdrop } from './ModalBackdrop';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
@@ -45,7 +45,7 @@ export function CenteredModal({
         <View style={s.headerRow}>
           <View style={{ flex: 1 }}>{tightenTitleLineHeight(title)}</View>
           {showClose && (
-            <CircleIconButton variant="close" size={22} color={C.text} onPress={onClose} />
+            <CloseButton onPress={onClose} />
           )}
         </View>
       )}
