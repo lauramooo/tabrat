@@ -40,7 +40,6 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
   onPressPerson: (name: string) => void;
 }) {
   const [sharing, setSharing] = useState(false);
-  const isMe = (name: string) => !!myName && sameName(name, myName);
 
   return (
     <View style={s.list}>
@@ -56,7 +55,7 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
         {people.map((person, i) => (
           <PressBtn key={person} style={s.person} onPress={() => { selectionHaptic(); onPressPerson(person); }} activeOpacity={0.6} noShadow>
             <Avatar name={person} index={i} size={72} />
-            <Text style={s.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{isMe(person) ? `${person} (you)` : person}</Text>
+            <Text style={s.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{person}</Text>
             <BalanceChip balance={receipts[person]?.balance ?? 0} currency={currency} style={s.chip} />
           </PressBtn>
         ))}

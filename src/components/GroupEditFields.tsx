@@ -78,7 +78,7 @@ export function RatsField({ names, onChange, myName, links }: {
             onSubmitEditing={() => submit(query)}
             returnKeyType="done"
             trailing={query.trim() ? (
-              <PlusButton color={C.primary} strokeWidth={1.8} onPress={() => submit(query)} />
+              <PlusButton color={C.primary} onPress={() => submit(query)} />
             ) : (
               <Chevron open={open} onPress={() => setOpen((o) => !o)} />
             )}

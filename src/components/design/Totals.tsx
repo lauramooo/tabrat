@@ -70,7 +70,7 @@ const s = StyleSheet.create({
   monoTotal: { fontFamily: 'DMMono_500Medium', fontSize: 14, lineHeight: 21, textTransform: 'uppercase' },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingVertical: 2 },
   // Set exactly like the Items tab's bill breakdown: the name in the body weight, the figure like a line item's price.
-  label: { ...Type.cardDesc, color: C.text, flexShrink: 1 },
+  label: { ...Type.lineItem, color: C.text, flexShrink: 1 },
   value: { ...Type.cardTitle, color: C.text },
   // The word and the figure are one statement, so they're set in one type and sat on one line —
   // bottom-aligned rather than centred, which at this size is what puts them on a shared baseline

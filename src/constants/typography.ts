@@ -13,6 +13,9 @@ export const Type = {
   fieldLabel:   { fontFamily: 'Poppins_600SemiBold', fontSize: 13, letterSpacing: 0.8 },
   cardTitle:    { fontFamily: 'Poppins_700Bold',     fontSize: 14 },
   cardDesc:     { fontFamily: 'Poppins_400Regular',  fontSize: 14 },
+  // A line on a bill — an item, a charge, a rat's row in the pop-ups that edit them (Items, Assign, Pay): the size of
+  // `cardDesc` a step heavier, so what's being split reads over the muted text round it.
+  lineItem:     { fontFamily: 'Poppins_500Medium',   fontSize: 14 },
   // Placeholder / empty-state text ("Nothing here yet", "No expenses yet…", "Set a payer…") — one
   // token so every placeholder on the trip/home Dashboard and Expenses tabs matches. Use with C.textDim.
   note:         { fontFamily: 'Poppins_400Regular',  fontSize: 14 },

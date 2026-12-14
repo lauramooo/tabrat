@@ -127,7 +127,7 @@ export default function NewHomeScreen() {
             onSubmitEditing={() => submit(friendSearch)}
             returnKeyType="done"
             trailing={friendSearch.trim() ? (
-              <PlusButton color={C.primary} strokeWidth={1.8} onPress={() => submit(friendSearch)} />
+              <PlusButton color={C.primary} onPress={() => submit(friendSearch)} />
             ) : (
               <Chevron open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
             )}

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import { STROKE } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 
 // Every menu icon is drawn with this line weight, whatever its artboard.
-const WEIGHT = 1.8;
+const WEIGHT = STROKE;
 // The inset of the pills inside the bar — `s.bar`'s padding, named so the pill width can allow for it.
 const BAR_PADDING = 4;
 

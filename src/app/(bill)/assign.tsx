@@ -3,10 +3,11 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AddRats } from '@/components/AddRats';
-import { Button, Card, FieldLabel, ChevronSize, Chevron, DROPDOWN_REVEAL, HELPER_GAP, HelperText, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
+import { Button, Card, DetailsToggle, FieldLabel, ChevronSize, Chevron, DROPDOWN_REVEAL, HELPER_GAP, HelperText, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
 import { BillHeader, BillSheet, BillSwipe, FlowSteps, ReceiptButton, ScanReceiptButton } from '@/components/FlowSteps';
 import { WalletPaidIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
+import { RATS_HEAD, RATS_HEAD_GAP } from '@/components/RatBubbles';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -117,6 +118,8 @@ export default function AssignScreen() {
   // so the items themselves aren't shown. It always opens by item.
   const allIds = people.map((p) => p.id);
   const [mode, setMode] = useState<SplitMode>('item');
+  // How it's split is one question most bills never need: it stays folded away under More options.
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const pickMode = (next: SplitMode) => {
     if (next === mode) return;
     setExpanded(new Set());
@@ -158,12 +161,17 @@ export default function AssignScreen() {
       <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} style={styles.scroll} keyboardShouldPersistTaps="handled">
 
       <View style={styles.modeSection}>
-        <FieldLabel>HOW WILL IT BE SPLIT?</FieldLabel>
-        <View style={styles.modeRow}>
-          {SPLIT_MODES.map((m) => (
-            <PersonChip key={m.value} black name={m.label} index={0} selected={mode === m.value} onPress={() => { selectionHaptic(); pickMode(m.value); }} />
-          ))}
-        </View>
+        <DetailsToggle noun="options" open={optionsOpen} onPress={() => setOptionsOpen((o) => !o)} />
+        {optionsOpen && (
+          <View style={styles.modeOptions}>
+            <FieldLabel>HOW WILL IT BE SPLIT?</FieldLabel>
+            <View style={styles.modeRow}>
+              {SPLIT_MODES.map((m) => (
+                <PersonChip key={m.value} black name={m.label} index={0} selected={mode === m.value} onPress={() => { selectionHaptic(); pickMode(m.value); }} />
+              ))}
+            </View>
+          </View>
+        )}
       </View>
 
       {mode === 'even' ? (
@@ -310,11 +318,12 @@ export default function AssignScreen() {
 }
 
 const styles = StyleSheet.create({
-  ratsSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.xl },
+  ratsSection: { ...RATS_HEAD },
   // The split's two chips, over the progress bar.
-  modeSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.xxl },
+  modeSection: { paddingHorizontal: Spacing.screen, paddingTop: RATS_HEAD_GAP },
+  modeOptions: { marginTop: Spacing.md },
   modeRow: { flexDirection: 'row', gap: 8 },
-  itemsSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.xxl },
+  itemsSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.lg },
   evenNote: { paddingHorizontal: Spacing.screen },
   progressSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: 10 },
 
@@ -323,7 +332,7 @@ const styles = StyleSheet.create({
   card: { gap: 10 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
   nameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  itemName: { color: C.text, ...Type.cardDesc },
+  itemName: { color: C.text, ...Type.lineItem },
   itemModifiers: { color: C.textDim, ...Type.caption, marginTop: 2 },
   itemPrice: { color: C.text, ...Type.cardTitle },
   qtyChip: { backgroundColor: C.tripBg, borderRadius: 999, paddingHorizontal: 6, marginVertical: -4, flexShrink: 0 },

@@ -26,6 +26,15 @@ import { sameName, useMyName } from '@/utils/sortPeople';
 export type BillSplit = PersonSplit & { giftNote?: string; giftDelta?: number };
 
 /** The open bill's split for each person (me first), before gifts and after. */
+/**
+ * A rat's colour on this bill: their place in the order they were added — the order Assign colours them in. The splits
+ * are sorted (you first, then A to Z), so their own positions would colour the same rat differently from one tab to the next.
+ */
+export function useRatColor() {
+  const people = useSplitStore((s) => s.people);
+  return (id: string) => Math.max(people.findIndex((p) => p.id === id), 0);
+}
+
 export function useBillSplits() {
   const { items, people, tax, tip, extraCharges, coveredPeople, coveredBy } = useSplitStore();
   const extraTotal = chargesTotal(extraCharges);
@@ -332,10 +341,11 @@ export function PersonBillReceipt({ split, index, restaurantName, date, payers =
 /** A rat with nothing on their name: no items, and nothing covered for anyone either. */
 const noItems = (s: BillSplit) => s.itemShares.length === 0 && Math.abs(s.total) < 0.005;
 
-export function ShareCardContent({ splits, total, restaurantName, date, mode, colorOffset = 0, joinCode, afterHeader }: {
-  splits: BillSplit[]; total: number; restaurantName?: string; date?: string; mode: 'short' | 'full'; colorOffset?: number; joinCode?: string; afterHeader?: React.ReactNode;
+export function ShareCardContent({ splits, total, restaurantName, date, mode, joinCode, afterHeader }: {
+  splits: BillSplit[]; total: number; restaurantName?: string; date?: string; mode: 'short' | 'full'; joinCode?: string; afterHeader?: React.ReactNode;
 }) {
   const { items, people, extraCharges } = useSplitStore();
+  const colorOf = useRatColor();
   // Everyone on everything: itemising it under each name prints the same bill four times over, so
   // the full card names what everyone pays and then shows the bill once, divided at the bottom.
   const even = isEvenSplit(items, people, extraCharges);
@@ -350,7 +360,7 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, co
               hairlines inside a section, so where one rat ends and the next begins is plain. */}
           {i > 0 && mode === 'full' && !even && <View style={st.ratRule} />}
           <View style={shareCardStyles.row}>
-            <Avatar name={s.person.name} index={colorOffset + i} size={32} twoLetter />
+            <Avatar name={s.person.name} index={colorOf(s.person.id)} size={32} twoLetter />
             <Text style={[st.monoName, st.personName, !(mode === 'short' || even || noItems(s)) && { flex: 1 }]} numberOfLines={1}>{s.person.name}</Text>
             {noItems(s) ? (
               // Said in words, not as a line that dots its way to $0.00.
@@ -446,6 +456,7 @@ function useBillCode(generate = false) {
 export function BillShareModal({ personId, initialKey, onClose }: { personId?: string; initialKey?: ShareMode; onClose: () => void }) {
   const { restaurantName, receiptDate, items, people, tax, tip, paidBy, extraCharges, coveredPeople, coveredBy } = useSplitStore();
   const all = useBillSplits();
+  const colorOf = useRatColor();
   const at = all.splits.findIndex((s) => s.person.id === personId);
   const splits = at < 0 ? all.splits : [all.splits[at]];
   const total = at < 0 ? all.total : splits[0].total;
@@ -474,8 +485,8 @@ export function BillShareModal({ personId, initialKey, onClose }: { personId?: s
         key: m,
         label: m === 'short' ? 'Short' : 'Full',
         content: onePerson
-          ? <PersonBillReceipt split={splits[0]} index={at} restaurantName={name} date={date ? fmtDate(date) || date : undefined} payers={payers} billTotal={all.total} joinCode={code} />
-          : <ShareCardContent splits={splits} total={total} restaurantName={name} date={date} mode={m} colorOffset={Math.max(at, 0)} joinCode={code} />,
+          ? <PersonBillReceipt split={splits[0]} index={colorOf(splits[0].person.id)} restaurantName={name} date={date ? fmtDate(date) || date : undefined} payers={payers} billTotal={all.total} joinCode={code} />
+          : <ShareCardContent splits={splits} total={total} restaurantName={name} date={date} mode={m} joinCode={code} />,
         text: splitsAsText(splits, total, m, extraCharges, even, name, date),
       }))}
       extra={!!code && <TabCodeRow code={code} />}

@@ -51,7 +51,8 @@ export function Chevron({
   const px = ChevronSize[size];
   const draw = (pressed: boolean) => {
     const props = {
-      color: color ?? (onDark && !pressed ? C.bg : C.text),
+      // The stroke is the same held or not (light on a black button); only the fill turns yellow.
+      color: color ?? (onDark ? C.bg : C.text),
       size: px, filled: pressed || !!restFill, fillColor: pressed ? C.yellow : restFill ?? C.yellow,
     };
     // Left and right are the up and down chevrons turned a quarter, as the calendar has always drawn them.
@@ -107,30 +108,34 @@ export function CloseButton({
  * and "done" (`selected={false}`, any `color`). `fillColor` is for a status mark with its own fill, e.g. the green tick
  * beside a validation message. `ring` is the empty ring of an option that isn't chosen, with no tick in it.
  */
-export function CheckMark({ size = 'medium', selected = true, ring, color = C.text, fillColor = C.yellow }: {
+export function CheckMark({ size = 'medium', selected = true, ring, color = C.text, fillColor = C.yellow, pressed }: {
   size?: ChevronSizeName; selected?: boolean; ring?: boolean; color?: string; fillColor?: string;
+  /** Set by a Button that holds it as its icon: the tick keeps its stroke and fills yellow while the button is held. */
+  pressed?: boolean;
 }) {
   if (ring) return <CircleIcon size={ChevronSize[size]} color={color} />;
-  return <CheckCircleIcon size={ChevronSize[size]} color={color} filled={selected} fillColor={fillColor} />;
+  return <CheckCircleIcon size={ChevronSize[size]} color={color} filled={selected || !!pressed} fillColor={fillColor} />;
 }
 
 /**
  * The app's one add: the plus in a circle, always medium (20). Give it `onPress` and it is its own button, filling
  * yellow while held; without, it is only drawn, as the icon of a Button or a row that is itself the button.
  */
-export function PlusButton({ color = C.text, strokeWidth, onPress, disabled, hitSlop, style, accessibilityLabel }: {
-  color?: string; strokeWidth?: number;
+export function PlusButton({ color = C.text, pressed: pressedProp = false, onPress, disabled, hitSlop, style, accessibilityLabel }: {
+  color?: string;
+  /** Set by a Button that holds it as its icon: the plus keeps its stroke and fills yellow while the button is held. */
+  pressed?: boolean;
   onPress?: () => void; disabled?: boolean; hitSlop?: number; style?: StyleProp<ViewStyle>; accessibilityLabel?: string;
 }) {
   const px = ChevronSize.medium;
-  if (!onPress) return <PlusCircleIcon color={color} size={px} strokeWidth={strokeWidth} />;
+  if (!onPress) return <PlusCircleIcon color={color} size={px} filled={pressedProp} fillColor={C.yellow} />;
   return (
     <PressBtn
       onPress={onPress} disabled={disabled} noShadow activeOpacity={1} hitSlop={hitSlop ?? slopFor(px)}
       accessibilityLabel={accessibilityLabel} style={style}
     >
       {({ pressed }: { pressed: boolean }) => (
-        <PlusCircleIcon color={color} size={px} strokeWidth={strokeWidth} filled={pressed} fillColor={C.yellow} />
+        <PlusCircleIcon color={color} size={px} filled={pressed} fillColor={C.yellow} />
       )}
     </PressBtn>
   );

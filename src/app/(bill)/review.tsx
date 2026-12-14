@@ -959,7 +959,7 @@ const s = StyleSheet.create({
   // What a charge is called is set exactly like LINE ITEMS over the items: these are the names of
   // parts of the bill, not entries in it — the figure beside each is the entry. Their rows sit
   // close together, since the whole block is one short list of what's already been charged.
-  chargeName: { color: C.text, ...Type.cardDesc, flexShrink: 1 },
+  chargeName: { color: C.text, ...Type.lineItem, flexShrink: 1 },
   // Set exactly like a line item's price.
   chargeValue: { color: C.text, ...Type.cardTitle, textAlign: 'right' },
   tipAmount: { height: 36, alignItems: 'flex-end', justifyContent: 'center' },
@@ -1014,9 +1014,9 @@ const s = StyleSheet.create({
   combineRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, padding: Spacing.md, backgroundColor: C.card, borderRadius: Radius.sm, borderWidth: 2, borderColor: 'transparent' },
   // The same size as the Split tab's copy of these rows (assign.tsx) and the person rows on
   // Summary, over the same muted `caption` line. The bill is one list of items read across three
-  // screens, so it can't change size between them. The name itself is set in the body weight —
-  // on a page that's nothing but item names, bolding every one of them emphasises nothing.
-  itemName: { flex: 1, color: C.text, ...Type.cardDesc },
+  // screens, so it can't change size between them. The name is a medium weight: a step over the muted lines round it,
+  // short of the bold the price has.
+  itemName: { flex: 1, color: C.text, ...Type.lineItem },
   qtyChip: { backgroundColor: C.tripBg, borderRadius: 999, paddingHorizontal: 6, marginVertical: -4, flexShrink: 0 },
   qtyChipText: { color: C.tripFg, ...Type.pillLabel, lineHeight: 18 },
   itemPrice: { color: C.text, ...Type.cardTitle, minWidth: 52, textAlign: 'right' },
@@ -1056,7 +1056,7 @@ const s = StyleSheet.create({
   mathNote: { ...Type.cardDesc, color: C.textDim },
   toggleText: { ...Type.fieldLabel, color: C.textSub },
   tightLabel: { marginBottom: -6 },
-  itemOptionName: { flex: 1, color: C.text, ...Type.cardDesc },
+  itemOptionName: { flex: 1, color: C.text, ...Type.lineItem },
   itemOptionPrice: { color: C.text, ...Type.cardTitle, minWidth: 52, textAlign: 'right' },
   modalInput: {},
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },

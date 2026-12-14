@@ -337,20 +337,23 @@ export function ReceiptButton() {
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)} onDismiss={goScan}>
         <ModalBackdrop style={styles.receiptOverlay} onPress={() => setOpen(false)}>
           {/* Held invisible until the photo's shape is known, so it doesn't jump from a guess to its size. */}
-          <Pressable style={{ alignItems: 'center', gap: Spacing.md, opacity: photo ? 1 : 0 }} onPress={() => {}}>
+          <View style={styles.receiptStage}>
+          <Pressable style={{ alignItems: 'center', opacity: photo ? 1 : 0 }} onPress={() => {}}>
             {/* The photo at its own shape, edge to edge: nothing dark round it. */}
             <View style={fit && { width: fit.w, height: fit.h }}>
               <Image source={{ uri: receiptUri }} style={styles.receiptImage} resizeMode="cover" />
               <CloseButton restFill={C.white} onPress={() => setOpen(false)} style={styles.receiptClose} />
             </View>
-            {/* Scanning it again starts from here, on the Items tab: under the photo, as wide as the screen's margins. */}
-            <View style={[styles.rescanBtn, { width: win.width - Spacing.screen * 2 }]}>
-              <Button variant="primary" size="big" label="Rescan receipt" icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
-                onPress={() => { lightHaptic(); rescan('again'); }} style={{ flex: 1 }} />
-              <Button variant="secondary" size="big" label="Change receipt"
-                onPress={() => { lightHaptic(); rescan('change'); }} style={{ flex: 1 }} />
-            </View>
           </Pressable>
+          </View>
+          {/* Scanning it again starts from here, on the Items tab. The pop-up's buttons take the place of the page's own
+              footer (Pay, the receipt button), which this solid strip covers, so the two sets never show together. */}
+          <View style={[styles.rescanFooter, { paddingBottom: insets.bottom + 16 }]}>
+            <Button variant="primary" size="big" label="Rescan receipt" icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
+              onPress={() => { lightHaptic(); rescan('again'); }} style={{ flex: 1 }} />
+            <Button variant="secondary" size="big" label="Change receipt"
+              onPress={() => { lightHaptic(); rescan('change'); }} style={{ flex: 1 }} />
+          </View>
         </ModalBackdrop>
       </Modal>
     </>
@@ -566,8 +569,10 @@ const styles = StyleSheet.create({
   receiptWrap: { width: RECEIPT_BTN, height: RECEIPT_BTN },
   receiptBtn: { width: RECEIPT_BTN, height: RECEIPT_BTN, borderRadius: RECEIPT_BTN / 2, backgroundColor: C.billBg, borderWidth: 1.5, borderColor: C.text, justifyContent: 'center', alignItems: 'center' },
   receiptPulse: { position: 'absolute', width: RECEIPT_BTN * 1.3, height: RECEIPT_BTN * 1.3, borderRadius: RECEIPT_BTN, left: -RECEIPT_BTN * 0.15, top: -RECEIPT_BTN * 0.15, backgroundColor: C.yellow },
-  receiptOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  rescanBtn: { flexDirection: 'row', gap: Spacing.md },
+  receiptOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
+  receiptStage: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  // The page's footer is padded 16 round and 8 on top; the strip is the page's cream under the same dim as the rest.
+  rescanFooter: { flexDirection: 'row', gap: Spacing.md, paddingHorizontal: Spacing.screen, paddingTop: 8, backgroundColor: '#8C8A83' },
   receiptClose: { position: 'absolute', top: 8, right: 8, zIndex: 10 },
   receiptImage: { width: '100%', height: '100%' },
   receiptEmpty: { height: 200, justifyContent: 'center', alignItems: 'center' },
