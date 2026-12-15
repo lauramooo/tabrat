@@ -140,7 +140,9 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
   const [groupPos, setGroupPos] = useState({ x: 0, y: 0 });
   const [photoPos, setPhotoPos] = useState({ x: 0, y: 0 });
   const [imgSize, setImgSize] = useState({ w: 1, h: 1 });
-  const [cropBox, setCropBox] = useState({ x: 0, y: 0, w: 100, h: 100 });
+  // Where the crop box is, as fractions of the photo as shown: a layout pass that resizes the photo (the image
+  // reporting its size, the room changing) carries the box with it, instead of leaving it where it was in points.
+  const [cropFrac, setCropFrac] = useState({ x: 0, y: 0, w: 1, h: 1 });
   const [cropReady, setCropReady] = useState(false);
   // The browser couldn't decode the picked photo — say so instead of showing an empty dark frame.
   const [photoFailed, setPhotoFailed] = useState(false);
@@ -158,10 +160,18 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
     ? computeBounds(Math.max(1, areaSize.w * PHOTO_COLUMN - CLEAR_W - CLEAR_GAP), areaSize.h, imgSize.w, imgSize.h)
     : null;
 
-  const cropBoxRef = useRef(cropBox);
-  cropBoxRef.current = cropBox;
   const boundsRef = useRef(bounds);
   boundsRef.current = bounds;
+  const cropBox = bounds.displayW > 0
+    ? { x: bounds.offsetX + cropFrac.x * bounds.displayW, y: bounds.offsetY + cropFrac.y * bounds.displayH, w: cropFrac.w * bounds.displayW, h: cropFrac.h * bounds.displayH }
+    : { x: 0, y: 0, w: 100, h: 100 };
+  const cropBoxRef = useRef(cropBox);
+  cropBoxRef.current = cropBox;
+  const setCropBox = (b: { x: number; y: number; w: number; h: number }) => {
+    const { offsetX, offsetY, displayW, displayH } = boundsRef.current;
+    if (displayW <= 0 || displayH <= 0) return;
+    setCropFrac({ x: (b.x - offsetX) / displayW, y: (b.y - offsetY) / displayH, w: b.w / displayW, h: b.h / displayH });
+  };
   const imgSizeRef = useRef(imgSize);
   imgSizeRef.current = imgSize;
 
@@ -189,11 +199,11 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
   // even if a later layout pass (e.g. during scanning) recomputes containerSize/imgSize.
   useEffect(() => {
     if (userAdjustedCrop) return;
-    const { displayW, displayH, offsetX, offsetY } = computeBounds(
+    const { displayW, displayH } = computeBounds(
       containerSize.w, containerSize.h, imgSize.w, imgSize.h,
     );
     if (displayW > 0 && displayH > 0) {
-      setCropBox({ x: offsetX, y: offsetY, w: displayW, h: displayH });
+      setCropFrac({ x: 0, y: 0, w: 1, h: 1 });
       setCropReady(true);
     }
   }, [containerSize.w, containerSize.h, imgSize.w, imgSize.h, userAdjustedCrop]);
@@ -204,8 +214,13 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
       let start = { x: 0, y: 0, w: 0, h: 0 };
       return PanResponder.create({
         onStartShouldSetPanResponder: () => true,
-        onPanResponderGrant: () => { start = { ...cropBoxRef.current }; setUserAdjustedCrop(true); },
+        // Once a handle has the touch, nothing (the page's scroll, the tab swipe) gets to take it away mid-drag.
+        onPanResponderTerminationRequest: () => false,
+        onShouldBlockNativeResponder: () => true,
+        onPanResponderGrant: () => { start = { ...cropBoxRef.current }; },
         onPanResponderMove: (_, { dx, dy }) => {
+          // Only a real drag counts as adjusting; a tap on a handle leaves the full-photo default alone.
+          if (Math.abs(dx) + Math.abs(dy) > 2) setUserAdjustedCrop(true);
           const { offsetX: ox, offsetY: oy, displayW: dw, displayH: dh } = boundsRef.current;
           const { x, y, w, h } = start;
           switch (corner) {
@@ -549,7 +564,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
                     <View pointerEvents="none" style={[styles.shade, { top: cropBox.y, left: cropBox.x + cropBox.w, right: 0, height: cropBox.h }]} />
                     <View pointerEvents="none" style={[styles.cropBorder, { top: cropBox.y, left: cropBox.x, width: cropBox.w, height: cropBox.h }]} />
                     {brackets.map(({ key, pan, top, left, bTop, bRight, bBottom, bLeft }) => (
-                      <View key={key} {...pan.panHandlers} style={[styles.bracket, { top, left, borderTopWidth: bTop, borderRightWidth: bRight, borderBottomWidth: bBottom, borderLeftWidth: bLeft }]} />
+                      <View key={key} {...pan.panHandlers} hitSlop={{ top: 14, left: 14, right: 14, bottom: 14 }} style={[styles.bracket, { top, left, borderTopWidth: bTop, borderRightWidth: bRight, borderBottomWidth: bBottom, borderLeftWidth: bLeft }]} />
                     ))}
                   </>
                 )}

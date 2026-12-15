@@ -1,54 +1,27 @@
-import { forwardRef, useCallback, useState } from 'react';
-import { StyleProp, TextInputProps, TextStyle } from 'react-native';
-import { C } from '@/constants/colors';
-import { Type } from '@/constants/typography';
-import { InputMetrics } from '@/constants/spacing';
+import { forwardRef, useCallback } from 'react';
+import { TextInputProps } from 'react-native';
 import { applyTextShortcuts } from '@/utils/text';
+import { AppInput } from './AppInput';
 import { TextInput } from './Text';
 import { plainFields } from './KeyboardAwareScrollView';
 
-const BORDER_WIDTH = 1.5;
-
-export const Input = forwardRef<TextInput, TextInputProps & {
-  style?: StyleProp<TextStyle>;
-  /** White fill with a gray stroke (sign-up), in place of the gray fill. */
-  outlined?: boolean;
+/** `AppInput` plus the app's text shortcuts, a "done" key by default, and the scroll-area bookkeeping. */
+export const Input = forwardRef<TextInput, React.ComponentProps<typeof AppInput> & {
   /** A list of matches opens under this field (a search): the page keeps room for it when scrolling to the field. */
   suggests?: boolean;
 }>(
-  function Input({ style, outlined, suggests, onFocus, onBlur, onChangeText, placeholderTextColor, returnKeyType, ...props }, ref) {
-    const [focused, setFocused] = useState(false);
+  function Input({ suggests, onChangeText, returnKeyType, ...props }, ref) {
     const setRef = useCallback((node: TextInput | null) => {
       if (node && !suggests) plainFields.add(node);
       if (typeof ref === 'function') ref(node); else if (ref) ref.current = node;
     }, [ref, suggests]);
     return (
-      <TextInput
+      <AppInput
         ref={setRef}
-        placeholderTextColor={placeholderTextColor ?? C.textDim}
-        // Every text field gets a clear "done" key on the keyboard by default rather than each
-        // screen having to remember to set it (and some not) — pass returnKeyType explicitly only
-        // when a field genuinely needs something else (e.g. "next" to chain to another field).
+        // Every text field gets a clear "done" key on the keyboard by default — pass returnKeyType
+        // explicitly only when a field genuinely needs something else.
         returnKeyType={returnKeyType ?? 'done'}
-        onFocus={(e) => { setFocused(true); onFocus?.(e); }}
-        onBlur={(e) => { setFocused(false); onBlur?.(e); }}
         onChangeText={onChangeText ? (text) => onChangeText(applyTextShortcuts(text)) : undefined}
-        style={[
-          {
-            backgroundColor: outlined ? C.white : C.card,
-            borderRadius: InputMetrics.radius,
-            height: InputMetrics.height,
-            minHeight: InputMetrics.height,
-            flexShrink: 0,
-            paddingHorizontal: 14,
-            textAlignVertical: 'center',
-            color: C.text,
-            ...Type.bodySmall,
-            borderWidth: BORDER_WIDTH,
-            borderColor: focused ? C.text : outlined ? C.card : 'transparent',
-          },
-          style,
-        ]}
         {...props}
       />
     );

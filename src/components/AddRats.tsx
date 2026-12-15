@@ -5,7 +5,8 @@ import { Avatar } from '@/components/Avatar';
 import { RatBubble } from '@/components/RatBubble';
 import { BUBBLE_ROW_TOP } from '@/components/RatBubbles';
 import { Dropdown, DropdownRow, FieldLabel } from '@/components/design';
-import { Text, TextInput } from '@/components/design/Text';
+import { Text, type TextInput } from '@/components/design/Text';
+import { AppInput } from '@/components/design/AppInput';
 import { C } from '@/constants/colors';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -141,8 +142,7 @@ export function AddRats({ colorIndex, onChange }: {
           ))}
         </ScrollView>
         {adding && (
-          <View style={s.addField}>
-            <TextInput
+          <AppInput
               ref={inputRef}
               autoFocus
               value={search}
@@ -155,9 +155,8 @@ export function AddRats({ colorIndex, onChange }: {
               returnKeyType="done"
               // Picking a row closes the list; an empty field folds away.
               onBlur={() => setTimeout(() => { setDropOpen(false); if (!search.trim()) setAdding(false); }, 150)}
-              style={s.addInput}
+              style={s.addField}
             />
-          </View>
         )}
       </View>
 
@@ -186,10 +185,8 @@ const s = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 0, marginHorizontal: -Spacing.screen },
   row: { paddingHorizontal: Spacing.screen, paddingTop: BUBBLE_ROW_TOP, gap: 4 },
   addField: {
-    marginTop: 10, paddingHorizontal: 13, height: InputMetrics.height,
-    justifyContent: 'center', borderRadius: 999, borderWidth: 1.5, borderColor: C.textDim, borderStyle: 'dashed',
+    marginTop: 10, paddingHorizontal: 13, backgroundColor: 'transparent',
+    borderRadius: 999, borderWidth: 1.5, borderColor: C.textDim, borderStyle: 'dashed',
   },
-  // The same type as every other text field, so what's typed and the placeholder look like theirs.
-  addInput: { padding: 0, margin: 0, height: '100%', color: C.text, ...Type.bodySmall },
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 10 },
 });

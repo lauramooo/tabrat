@@ -11,7 +11,8 @@ import { Type } from '@/constants/typography';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { lightHaptic, mediumHaptic } from '@/utils/haptics';
-import { Text, TextInput } from '@/components/design/Text';
+import { Text, type TextInput } from '@/components/design/Text';
+import { AppInput } from '@/components/design/AppInput';
 
 export default function HomeEditCategoriesScreen() {
   const router = useRouter();
@@ -59,7 +60,7 @@ export default function HomeEditCategoriesScreen() {
                 {i > 0 && <Divider />}
                 <View style={s.catRow}>
                   {editingCat === cat ? (
-                    <TextInput
+                    <AppInput
                       style={s.catEditInput}
                       value={editValue}
                       onChangeText={setEditValue}
@@ -152,7 +153,7 @@ const s = StyleSheet.create({
   card: { overflow: 'hidden' },
   catRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 13 },
   catName: { flex: 1, ...Type.labelMedium, color: C.text },
-  catEditInput: { flex: 1, minWidth: 0, ...Type.bodySmall, color: C.text, padding: 0, borderBottomWidth: 1.5, borderBottomColor: C.primary, paddingBottom: 2 },
+  catEditInput: { flex: 1, minWidth: 0, height: 30, borderRadius: 0, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 0, borderBottomWidth: 1.5, borderBottomColor: C.primary },
   actionBtn: { padding: 2 },
   emptyRow: { paddingVertical: 20, alignItems: 'center' },
   emptyText: { ...Type.cardDesc, color: C.textDim },

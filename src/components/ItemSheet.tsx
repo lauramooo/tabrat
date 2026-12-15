@@ -7,7 +7,7 @@ import {
   ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
   PriceInput,
 } from '@/components/design';
-import { Text, TextInput } from '@/components/design/Text';
+import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { InputMetrics, Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';

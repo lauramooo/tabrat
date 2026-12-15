@@ -24,6 +24,7 @@ export { ChevronSize, Chevron, CloseButton, CheckMark, PlusButton, XMark } from 
 export type { ChevronDirection, ChevronSizeName } from './CircleButtons';
 export { Input } from './Input';
 export { BigAmountInput } from './BigAmountInput';
+export { AppInput } from './AppInput';
 export { SearchInput } from './SearchInput';
 export { EditableTitle } from './EditableTitle';
 export { WhoOwesWho } from './WhoOwesWho';

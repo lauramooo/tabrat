@@ -12,7 +12,8 @@ import { Button } from './Button';
 import { CenteredModal } from './CenteredModal';
 import { PersonReceiptContent, personReceiptText } from './Receipts';
 import { captureView, ReceiptFrame, shareImage } from './ShareImageModal';
-import { Text, TextInput } from './Text';
+import { Text } from './Text';
+import { AppInput } from './AppInput';
 import { PaidCard, SettleForm } from './WhoOwesWho';
 
 type Tab = 'statement' | 'settle';
@@ -117,16 +118,13 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
                     }}
                     below={(l) => !!editing && editing.id === l.paymentId && (
                       <View style={s.editRow}>
-                        <View style={[s.partialRow, { flex: 1 }]}>
-                          <Text style={s.partialSign}>{sym}</Text>
-                          <TextInput
-                            style={[s.partialInput, { outlineWidth: 0 } as any]}
-                            value={editing.amount}
-                            onChangeText={(v) => setEditing({ ...editing, amount: sanitizeNumberInput(v) })}
-                            keyboardType="decimal-pad"
-                            autoFocus
-                          />
-                        </View>
+                        <AppInput
+                          leading={<Text style={s.partialSign}>{sym}</Text>} style={s.partialRow}
+                          value={editing.amount}
+                          onChangeText={(v) => setEditing({ ...editing, amount: sanitizeNumberInput(v) })}
+                          keyboardType="decimal-pad"
+                          autoFocus
+                        />
                         <Button variant="destructive" size="small" label="Delete"
                           icon={<TrashIcon color={C.text} size={13} />}
                           onPress={() => { onRemovePayment?.(editing.id); setEditing(null); }} />
@@ -180,7 +178,6 @@ const s = StyleSheet.create({
   paidLabel: { ...Type.caption, color: C.textDim },
   tabs: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 8 },
-  partialRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.card, borderRadius: InputMetrics.radius, height: InputMetrics.height, paddingHorizontal: 12 },
+  partialRow: { flex: 1, gap: 8, paddingHorizontal: 12 },
   partialSign: { ...Type.buttonLg, color: C.textSub },
-  partialInput: { flex: 1, minWidth: 0, ...Type.bodySmall, color: C.text, padding: 0 },
 });

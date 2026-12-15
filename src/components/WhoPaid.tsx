@@ -6,10 +6,10 @@ import { CouponIcon, GiftIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
 import { RatPicker } from '@/components/RatPicker';
-import { Button, DetailsToggle, FieldLabel, HelperText, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
-import { Text, TextInput } from '@/components/design/Text';
+import { Button, DetailsToggle, FieldLabel, HelperText, KeyboardAwareScrollView, PriceInput } from '@/components/design';
+import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
-import { InputMetrics, SMALL_HEIGHT, Spacing } from '@/constants/spacing';
+import { SMALL_HEIGHT, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import type { Payer, Person } from '@/types';
 import { fmt, getCurrencySymbol, getDisplayCurrency, sanitizeNumberInput, parseAmount } from '@/utils/calculator';
@@ -81,8 +81,13 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
   };
 
   const toggleOptions = () => {
-    // Folding it away keeps what was saved on; a choice that wasn't saved goes back to what is on.
-    if (sheet) setChoice(uneven ? draft.mode : 'even');
+    // Folding it away saves a custom split that adds up, so the toggle says what it is; one that doesn't
+    // goes back to what was on.
+    if (sheet) {
+      const list = choice === 'even' ? null : draftPayers(draft, picked, total);
+      if (list) { setUneven(true); onChange(list); setChoice(draft.mode); }
+      else setChoice(uneven ? draft.mode : 'even');
+    }
     setSheet((o) => !o);
   };
 
@@ -153,6 +158,20 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
 }
 
 type SplitChoice = 'even' | 'amount' | 'percent';
+const draftNum = (v: Record<string, string>, id: string) => parseAmount(v[id] ?? '') || 0;
+/** The payers a typed split makes, or null while it doesn't add up to the whole bill. */
+function draftPayers(draft: Draft, ids: string[], total: number): Payer[] | null {
+  const { mode, values } = draft;
+  const list = ids.filter((id) => draftNum(values, id) > 0).map((personId) => ({
+    personId, amount: round2(mode === 'percent' ? (total * draftNum(values, personId)) / 100 : draftNum(values, personId)),
+  }));
+  if (list.length === 0) return null;
+  const given = round2(ids.reduce((a, id) => a + draftNum(values, id), 0));
+  if (Math.abs((mode === 'percent' ? 100 : total) - given) >= 0.005) return null;
+  // Percentages can leave a cent over or short; the last rat takes it.
+  list[list.length - 1].amount = round2(total - list.slice(0, -1).reduce((a, x) => a + x.amount, 0));
+  return list;
+}
 /** What's been typed under Amount or Percentage, kept while it's folded away or another choice is on. */
 type Draft = { mode: 'amount' | 'percent'; values: Record<string, string> };
 
@@ -167,7 +186,6 @@ function UnevenOptions({ people, total, choice, draft, onDraft, onChoice, onSave
 
   const num = (v: Record<string, string>, id: string) => parseAmount(v[id] ?? '') || 0;
   const target = (m: 'amount' | 'percent') => (m === 'percent' ? 100 : total);
-  const amountOf = (v: Record<string, string>, m: 'amount' | 'percent', id: string) => (m === 'percent' ? (total * num(v, id)) / 100 : num(v, id));
   const given = round2(ids.reduce((a, id) => a + num(values, id), 0));
   const left = round2(target(mode) - given);
   const unit = (n: number) => (mode === 'percent' ? `${n}%` : fmt(n));
@@ -187,12 +205,7 @@ function UnevenOptions({ people, total, choice, draft, onDraft, onChoice, onSave
     }
     onChoice(c);
   };
-  const save = () => {
-    const list = ids.filter((id) => num(values, id) > 0).map((personId) => ({ personId, amount: round2(amountOf(values, mode, personId)) }));
-    // Percentages can leave a cent over or short; the last rat takes it.
-    list[list.length - 1].amount = round2(total - list.slice(0, -1).reduce((a, x) => a + x.amount, 0));
-    onSave(list);
-  };
+  const save = () => { const list = draftPayers(draft, ids, total); if (list) onSave(list); };
 
   return (
     <View style={s.options}>
@@ -216,24 +229,12 @@ function UnevenOptions({ people, total, choice, draft, onDraft, onChoice, onSave
                     onPress={() => { selectionHaptic(); setValue(person.id, mode === 'percent' ? pctText(left) : left.toFixed(2)); }} />
                 )}
                 <View style={s.amount}>
-                  {mode === 'amount' && <Text style={s.sign}>{getCurrencySymbol(getDisplayCurrency())}</Text>}
-                  <TextInput
-                    style={[s.amountText, { outlineWidth: 0 } as any]}
-                    value={values[person.id] ?? ''}
-                    onChangeText={(v) => setValue(person.id, v)}
-                    keyboardType="decimal-pad"
-                    placeholder={mode === 'percent' ? '0' : '0.00'}
-                    placeholderTextColor={C.textDim}
-                  />
-                  {mode === 'percent' && <Text style={s.sign}>%</Text>}
+                  <PriceInput value={values[person.id] ?? ''} onChangeText={(v) => setValue(person.id, v)}
+                    symbol={mode === 'percent' ? '%' : getCurrencySymbol(getDisplayCurrency())} placeholder={mode === 'percent' ? '0' : '0.00'} />
                 </View>
               </View>
             ))}
           </View>
-          <ProgressSummary
-            left={mode === 'percent' ? `${Math.min(given, 100)}% of 100% covered` : `${fmt(Math.min(given, total))} of ${fmt(total)} covered`}
-            right={left < -0.005 ? `${unit(round2(-left))} over` : balanced ? 'All covered' : `${unit(Math.max(left, 0))} left`}
-            progress={target(mode) > 0 ? given / target(mode) : 0} over={left < -0.005} />
           <View style={s.btns}>
             <Button variant="primary" size="small" label="Save" onPress={save} disabled={!balanced} />
           </View>
@@ -262,8 +263,6 @@ const s = StyleSheet.create({
   rows: { gap: Spacing.sm, paddingVertical: 4, marginTop: 10 },
   name: { ...Type.lineItem, color: C.text, flex: 1 },
   // The part-settle field's box (WhoOwesWho), with its $.
-  amount: { width: 110, flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, backgroundColor: C.bg, borderRadius: InputMetrics.radius, height: 36, paddingHorizontal: Spacing.md },
-  sign: { ...Type.pillLabel, color: C.textSub },
-  amountText: { flex: 1, minWidth: 0, ...Type.note, color: C.text, padding: 0 },
+  amount: { width: 120 },
   btns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 12 },
 });
