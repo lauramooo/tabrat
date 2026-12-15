@@ -6,7 +6,7 @@ import { CouponIcon, GiftIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
 import { RatPicker } from '@/components/RatPicker';
-import { Button, Card, DetailsToggle, FieldLabel, HelperText, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
+import { Button, DetailsToggle, FieldLabel, HelperText, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
 import { Text, TextInput } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { InputMetrics, SMALL_HEIGHT, Spacing } from '@/constants/spacing';
@@ -55,6 +55,10 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
   const [uneven, setUneven] = useState(() => payers.length > 1 && !sameAmounts(payers, evenPayers(payers.map((p) => p.personId), total)));
   const [sheet, setSheet] = useState(false);
   const many = picked.length > 1;
+  // What's picked under More options. The split that's on stays on when it's folded away; the figures typed under
+  // Amount or Percentage are kept (`draft`) and only count once saved.
+  const [choice, setChoice] = useState<SplitChoice>(() => (uneven ? 'amount' : 'even'));
+  const [draft, setDraft] = useState<Draft>(() => ({ mode: 'amount', values: uneven ? Object.fromEntries(payers.map((p) => [p.personId, p.amount.toFixed(2)])) : {} }));
 
   /** Tell the bill who paid: one rat all of it, several an even share each. */
   const commitEven = (ids: string[]) => onChange(ids.length === 0 ? [] : evenPayers(ids, total));
@@ -72,13 +76,21 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
     setPicked(ids);
     // Someone added or taken off: the amounts they gave no longer fit, so it's even again.
     setUneven(false);
+    setChoice('even');
     commitEven(ids);
   };
 
+  const toggleOptions = () => {
+    // Folding it away keeps what was saved on; a choice that wasn't saved goes back to what is on.
+    if (sheet) setChoice(uneven ? draft.mode : 'even');
+    setSheet((o) => !o);
+  };
+
+  // Folded away, the toggle says what it was saved as.
   const nameOf = (id: string) => { const p = people.find((x) => x.id === id); return p ? (isMe(p) ? 'me' : p.name) : ''; };
   const helper = !many ? null
     : uneven ? `Not split evenly: ${payers.map((p) => `${nameOf(p.personId)} ${fmt(p.amount)}`).join(', ')}`
-    : `${fmt(total / picked.length)} each, split evenly`;
+    : 'Split evenly';
 
   return (
     <View>
@@ -90,7 +102,7 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
       />
       {many && (
         <>
-          <DetailsToggle noun="options" summary={helper ?? undefined} open={sheet} onPress={() => setSheet((o) => !o)} style={s.toggle} />
+          <DetailsToggle noun="options" summary={helper ?? undefined} open={sheet} onPress={toggleOptions} style={s.toggle} />
         </>
       )}
 
@@ -98,9 +110,11 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
         <UnevenOptions
           people={meFirst(people.map((person, i) => ({ person, i })).filter(({ person }) => picked.includes(person.id)), ({ person }) => person.name, myName)}
           total={total}
-          current={uneven ? payers : []}
-          onSave={(list) => { setUneven(true); onChange(list); setSheet(false); }}
-          onEven={() => { setUneven(false); commitEven(picked); setSheet(false); }}
+          choice={choice}
+          draft={draft}
+          onDraft={setDraft}
+          onChoice={(c) => { setChoice(c); if (c === 'even' && uneven) { setUneven(false); commitEven(picked); } }}
+          onSave={(list) => { setUneven(true); onChange(list); }}
         />
       )}
 
@@ -138,15 +152,18 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
   );
 }
 
-/** How much each rat put in, as an amount or a percentage. Held here until Save, so folding it away leaves the bill as it was. */
-function UnevenOptions({ people, total, current, onSave, onEven }: {
-  people: { person: Person; i: number }[]; total: number; current: Payer[];
-  onSave: (payers: Payer[]) => void; onEven: () => void;
+type SplitChoice = 'even' | 'amount' | 'percent';
+/** What's been typed under Amount or Percentage, kept while it's folded away or another choice is on. */
+type Draft = { mode: 'amount' | 'percent'; values: Record<string, string> };
+
+/** How the rats split it: evenly, or how much each put in as an amount or a percentage. The typed figures are held in `draft` until Save. */
+function UnevenOptions({ people, total, choice, draft, onDraft, onChoice, onSave }: {
+  people: { person: Person; i: number }[]; total: number;
+  choice: SplitChoice; draft: Draft; onDraft: (d: Draft) => void; onChoice: (c: SplitChoice) => void;
+  onSave: (payers: Payer[]) => void;
 }) {
   const ids = people.map(({ person }) => person.id);
-  const [mode, setMode] = useState<'amount' | 'percent'>('amount');
-  // Blank to start; only a bill already split unevenly shows what each put in.
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(current.map((p) => [p.personId, p.amount.toFixed(2)])));
+  const { mode, values } = draft;
 
   const num = (v: Record<string, string>, id: string) => parseAmount(v[id] ?? '') || 0;
   const target = (m: 'amount' | 'percent') => (m === 'percent' ? 100 : total);
@@ -156,16 +173,19 @@ function UnevenOptions({ people, total, current, onSave, onEven }: {
   const unit = (n: number) => (mode === 'percent' ? `${n}%` : fmt(n));
   const balanced = Math.abs(left) < 0.005 && given > 0;
 
-  const setValue = (id: string, text: string) => setValues((v) => ({ ...v, [id]: sanitizeNumberInput(text) }));
-  const switchMode = (m: 'amount' | 'percent') => {
-    if (m === mode) return;
+  const setValue = (id: string, text: string) => onDraft({ mode, values: { ...values, [id]: sanitizeNumberInput(text) } });
+  const pick = (c: SplitChoice) => {
+    if (c === choice) return;
     selectionHaptic();
+    if (c === 'even') { onChoice(c); return; }
     // Carry what's typed across, so 50% becomes half the bill and back.
-    setValues(Object.fromEntries(ids.filter((id) => num(values, id) > 0).map((id) => {
-      const n = num(values, id);
-      return [id, m === 'percent' ? (total > 0 ? pctText((n / total) * 100) : '') : ((n * total) / 100).toFixed(2)];
-    })));
-    setMode(m);
+    if (c !== mode) {
+      onDraft({ mode: c, values: Object.fromEntries(ids.filter((id) => num(values, id) > 0).map((id) => {
+        const n = num(values, id);
+        return [id, c === 'percent' ? (total > 0 ? pctText((n / total) * 100) : '') : ((n * total) / 100).toFixed(2)];
+      })) });
+    }
+    onChoice(c);
   };
   const save = () => {
     const list = ids.filter((id) => num(values, id) > 0).map((personId) => ({ personId, amount: round2(amountOf(values, mode, personId)) }));
@@ -177,44 +197,48 @@ function UnevenOptions({ people, total, current, onSave, onEven }: {
   return (
     <View style={s.options}>
       <FieldLabel>HOW DID THEY SPLIT IT?</FieldLabel>
-        <View style={s.chips}>
-          <PersonChip black name={`${getCurrencySymbol(getDisplayCurrency())} Amount`} index={0} selected={mode === 'amount'} onPress={() => switchMode('amount')} />
-          <PersonChip black name="% Percentage" index={0} selected={mode === 'percent'} onPress={() => switchMode('percent')} />
-        </View>
-        <HelperText>Whatever a rat puts in is taken off what they owe.</HelperText>
-        <View style={s.rows}>
-          {people.map(({ person, i }) => (
-            <Card key={person.id} row>
-              <Avatar name={person.name} index={i} size={32} />
-              <Text style={s.name} numberOfLines={1}>{person.name}</Text>
-              {/* Once someone's down, the rest of the bill is one tap on anyone else who hasn't put anything in. */}
-              {left > 0.005 && given > 0 && !(num(values, person.id) > 0) && (
-                <Button variant="secondary" size="small" label={`+ ${unit(left)}`}
-                  onPress={() => { selectionHaptic(); setValue(person.id, mode === 'percent' ? pctText(left) : left.toFixed(2)); }} />
-              )}
-              <View style={s.amount}>
-                {mode === 'amount' && <Text style={s.sign}>{getCurrencySymbol(getDisplayCurrency())}</Text>}
-                <TextInput
-                  style={[s.amountText, { outlineWidth: 0 } as any]}
-                  value={values[person.id] ?? ''}
-                  onChangeText={(v) => setValue(person.id, v)}
-                  keyboardType="decimal-pad"
-                  placeholder={mode === 'percent' ? '0' : '0.00'}
-                  placeholderTextColor={C.textDim}
-                />
-                {mode === 'percent' && <Text style={s.sign}>%</Text>}
-              </View>
-            </Card>
-          ))}
-        </View>
-        <ProgressSummary
-          left={mode === 'percent' ? `${Math.min(given, 100)}% of 100% covered` : `${fmt(Math.min(given, total))} of ${fmt(total)} covered`}
-          right={left < -0.005 ? `${unit(round2(-left))} over` : balanced ? 'All covered' : `${unit(Math.max(left, 0))} left`}
-          progress={target(mode) > 0 ? given / target(mode) : 0} over={left < -0.005} />
-      <View style={s.btns}>
-        <Button variant="secondary" size="small" label="Split evenly" onPress={() => { selectionHaptic(); onEven(); }} />
-        <Button variant="primary" size="small" label="Save" onPress={save} disabled={!balanced} />
+      <View style={s.chips}>
+        <PersonChip black name="Evenly" index={0} selected={choice === 'even'} onPress={() => pick('even')} />
+        <PersonChip black name={`${getCurrencySymbol(getDisplayCurrency())} Amount`} index={0} selected={choice === 'amount'} onPress={() => pick('amount')} />
+        <PersonChip black name="% Percentage" index={0} selected={choice === 'percent'} onPress={() => pick('percent')} />
       </View>
+      {choice !== 'even' && (
+        <>
+          <HelperText>Whatever a rat puts in is taken off what they owe.</HelperText>
+          <View style={s.rows}>
+            {people.map(({ person, i }) => (
+              <View key={person.id} style={s.row}>
+                <Avatar name={person.name} index={i} size={32} />
+                <Text style={s.name} numberOfLines={1}>{person.name}</Text>
+                {/* Once someone's down, the rest of the bill is one tap on anyone else who hasn't put anything in. */}
+                {left > 0.005 && given > 0 && !(num(values, person.id) > 0) && (
+                  <Button variant="secondary" size="small" label={`+ ${unit(left)}`}
+                    onPress={() => { selectionHaptic(); setValue(person.id, mode === 'percent' ? pctText(left) : left.toFixed(2)); }} />
+                )}
+                <View style={s.amount}>
+                  {mode === 'amount' && <Text style={s.sign}>{getCurrencySymbol(getDisplayCurrency())}</Text>}
+                  <TextInput
+                    style={[s.amountText, { outlineWidth: 0 } as any]}
+                    value={values[person.id] ?? ''}
+                    onChangeText={(v) => setValue(person.id, v)}
+                    keyboardType="decimal-pad"
+                    placeholder={mode === 'percent' ? '0' : '0.00'}
+                    placeholderTextColor={C.textDim}
+                  />
+                  {mode === 'percent' && <Text style={s.sign}>%</Text>}
+                </View>
+              </View>
+            ))}
+          </View>
+          <ProgressSummary
+            left={mode === 'percent' ? `${Math.min(given, 100)}% of 100% covered` : `${fmt(Math.min(given, total))} of ${fmt(total)} covered`}
+            right={left < -0.005 ? `${unit(round2(-left))} over` : balanced ? 'All covered' : `${unit(Math.max(left, 0))} left`}
+            progress={target(mode) > 0 ? given / target(mode) : 0} over={left < -0.005} />
+          <View style={s.btns}>
+            <Button variant="primary" size="small" label="Save" onPress={save} disabled={!balanced} />
+          </View>
+        </>
+      )}
     </View>
   );
 }
@@ -223,7 +247,8 @@ const s = StyleSheet.create({
   // Every section starts the same distance below the one before (the Bill breakdown's gap on Items).
   section: { marginTop: Spacing.section },
   toggle: { marginTop: Spacing.section },
-  options: { marginTop: Spacing.section },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  options: { marginTop: Spacing.optionsGap },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   // The same size as a rat's chip, outlined with dashes, like the Add chip on Assign.
   multiChip: {

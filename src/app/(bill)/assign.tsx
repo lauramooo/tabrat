@@ -1,6 +1,6 @@
 import { PressBtn } from '@/components/PressBtn';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AddRats } from '@/components/AddRats';
 import { Button, Card, DetailsToggle, FieldLabel, ChevronSize, Chevron, DROPDOWN_REVEAL, HELPER_GAP, HelperText, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
@@ -35,7 +35,9 @@ export default function AssignScreen() {
   const myName = useMyName();
   // You first, then the order they were added; a rat's color stays with their place in that order.
   const sortedPeople = meFirst(people.map((person, i) => ({ person, i })), (x) => x.person.name, myName);
+  // A message that isn't about the items (too few rats); the unassigned warning is worked out live below.
   const [error, setError] = useState<string | null>(null);
+  const [warned, setWarned] = useState(false);
 
   // Local expand state — subAssigns[itemId][unitIdx] = personId[]
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -83,6 +85,10 @@ export default function AssignScreen() {
     return i.assignedTo.length > 0;
   }).length;
   const progress = items.length > 0 ? assignedCount / items.length : 0;
+  const unassignedCount = items.length - assignedCount;
+  // The "x items unassigned" warning goes as soon as everything is assigned, and tracks the count while it isn't.
+  useEffect(() => { if (unassignedCount === 0) setWarned(false); }, [unassignedCount]);
+  const message = error ?? (warned && unassignedCount > 0 ? `${unassignedCount} item(s) unassigned. Tap Pay again to continue anyway.` : null);
 
   // Bake expanded sub-assignments into the store, then navigate
   const bakeAndPush = () => {
@@ -107,10 +113,12 @@ export default function AssignScreen() {
     });
     if (unassigned.length > 0) {
       errorHaptic();
-      setError(`${unassigned.length} item(s) unassigned. Tap Pay again to continue anyway.`);
+      setError(null);
+      setWarned(true);
       return;
     }
     setError(null);
+    setWarned(false);
     bakeAndPush();
   };
 
@@ -120,15 +128,32 @@ export default function AssignScreen() {
   const [mode, setMode] = useState<SplitMode>('item');
   // How it's split is one question most bills never need: it stays folded away under More options.
   const [optionsOpen, setOptionsOpen] = useState(false);
+  // By item's picks are kept while it's split equally, and put back (and only then) when it's switched back.
+  const savedByItem = useRef<{ assigned: Record<string, string[]>; expanded: Set<string>; subAssigns: Record<string, string[][]> } | null>(null);
   const pickMode = (next: SplitMode) => {
     if (next === mode) return;
-    setExpanded(new Set());
-    setSubAssigns({});
-    // Back to by item starts from a clean slate rather than everything on everyone.
-    for (const item of items) setItemAssignees(item.id, next === 'even' ? allIds : []);
+    if (next === 'even') {
+      savedByItem.current = {
+        assigned: Object.fromEntries(items.map((i) => [i.id, i.assignedTo])),
+        expanded, subAssigns,
+      };
+      setExpanded(new Set());
+      setSubAssigns({});
+      for (const item of items) setItemAssignees(item.id, allIds);
+    } else {
+      const saved = savedByItem.current;
+      // A rat who's gone since can't be put back on an item; items added since start unassigned.
+      const here = new Set(allIds);
+      for (const item of items) setItemAssignees(item.id, (saved?.assigned[item.id] ?? []).filter((id) => here.has(id)));
+      setExpanded(saved?.expanded ?? new Set());
+      setSubAssigns(saved?.subAssigns ?? {});
+    }
     setMode(next);
     setError(null);
+    setWarned(false);
   };
+  // Folding More options away keeps the split as it was set; the toggle says what it is.
+  const toggleOptions = () => setOptionsOpen((o) => !o);
   // A rat added (or taken off) while it's split evenly is on every item too.
   const allKey = allIds.join(',');
   useEffect(() => {
@@ -143,6 +168,7 @@ export default function AssignScreen() {
 
   const handleSplitForce = () => {
     setError(null);
+    setWarned(false);
     bakeAndPush();
   };
 
@@ -161,7 +187,7 @@ export default function AssignScreen() {
       <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} style={styles.scroll} keyboardShouldPersistTaps="handled">
 
       <View style={styles.modeSection}>
-        <DetailsToggle noun="options" summary={mode === 'even' ? 'Split equally' : 'Split by item'} open={optionsOpen} onPress={() => setOptionsOpen((o) => !o)} />
+        <DetailsToggle noun="options" summary={mode === 'even' ? 'Split equally' : 'Split by item'} open={optionsOpen} onPress={toggleOptions} />
         {optionsOpen && (
           <View style={styles.modeOptions}>
             <FieldLabel>HOW WILL IT BE SPLIT?</FieldLabel>
@@ -298,13 +324,13 @@ export default function AssignScreen() {
       )}
       </KeyboardAwareScrollView>
 
-      <View style={[styles.footer, { flexDirection: 'row', gap: 10 }]}>
+      <View style={[styles.footer, { flexDirection: 'row', alignItems: 'flex-end', gap: 10 }]}>
         <ReceiptButton />
         <ScanReceiptButton />
         <View style={{ flex: 1 }}>
-        {error ? (
+        {message ? (
           <View style={{ gap: 8 }}>
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText}>{message}</Text>
             <Button variant="primary" size="big" label="Pay anyway" icon={<WalletPaidIcon color={C.text} size={ChevronSize.medium} />} onPress={handleSplitForce} />
           </View>
         ) : (
@@ -321,7 +347,7 @@ const styles = StyleSheet.create({
   ratsSection: { ...RATS_HEAD },
   // The split's two chips, over the progress bar.
   modeSection: { paddingHorizontal: Spacing.screen, paddingTop: RATS_HEAD_GAP },
-  modeOptions: { marginTop: Spacing.section },
+  modeOptions: { marginTop: Spacing.optionsGap },
   modeRow: { flexDirection: 'row', gap: 8 },
   itemsSection: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.section },
   evenNote: { paddingHorizontal: Spacing.screen, marginTop: Spacing.section },

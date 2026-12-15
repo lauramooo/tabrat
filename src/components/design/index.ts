@@ -20,7 +20,7 @@ export { DropdownRow } from './DropdownRow';
 export { AddRowButton } from './AddRowButton';
 export { OptionRow } from './OptionRow';
 export { CurrencyField, CurrencyPickerList } from './CurrencyPickerList';
-export { ChevronSize, Chevron, CloseButton, CheckMark, PlusButton, XMark, XMarkSize } from './CircleButtons';
+export { ChevronSize, Chevron, CloseButton, CheckMark, PlusButton, XMark } from './CircleButtons';
 export type { ChevronDirection, ChevronSizeName } from './CircleButtons';
 export { Input } from './Input';
 export { BigAmountInput } from './BigAmountInput';

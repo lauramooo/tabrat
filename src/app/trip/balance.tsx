@@ -138,6 +138,7 @@ export default function TripBalanceScreen() {
               subtitle={dates}
               people={tripPeople} myName={myName} currency={tripCurrency}
               receipts={receipts} settlement={settlement}
+              ledgerOf={(person) => personLedger(records, myTripPayments, person)}
               onPressPerson={setPersonSheet}
             />
           )}
