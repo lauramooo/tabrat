@@ -145,6 +145,7 @@ export default function HomeBalanceScreen() {
               title={home.name} subtitle={monthLabel}
               people={homePeople} myName={myName} currency={currency}
               receipts={receipts} settlement={settlement}
+              ledgerOf={(person) => personLedger(records, myHomePayments, person)}
               onPressPerson={setPersonSheet}
             />
           )}

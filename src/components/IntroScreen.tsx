@@ -34,6 +34,9 @@ const CRUMB_MS = 600;
 const HOLD_MS = 500;
 const FADE_MS = 250;
 
+// Whether this JS session has already played the drop: a remount of the screen must not play it again.
+let introPlayed = false;
+
 // Shown every time the app opens, before anything else: the splash picture, "TAB RAT" and its
 // cheese, a crumb dropping off it, then a fade out to the app.
 export function IntroScreen({ onDone }: { onDone: () => void }) {
@@ -46,25 +49,25 @@ export function IntroScreen({ onDone }: { onDone: () => void }) {
   // The crumb: whether it's showing yet, its sideways progress (0 on the cheese, 1 at rest), and its
   // height above rest.
   const cheeseY = useSharedValue(FALL_FROM);
+  const cheeseShown = useSharedValue(0);
   const crumbShown = useSharedValue(0);
   const crumbX = useSharedValue(0);
   const crumbY = useSharedValue(fromCheese.y);
 
   // The native splash stays up until this screen's copy of its picture is on screen right over it
-  // (or, if that's slow, a moment), so the hand-over is the same picture in the same place.
-  const revealed = useRef(false);
-  const reveal = () => {
-    if (revealed.current) return;
-    revealed.current = true;
+  // (or, if that's slow, a moment), so the hand-over is the same picture in the same place. The
+  // animation starts then, never earlier (it would play unseen under the splash) and never twice
+  // (the picture's load and the fallback timer both land here; so can a remount of this screen).
+  const started = useRef(false);
+  const doneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const start = () => {
+    if (started.current) return;
+    started.current = true;
+    if (introPlayed) { onDone(); return; }
+    introPlayed = true;
     requestAnimationFrame(() => SplashScreen.hideAsync().catch(() => {}));
-  };
-  useEffect(() => {
-    const t = setTimeout(reveal, 1200);
-    return () => clearTimeout(t);
-  }, []);
-
-  useEffect(() => {
-    cheeseY.value = withDelay(START_MS, withTiming(0, { duration: FALL_MS, easing: Easing.bounce }));
+    cheeseShown.value = 1;
+    cheeseY.value = withTiming(0, { duration: FALL_MS, easing: Easing.bounce });
     crumbShown.value = withDelay(CRUMB_AT_MS, withTiming(1, { duration: 0 }));
     crumbX.value = withDelay(CRUMB_AT_MS, withTiming(1, { duration: CRUMB_MS, easing: Easing.out(Easing.quad) }));
     crumbY.value = withDelay(CRUMB_AT_MS, withSequence(
@@ -73,12 +76,15 @@ export function IntroScreen({ onDone }: { onDone: () => void }) {
     ));
     const end = CRUMB_AT_MS + HOLD_MS;
     fade.value = withDelay(end, withTiming(0, { duration: FADE_MS }));
-    const timer = setTimeout(onDone, end + FADE_MS);
-    return () => clearTimeout(timer);
+    doneTimer.current = setTimeout(onDone, end + FADE_MS);
+  };
+  useEffect(() => {
+    const t = setTimeout(start, 1200);
+    return () => { clearTimeout(t); clearTimeout(doneTimer.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const cheeseStyle = useAnimatedStyle(() => ({ transform: [{ translateY: cheeseY.value }] }));
+  const cheeseStyle = useAnimatedStyle(() => ({ opacity: cheeseShown.value, transform: [{ translateY: cheeseY.value }] }));
   const wrap = useAnimatedStyle(() => ({ opacity: fade.value }));
   const crumbStyle = useAnimatedStyle(() => ({
     opacity: crumbShown.value,
@@ -93,7 +99,7 @@ export function IntroScreen({ onDone }: { onDone: () => void }) {
   return (
     <Animated.View style={[s.screen, wrap]}>
       <View style={s.box}>
-        <Image source={SPLASH} style={s.image} resizeMode="contain" fadeDuration={0} onLoad={reveal} />
+        <Image source={SPLASH} style={s.image} resizeMode="contain" fadeDuration={0} onLoad={start} />
         <Animated.Image source={CHEESE} resizeMode="contain"
           style={[{ position: 'absolute', left: cheeseLeft, top: cheeseTop, width: cheeseW, height: cheeseH }, cheeseStyle]} />
         <Animated.View style={[s.crumb, {

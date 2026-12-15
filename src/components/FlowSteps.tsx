@@ -3,8 +3,8 @@ import { PressBtn } from '@/components/PressBtn';
 import { useEffect, useRef, useState } from 'react';
 import { Stack, usePathname, useRouter } from 'expo-router';
 import { Animated as RNAnimated, Image, Modal, Platform, Pressable, StyleProp, StyleSheet, useWindowDimensions, View, ViewStyle } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing, runOnJS, useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, ChevronSize, CloseButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditSheet, FieldLabel, Input, IconMenu, ModalBackdrop, sheetCardStyle } from '@/components/design';
 import { dropSheet, riseSheet } from '@/components/design/FullModal';
@@ -298,13 +298,42 @@ export function ReceiptButton() {
     Image.getSize(receiptUri, (w, h) => { if (live) setPhoto({ w, h }); }, () => { if (live) setPhoto({ w: 7, h: 10 }); });
     return () => { live = false; };
   }, [receiptUri]);
-  // As big as fits the screen with the button under it, in the photo's own proportions.
+  // As big as fits the room the stage has above the buttons, in the photo's own proportions.
+  const [stage, setStage] = useState<{ w: number; h: number } | null>(null);
   const fit = (() => {
-    const maxW = Math.min(win.width - 40, 480), maxH = win.height * 0.64;
+    const maxW = Math.min((stage?.w ?? win.width) - 32, 480), maxH = (stage?.h ?? win.height * 0.64) - 16;
     const ratio = photo ? photo.w / photo.h : 0.7;
     const w = Math.min(maxW, maxH * ratio);
     return { w, h: w / ratio };
   })();
+  // Pinch to zoom, drag to move about while zoomed, double-tap to jump in and out.
+  const scale = useSharedValue(1), baseScale = useSharedValue(1);
+  const tx = useSharedValue(0), ty = useSharedValue(0), baseX = useSharedValue(0), baseY = useSharedValue(0);
+  const resetZoom = () => { scale.value = 1; baseScale.value = 1; tx.value = 0; ty.value = 0; baseX.value = 0; baseY.value = 0; };
+  const zoom = Gesture.Simultaneous(
+    Gesture.Pinch()
+      .onUpdate((e) => { scale.value = Math.min(5, Math.max(1, baseScale.value * e.scale)); })
+      .onEnd(() => {
+        baseScale.value = scale.value;
+        if (scale.value <= 1) { tx.value = withTiming(0); ty.value = withTiming(0); baseX.value = 0; baseY.value = 0; }
+      }),
+    Gesture.Pan()
+      .minPointers(1)
+      .onUpdate((e) => {
+        if (baseScale.value <= 1) return;
+        tx.value = baseX.value + e.translationX;
+        ty.value = baseY.value + e.translationY;
+      })
+      .onEnd(() => { baseX.value = tx.value; baseY.value = ty.value; }),
+    Gesture.Tap().numberOfTaps(2).onEnd(() => {
+      const next = scale.value > 1 ? 1 : 2.5;
+      scale.value = withTiming(next); baseScale.value = next;
+      if (next === 1) { tx.value = withTiming(0); ty.value = withTiming(0); baseX.value = 0; baseY.value = 0; }
+    }),
+  );
+  const zoomStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: scale.value }],
+  }));
   // Rescanning closes the viewer first and only then goes to the Items tab: navigating while the
   // pop-up is still dismissing leaves iOS holding a dead overlay over the page, which then ignores every touch.
   const wantsScan = useRef<'again' | 'change' | null>(null);
@@ -334,25 +363,27 @@ export function ReceiptButton() {
           <BillTypeIcon size={RECEIPT_ICON} color={C.text} fill={C.white} />
         </PressBtn>
       </View>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)} onDismiss={goScan}>
+      <Modal visible={open} transparent animationType="fade" onShow={resetZoom} onRequestClose={() => setOpen(false)} onDismiss={goScan}>
         <ModalBackdrop style={styles.receiptOverlay} onPress={() => setOpen(false)}>
           {/* Held invisible until the photo's shape is known, so it doesn't jump from a guess to its size. */}
-          <View style={styles.receiptStage}>
-          <Pressable style={{ alignItems: 'center', opacity: photo ? 1 : 0 }} onPress={() => {}}>
-            {/* The photo at its own shape, edge to edge: nothing dark round it. */}
-            <View style={fit && { width: fit.w, height: fit.h }}>
-              <Image source={{ uri: receiptUri }} style={styles.receiptImage} resizeMode="cover" />
+          <GestureHandlerRootView style={styles.receiptStage} onLayout={(e) => setStage({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+            <View style={[fit && { width: fit.w, height: fit.h }, { opacity: photo ? 1 : 0 }]}>
+              {/* The photo at its own shape, edge to edge: nothing dark round it. */}
+              <GestureDetector gesture={zoom}>
+                <Animated.View style={[styles.receiptZoom, zoomStyle]}>
+                  <Image source={{ uri: receiptUri }} style={styles.receiptImage} resizeMode="cover" />
+                </Animated.View>
+              </GestureDetector>
               <CloseButton restFill={C.white} onPress={() => setOpen(false)} style={styles.receiptClose} />
             </View>
-          </Pressable>
-          </View>
+          </GestureHandlerRootView>
           {/* Scanning it again starts from here, on the Items tab. The pop-up's buttons take the place of the page's own
               footer (Pay, the receipt button), which this solid strip covers, so the two sets never show together. */}
           <View style={[styles.rescanFooter, { paddingBottom: insets.bottom + 16 }]}>
             <Button variant="primary" size="big" label="Rescan receipt" icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
               onPress={() => { lightHaptic(); rescan('again'); }} style={{ flex: 1 }} />
             <Button variant="secondary" size="big" label="Change receipt"
-              onPress={() => { lightHaptic(); rescan('change'); }} style={{ flex: 1 }} />
+              onPress={() => { lightHaptic(); rescan('change'); }} style={{ flex: 1, backgroundColor: C.bg }} />
           </View>
         </ModalBackdrop>
       </Modal>
@@ -570,7 +601,8 @@ const styles = StyleSheet.create({
   receiptBtn: { width: RECEIPT_BTN, height: RECEIPT_BTN, borderRadius: RECEIPT_BTN / 2, backgroundColor: C.billBg, borderWidth: 1.5, borderColor: C.text, justifyContent: 'center', alignItems: 'center' },
   receiptPulse: { position: 'absolute', width: RECEIPT_BTN * 1.3, height: RECEIPT_BTN * 1.3, borderRadius: RECEIPT_BTN, left: -RECEIPT_BTN * 0.15, top: -RECEIPT_BTN * 0.15, backgroundColor: C.yellow },
   receiptOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
-  receiptStage: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  receiptStage: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
+  receiptZoom: { width: '100%', height: '100%', borderRadius: 8, overflow: 'hidden' },
   // The page's footer is padded 16 round and 8 on top; the strip is the page's cream under the same dim as the rest.
   rescanFooter: { flexDirection: 'row', gap: Spacing.md, paddingHorizontal: Spacing.screen, paddingTop: 8, backgroundColor: '#8C8A83' },
   receiptClose: { position: 'absolute', top: 8, right: 8, zIndex: 10 },

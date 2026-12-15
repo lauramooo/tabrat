@@ -13,14 +13,14 @@ import { Text } from './Text';
  */
 export function DetailsToggle({ open, onPress, style, noun = 'details', summary }: {
   open: boolean; onPress?: () => void; style?: object; noun?: 'details' | 'options';
-  /** What's chosen now, said in the toggle's own line while it's closed: "Split equally, more options". */
+  /** What's chosen now, said in the toggle's own line while it's closed: "Split equally. More options". */
   summary?: string;
 }) {
   return (
     <PressBtn style={[s.toggle, style]} onPress={onPress && (() => { selectionHaptic(); onPress(); })} activeOpacity={0.7} noShadow hitSlop={8}>
       {({ pressed }: { pressed: boolean }) => (
         <>
-          <Text style={s.text}>{`${!open && summary ? `${summary}, ` : ''}${open ? 'LESS' : 'MORE'} ${noun}`.toUpperCase()}</Text>
+          <Text style={s.text}>{`${!open && summary ? `${summary.replace(/[.,:;\s]+$/, '')}. ` : ''}${open ? 'LESS' : 'MORE'} ${noun}`.toUpperCase()}</Text>
           <Chevron open={open} pressed={pressed} color={C.textSub} size="small" />
         </>
       )}

@@ -14,18 +14,29 @@ export const Text = function Text(props: any) {
   return <PaperText maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} />;
 } as unknown as typeof PaperText;
 
-// The one rule for text in a field: it sits vertically centred. Poppins' line box is 1.05em above the baseline and
-// 0.35em below, plus a 0.1em line gap on top, so iOS draws it 0.125em low in a centred field. Every one-line field
-// is lifted by that here, once, with no top padding and an equal bottom padding (padding moves the line half of it).
-// No screen sets its own. Android centres by itself.
-const POPPINS_DROP_EM = 0.125;
+// The one rule for text in a field: the middle of its characters sits on the middle of the field. Nothing else
+// about the text (its size, its padding, a line height a screen set) comes into it, so none of that is read here.
+//
+// A one-line field centres its line box, not its letters. Poppins' box is 1.05em above the baseline, 0.35em below
+// and (on iOS) a 0.1em gap on top; its letters (ascender top to descender bottom) are centred 0.27em above the
+// baseline. So the letters sit this far below the box's middle, and the field's text is lifted by twice that
+// (lifting is done with bottom padding, which moves the line half as far as it grows). Every one-line field gets
+// it here, once; no screen sets its own.
+const LETTERS_BELOW_MIDDLE_EM = Platform.OS === 'ios' ? 0.125 : 0.08;
 function centered(style: TextInputProps['style'], multiline?: boolean): TextInputProps['style'] {
-  if (multiline || Platform.OS !== 'ios') return style;
-  const flat = StyleSheet.flatten(style);
+  if (multiline) return style;
+  const flat = StyleSheet.flatten(style) ?? {};
   // A field laid over text we draw ourselves (BigAmountInput) already lines up with it.
-  if (flat?.position === 'absolute') return style;
-  const fontSize = flat?.fontSize ?? 14;
-  return [style, { paddingTop: 0, paddingBottom: fontSize * POPPINS_DROP_EM * 2 }];
+  if (flat.position === 'absolute') return style;
+  // Whatever the screen asked for in vertical padding or line height is dropped, so it can't pull the text off the middle.
+  const { padding, paddingVertical, paddingTop, paddingBottom, lineHeight, ...rest } = flat;
+  const fontSize = flat.fontSize ?? 14;
+  return [rest, {
+    paddingTop: 0, paddingBottom: fontSize * LETTERS_BELOW_MIDDLE_EM * 2,
+    // `padding` also set the sides; keep them.
+    ...(padding !== undefined ? { paddingHorizontal: flat.paddingHorizontal ?? padding } : null),
+    ...(Platform.OS === 'android' ? { includeFontPadding: false, textAlignVertical: 'center' as const } : null),
+  }];
 }
 
 const NUMBER_PADS = ['number-pad', 'decimal-pad', 'numeric', 'phone-pad'];

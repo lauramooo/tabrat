@@ -11,7 +11,7 @@ import { C } from '@/constants/colors';
  *  - `CloseButton`: the X in a circle. Without `onPress` it is only drawn (a status mark).
  *  - `CheckMark`: the tick on a chosen option, a settled tick, or (`ring`) the empty ring of an unchosen one.
  *  - `PlusButton`: the plus in a circle, always medium.
- *  - `XMark`: the plain X with no circle, always 19.
+ *  - `XMark`: the plain X with no circle, always the small size.
  * Each takes its colours as props (`color`, `restFill` / `fillColor`) to keep the look it has where it is used.
  */
 export const ChevronSize = {
@@ -142,15 +142,15 @@ export function PlusButton({ color = C.text, pressed: pressedProp = false, onPre
   );
 }
 
-/** The plain X with no circle: a chip's remove, a row's delete. Always 19. Drawn only, or its own button with `onPress`. */
-export const XMarkSize = 19;
+/** The plain X with no circle: a chip's remove, a row's delete. Always the small size (15). Drawn only, or its own button with `onPress`. */
 export function XMark({ color = C.text, onPress, hitSlop = 10, style, accessibilityLabel }: {
   color?: string; onPress?: () => void; hitSlop?: number; style?: StyleProp<ViewStyle>; accessibilityLabel?: string;
 }) {
-  if (!onPress) return <XMarkIcon color={color} size={XMarkSize} />;
+  const px = ChevronSize.small;
+  if (!onPress) return <XMarkIcon color={color} size={px} />;
   return (
     <PressBtn onPress={onPress} noShadow activeOpacity={0.6} hitSlop={hitSlop} accessibilityLabel={accessibilityLabel} style={style}>
-      <XMarkIcon color={color} size={XMarkSize} />
+      <XMarkIcon color={color} size={px} />
     </PressBtn>
   );
 }
