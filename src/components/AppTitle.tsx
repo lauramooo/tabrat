@@ -53,8 +53,10 @@ export function AppTitle({ style, size = Type.hero.fontSize, stacked, cheeseStyl
   const TEXT_LH = 1.3;
   const text = { fontSize: fs, lineHeight: fs * TEXT_LH, marginVertical: -fs * (TEXT_LH - lh) / 2 };
   const crumb = fs * CRUMB_EM;
+  // The cheese's black outline is inside its picture, so its outer bottom edge, not its inner one, is level with the
+  // letters' feet: the cheese is lifted by the outline's own thickness.
   const cheese = (
-    <View style={{ marginLeft: fs * 0.04, marginBottom: fs * (lh / 2 - 0.35) }}>
+    <View style={{ marginLeft: fs * 0.04, marginBottom: fs * (lh / 2 - 0.35 + CHEESE_H_EM * CHEESE_STROKE) }}>
       <Animated.Image source={CHEESE} resizeMode="contain"
         style={[{ width: fs * CHEESE_H_EM * CHEESE_RATIO, height: fs * CHEESE_H_EM }, cheeseStyle]} />
       {crumbStyle && (

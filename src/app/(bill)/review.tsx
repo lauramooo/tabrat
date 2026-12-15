@@ -27,7 +27,8 @@ import { getCurrencySymbol, getDisplayCurrency, chargeLabel, chargesTotal, fmt, 
 import { itemDetailLabels } from '@/utils/items';
 import { lightHaptic, mediumHaptic, successHaptic } from '@/utils/haptics';
 import type { ExtraCharge, ReceiptItem } from '@/types';
-import { Text, TextInput } from '@/components/design/Text';
+import { Text } from '@/components/design/Text';
+import { AppInput } from '@/components/design/AppInput';
 
 type ItemData = ReceiptItem;
 
@@ -443,27 +444,21 @@ function ChargeSheet({ subtotal, tipMath, billNote, charge, figure, onClose: clo
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <View style={{ flex: 1 }}>
           <FieldLabel>PERCENT</FieldLabel>
-          <View style={[s.modalPriceBox, focused === 'pct' && s.modalInputFocused]}>
-            <Text style={s.modalPriceDollar}>%</Text>
-            <TextInput
-              style={[s.modalPriceInput, { outlineWidth: 0 } as any]}
-              value={pct} onChangeText={onPctChange} keyboardType="decimal-pad"
-              placeholder="0" placeholderTextColor={C.textDim}
-              onFocus={() => setFocused('pct')} onBlur={() => setFocused(null)}
-            />
-          </View>
+          <AppInput
+            leading={<Text style={s.modalPriceDollar}>%</Text>} style={s.modalPriceBox}
+            value={pct} onChangeText={onPctChange} keyboardType="decimal-pad"
+            placeholder="0" placeholderTextColor={C.textDim}
+            onFocus={() => setFocused('pct')} onBlur={() => setFocused(null)}
+          />
         </View>
         <View style={{ flex: 1 }}>
           <FieldLabel>AMOUNT</FieldLabel>
-          <View style={[s.modalPriceBox, focused === 'amount' && s.modalInputFocused]}>
-            <Text style={s.modalPriceDollar}>{isDiscount ? `-${getCurrencySymbol(getDisplayCurrency())}` : getCurrencySymbol(getDisplayCurrency())}</Text>
-            <TextInput
-              style={[s.modalPriceInput, { outlineWidth: 0 } as any]}
-              value={amount} onChangeText={onAmountChange} keyboardType="decimal-pad"
-              placeholder="0.00" placeholderTextColor={C.textDim}
-              onFocus={() => setFocused('amount')} onBlur={() => setFocused(null)}
-            />
-          </View>
+          <AppInput
+            leading={<Text style={s.modalPriceDollar}>{isDiscount ? `-${getCurrencySymbol(getDisplayCurrency())}` : getCurrencySymbol(getDisplayCurrency())}</Text>} style={s.modalPriceBox}
+            value={amount} onChangeText={onAmountChange} keyboardType="decimal-pad"
+            placeholder="0.00" placeholderTextColor={C.textDim}
+            onFocus={() => setFocused('amount')} onBlur={() => setFocused(null)}
+          />
         </View>
       </View>
       {!!tipMath && parsedAmount > 0 && <TipMath subtotal={tipMath.subtotal} discounts={tipMath.discounts} pct={pct} amount={parsedAmount} />}
@@ -1062,10 +1057,9 @@ const s = StyleSheet.create({
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },
   sheetDim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   modalInputFocused: { borderColor: C.primary },
-  modalPriceBox: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.card, borderRadius: InputMetrics.radius, height: InputMetrics.height, borderWidth: 1.5, borderColor: 'transparent', paddingHorizontal: 14 },
+  modalPriceBox: { gap: 4 },
   modalTabs: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   modalPriceDollar: { color: C.textSub, fontSize: 15, fontFamily: 'Poppins_400Regular' },
-  modalPriceInput: { flex: 1, minWidth: 0, color: C.text, fontSize: 15, fontFamily: 'Poppins_400Regular', padding: 0 },
   addRowFocused: { borderColor: C.primary, borderStyle: 'solid' },
   inputBoxFocused: { borderColor: C.primary },
   modalNote: { ...Type.cardDesc, color: C.textSub },

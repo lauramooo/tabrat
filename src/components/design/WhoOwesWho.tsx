@@ -24,7 +24,8 @@ import { EmptyHint } from './EmptyHint';
 import { PendingPaymentRows } from './PendingPaymentRows';
 import { SettleReceiptContent, settleReceiptText } from './Receipts';
 import { ShareImageModal } from './ShareImageModal';
-import { Text, TextInput } from './Text';
+import { Text } from './Text';
+import { AppInput } from './AppInput';
 
 /**
  * A trip or home dashboard's WHO OWES WHO section, with a plane icon to share it as a receipt image:
@@ -219,17 +220,13 @@ export function SettleForm({ debt, people, myName, currency, onSettle }: Who & {
         <Text style={s.amount}>{fmt(debt.amount, currency)}</Text>
       </View>
       <View style={s.actions}>
-        <View style={s.input}>
-          <Text style={s.sign}>{getCurrencySymbol(currency ?? 'USD')}</Text>
-          <TextInput
-            style={[s.inputText, { outlineWidth: 0 } as any]}
-            value={text}
-            onChangeText={(v) => setText(sanitizeNumberInput(v))}
-            keyboardType="decimal-pad"
-            placeholder={debt.amount.toFixed(2)}
-            placeholderTextColor={C.textDim}
-          />
-        </View>
+        <AppInput
+          leading={<Text style={s.sign}>{getCurrencySymbol(currency ?? 'USD')}</Text>} style={s.input}
+          value={text}
+          onChangeText={(v) => setText(sanitizeNumberInput(v))}
+          keyboardType="decimal-pad"
+          placeholder={debt.amount.toFixed(2)}
+        />
         <Button variant="primary" size="small" label={partial ? 'Settle partial' : 'Mark settled'}
           icon={<CheckMark selected={false} color={C.text} />} onPress={() => { setText(''); onSettle(amount); }} />
       </View>
@@ -254,7 +251,6 @@ const s = StyleSheet.create({
   form: { gap: Spacing.sm },
   summary: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   actions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  input: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, backgroundColor: C.card, borderRadius: InputMetrics.radius, height: 36, paddingHorizontal: Spacing.md },
+  input: { flex: 1, gap: Spacing.sm, height: 36, paddingHorizontal: Spacing.md, ...Type.note },
   sign: { ...Type.pillLabel, color: C.textSub },
-  inputText: { flex: 1, minWidth: 0, ...Type.note, color: C.text, padding: 0 },
 });

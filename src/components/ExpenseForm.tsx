@@ -9,7 +9,8 @@ import { CameraIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
 import { Card, ChipDropdown, RemoveChip, CurrencyDropdown, DateRangeField, FieldLabel, GiftPicker, ProgressSummary, type DropdownPosition } from '@/components/design';
-import { Text, TextInput } from '@/components/design/Text';
+import { Text } from '@/components/design/Text';
+import { AppInput } from '@/components/design/AppInput';
 import { C } from '@/constants/colors';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -289,18 +290,14 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
                 <Card key={n}>
                   <Avatar name={n} index={i} size={30} />
                   <Text style={[s.detailText, { flex: 1 }]} numberOfLines={1}>{n === myName ? `${n} (me)` : n}</Text>
-                  <View style={s.exactInputBox}>
-                    <Text style={s.exactSymbol}>{getCurrencySymbol(currency)}</Text>
-                    <TextInput
-                      style={[s.detailInput, s.exactInput, { outlineWidth: 0 } as any]}
-                      value={exactText[n] ?? ''}
-                      onChangeText={(v) => { setExactText((prev) => ({ ...prev, [n]: sanitizeNumberInput(v) })); setError(null); }}
-                      keyboardType="decimal-pad"
-                      placeholder="0.00"
-                      placeholderTextColor={C.textDim}
-                      accessibilityLabel={`${n}'s amount`}
-                    />
-                  </View>
+                  <AppInput
+                    leading={<Text style={s.exactSymbol}>{getCurrencySymbol(currency)}</Text>} style={s.exactInput}
+                    value={exactText[n] ?? ''}
+                    onChangeText={(v) => { setExactText((prev) => ({ ...prev, [n]: sanitizeNumberInput(v) })); setError(null); }}
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
+                    accessibilityLabel={`${n}'s amount`}
+                  />
                 </Card>
               ))}
             </View>
@@ -371,9 +368,8 @@ const s = StyleSheet.create({
   // assign.tsx's progress section.
   exactProgress: { marginBottom: Spacing.md },
   exactList: { gap: Spacing.sm },
-  exactInputBox: { flexDirection: 'row', alignItems: 'center', gap: 4, width: 110, height: 40, paddingHorizontal: 10, borderRadius: 10, backgroundColor: C.bg },
   exactSymbol: { ...Type.bodySmall, color: C.textSub },
-  exactInput: { textAlign: 'right' },
+  exactInput: { width: 110, height: 40, paddingHorizontal: 10, borderRadius: 10, backgroundColor: C.bg, gap: 4, textAlign: 'right' },
 
   // Receipt attachment
   receiptDropZone: {

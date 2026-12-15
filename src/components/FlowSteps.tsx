@@ -21,7 +21,7 @@ import { resolveReceiptUri } from '@/utils/receiptImage';
 import { receiptPhotoUri } from '@/lib/receiptPhotos';
 import { receiptHint, receiptIconRef, useReceiptFlight } from '@/utils/receiptFlight';
 import { selectionHaptic, lightHaptic } from '@/utils/haptics';
-import { Text, TextInput } from '@/components/design/Text';
+import { Text } from '@/components/design/Text';
 
 // The title bar's sides: the ⋮ (20), a gap and the close X (22).
 const BH_SIDE = 64;
@@ -111,14 +111,12 @@ export function TitleBar({ title, date, left, right }: {
   title: string; date?: string; left?: React.ReactNode; right?: React.ReactNode;
 }) {
   const leave = useLeaveBill();
-  // Both sides the same width, so the title stays centred.
   const side = styles.bhSide;
   return (
     <View style={styles.bhBar}>
       <View style={styles.bhBarRow}>
-        <View style={side} />
         <View style={styles.bhCenter}>
-          {/* Anything in `left` sits right against the name, the two centred together. */}
+          {/* Anything in `left` sits right against the name, the two starting at the left margin. */}
           <View style={styles.bhTitleRow}>
             {left}
             <Text style={[styles.bhTitle, styles.bhShrink]} numberOfLines={1}>{title}</Text>
@@ -130,7 +128,7 @@ export function TitleBar({ title, date, left, right }: {
         </View>
       </View>
       {/* The date under the name, the name itself level with the buttons either side. */}
-      <View style={[styles.bhDateRow, { paddingHorizontal: Spacing.screen + BH_SIDE }]}>
+      <View style={[styles.bhDateRow, { paddingHorizontal: Spacing.screen }]}>
         <Text style={styles.bhDate} numberOfLines={1}>{date ? (fmtDate(date) || date) : ' '}</Text>
       </View>
     </View>
@@ -306,29 +304,56 @@ export function ReceiptButton() {
     const w = Math.min(maxW, maxH * ratio);
     return { w, h: w / ratio };
   })();
-  // Pinch to zoom, drag to move about while zoomed, double-tap to jump in and out.
+  // Pinch to zoom, drag to move about while zoomed, double-tap to jump in and out: the way a photo behaves on an
+  // iPhone. The frame (the photo's shape) never moves or resizes; only the picture inside it does, zooming about
+  // the fingers and never panned past its own edges, so the frame is always full and nothing slides out of it.
   const scale = useSharedValue(1), baseScale = useSharedValue(1);
   const tx = useSharedValue(0), ty = useSharedValue(0), baseX = useSharedValue(0), baseY = useSharedValue(0);
+  const pinchX = useSharedValue(0), pinchY = useSharedValue(0);
+  const frameW = useSharedValue(1), frameH = useSharedValue(1);
+  frameW.value = fit.w; frameH.value = fit.h;
   const resetZoom = () => { scale.value = 1; baseScale.value = 1; tx.value = 0; ty.value = 0; baseX.value = 0; baseY.value = 0; };
   const zoom = Gesture.Simultaneous(
     Gesture.Pinch()
-      .onUpdate((e) => { scale.value = Math.min(5, Math.max(1, baseScale.value * e.scale)); })
+      .onStart((e) => { pinchX.value = e.focalX; pinchY.value = e.focalY; baseX.value = tx.value; baseY.value = ty.value; })
+      .onUpdate((e) => {
+        'worklet';
+        const next = Math.min(5, Math.max(1, baseScale.value * e.scale));
+        const k = next / baseScale.value;
+        const cx = frameW.value / 2, cy = frameH.value / 2;
+        // The point under the fingers when they landed stays under them, wherever they've moved to.
+        const x = (e.focalX - cx) - k * (pinchX.value - cx - baseX.value);
+        const y = (e.focalY - cy) - k * (pinchY.value - cy - baseY.value);
+        const mx = ((next - 1) * frameW.value) / 2, my = ((next - 1) * frameH.value) / 2;
+        scale.value = next;
+        tx.value = Math.min(mx, Math.max(-mx, x));
+        ty.value = Math.min(my, Math.max(-my, y));
+      })
       .onEnd(() => {
-        baseScale.value = scale.value;
-        if (scale.value <= 1) { tx.value = withTiming(0); ty.value = withTiming(0); baseX.value = 0; baseY.value = 0; }
+        baseScale.value = scale.value; baseX.value = tx.value; baseY.value = ty.value;
+        if (scale.value <= 1.01) { scale.value = withTiming(1); tx.value = withTiming(0); ty.value = withTiming(0); baseScale.value = 1; baseX.value = 0; baseY.value = 0; }
       }),
     Gesture.Pan()
-      .minPointers(1)
+      .minPointers(1).maxPointers(1)
       .onUpdate((e) => {
+        'worklet';
         if (baseScale.value <= 1) return;
-        tx.value = baseX.value + e.translationX;
-        ty.value = baseY.value + e.translationY;
+        const mx = ((scale.value - 1) * frameW.value) / 2, my = ((scale.value - 1) * frameH.value) / 2;
+        tx.value = Math.min(mx, Math.max(-mx, baseX.value + e.translationX));
+        ty.value = Math.min(my, Math.max(-my, baseY.value + e.translationY));
       })
       .onEnd(() => { baseX.value = tx.value; baseY.value = ty.value; }),
-    Gesture.Tap().numberOfTaps(2).onEnd(() => {
+    Gesture.Tap().numberOfTaps(2).onEnd((e) => {
+      'worklet';
       const next = scale.value > 1 ? 1 : 2.5;
-      scale.value = withTiming(next); baseScale.value = next;
       if (next === 1) { tx.value = withTiming(0); ty.value = withTiming(0); baseX.value = 0; baseY.value = 0; }
+      else {
+        const cx = frameW.value / 2, cy = frameH.value / 2;
+        const mx = ((next - 1) * frameW.value) / 2, my = ((next - 1) * frameH.value) / 2;
+        const x = Math.min(mx, Math.max(-mx, (cx - e.x) * (next - 1))), y = Math.min(my, Math.max(-my, (cy - e.y) * (next - 1)));
+        tx.value = withTiming(x); ty.value = withTiming(y); baseX.value = x; baseY.value = y;
+      }
+      scale.value = withTiming(next); baseScale.value = next;
     }),
   );
   const zoomStyle = useAnimatedStyle(() => ({
@@ -368,12 +393,15 @@ export function ReceiptButton() {
           {/* Held invisible until the photo's shape is known, so it doesn't jump from a guess to its size. */}
           <GestureHandlerRootView style={styles.receiptStage} onLayout={(e) => setStage({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
             <View style={[fit && { width: fit.w, height: fit.h }, { opacity: photo ? 1 : 0 }]}>
-              {/* The photo at its own shape, edge to edge: nothing dark round it. */}
+              {/* The photo at its own shape, edge to edge, in a frame that stays put; the picture zooms inside it. */}
               <GestureDetector gesture={zoom}>
-                <Animated.View style={[styles.receiptZoom, zoomStyle]}>
-                  <Image source={{ uri: receiptUri }} style={styles.receiptImage} resizeMode="cover" />
-                </Animated.View>
+                <View style={styles.receiptFrame}>
+                  <Animated.View style={[styles.receiptZoom, zoomStyle]}>
+                    <Image source={{ uri: receiptUri }} style={styles.receiptImage} resizeMode="cover" />
+                  </Animated.View>
+                </View>
               </GestureDetector>
+              {/* Outside the frame's clip and over it, so zooming never takes it away. */}
               <CloseButton restFill={C.white} onPress={() => setOpen(false)} style={styles.receiptClose} />
             </View>
           </GestureHandlerRootView>
@@ -569,14 +597,14 @@ const styles = StyleSheet.create({
   // Wide enough for the ⋮ and the close X.
   bhSide: { width: BH_SIDE },
   bhRight: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: Spacing.lg },
-  bhCenter: { flex: 1, alignItems: 'center', paddingHorizontal: 8 },
+  bhCenter: { flex: 1, alignItems: 'flex-start', paddingRight: 8 },
   // Tucked up under the name (which ends 12 above the row's bottom), so the bar is no taller than before.
-  bhDateRow: { alignItems: 'center', marginTop: -10 },
+  bhDateRow: { alignItems: 'flex-start', marginTop: -10 },
   // Tightened as CenteredModal's titles are, so the name sits level with the buttons rather than high.
   bhTitle: { ...Type.h3, lineHeight: 24, color: C.text },
   bhTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
   bhShrink: { flexShrink: 1 },
-  bhTitleInput: { alignSelf: 'stretch', textAlign: 'center', padding: 0 },
+  bhTitleInput: { alignSelf: 'stretch', textAlign: 'left', padding: 0 },
   bhDate: { ...Type.caption, color: C.textSub },
   bhBtn: { width: 30, height: 30, borderRadius: 8, backgroundColor: C.primaryDim, justifyContent: 'center', alignItems: 'center' },
   bhFieldLabel: { ...Type.fieldLabel, color: C.textSub },
@@ -602,7 +630,8 @@ const styles = StyleSheet.create({
   receiptPulse: { position: 'absolute', width: RECEIPT_BTN * 1.3, height: RECEIPT_BTN * 1.3, borderRadius: RECEIPT_BTN, left: -RECEIPT_BTN * 0.15, top: -RECEIPT_BTN * 0.15, backgroundColor: C.yellow },
   receiptOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
   receiptStage: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
-  receiptZoom: { width: '100%', height: '100%', borderRadius: 8, overflow: 'hidden' },
+  receiptFrame: { width: '100%', height: '100%', borderRadius: 8, overflow: 'hidden' },
+  receiptZoom: { width: '100%', height: '100%' },
   // The page's footer is padded 16 round and 8 on top; the strip is the page's cream under the same dim as the rest.
   rescanFooter: { flexDirection: 'row', gap: Spacing.md, paddingHorizontal: Spacing.screen, paddingTop: 8, backgroundColor: '#8C8A83' },
   receiptClose: { position: 'absolute', top: 8, right: 8, zIndex: 10 },

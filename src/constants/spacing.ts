@@ -3,7 +3,7 @@ export const Spacing = {
   // The one gap above and below every section, More/Less options toggles included.
   section: 24,
   // Tighter than a section: between a More options toggle and the first thing it opens.
-  optionsGap: 12,
+  optionsGap: 6,
   // The one left/right margin between a screen's content and the screen edge, app-wide. Use it for
   // every screen-level inset. (Sign in/up and profile set-up narrow their fields with
   // InputMetrics.formWidth instead.)

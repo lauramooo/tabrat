@@ -6,7 +6,8 @@ import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNo
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
 import { Card, Divider, Dropdown, DropdownRow, Input, SearchInput, Chevron } from '@/components/design';
-import { Text, TextInput } from '@/components/design/Text';
+import { Text, type TextInput } from '@/components/design/Text';
+import { AppInput } from '@/components/design/AppInput';
 import { C } from '@/constants/colors';
 import { InputMetrics } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -162,20 +163,16 @@ export function CategoriesField({ categories, onAdd, onRename, onRemove, countUs
         );
       })}
       {categories.length > 0 && <Divider />}
-      <View style={s.addRow}>
-        <TextInput
-          style={[s.catText, { flex: 1, minWidth: 0, outlineWidth: 0 } as any]}
+      <AppInput
+          style={s.addField}
           value={newCat}
           onChangeText={setNewCat}
           placeholder="Add category…"
           placeholderTextColor={C.textDim}
           onSubmitEditing={commitAdd}
           returnKeyType="done"
+          trailing={newCat.trim() ? <PlusButton color={C.text} onPress={commitAdd} /> : undefined}
         />
-        {newCat.trim() ? (
-          <PlusButton color={C.text} onPress={commitAdd} />
-        ) : null}
-      </View>
     </Card>
   );
 }
@@ -185,6 +182,6 @@ const s = StyleSheet.create({
   searchWrap: { position: 'relative', marginBottom: 16 },
   catRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 11, gap: 8 },
   catText: { ...Type.bodySmall, color: C.text },
-  addRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, height: InputMetrics.height, gap: 10 },
+  addField: { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 },
   note: { ...Type.cardDesc, color: C.textSub, lineHeight: 16, paddingHorizontal: 14, paddingBottom: 10 },
 });

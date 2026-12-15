@@ -324,18 +324,19 @@ export default function AssignScreen() {
       )}
       </KeyboardAwareScrollView>
 
-      <View style={[styles.footer, { flexDirection: 'row', alignItems: 'flex-end', gap: 10 }]}>
-        <ReceiptButton />
-        <ScanReceiptButton />
-        <View style={{ flex: 1 }}>
-        {message ? (
-          <View style={{ gap: 8 }}>
-            <Text style={styles.errorText}>{message}</Text>
-            <Button variant="primary" size="big" label="Pay anyway" icon={<WalletPaidIcon color={C.text} size={ChevronSize.medium} />} onPress={handleSplitForce} />
+      <View style={styles.footer}>
+        {/* The warning starts at the screen's left margin, over the whole row of buttons. */}
+        {message ? <Text style={styles.errorText}>{message}</Text> : null}
+        <View style={styles.footerRow}>
+          <ReceiptButton />
+          <ScanReceiptButton />
+          <View style={{ flex: 1 }}>
+            {message ? (
+              <Button variant="primary" size="big" label="Pay anyway" icon={<WalletPaidIcon color={C.text} size={ChevronSize.medium} />} onPress={handleSplitForce} />
+            ) : (
+              <Button variant="primary" size="big" label="Pay" icon={<WalletPaidIcon color={C.text} size={ChevronSize.medium} />} onPress={handleSplit} />
+            )}
           </View>
-        ) : (
-          <Button variant="primary" size="big" label="Pay" icon={<WalletPaidIcon color={C.text} size={ChevronSize.medium} />} onPress={handleSplit} />
-        )}
         </View>
       </View>
       </BillSwipe>
@@ -384,6 +385,7 @@ const styles = StyleSheet.create({
   subMain: { flex: 1, gap: 6 },
   subChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 
-  footer: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8 },
-  errorText: { color: C.error, ...Type.cardDesc },
+  footer: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8, gap: 8 },
+  footerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
+  errorText: { color: C.error, ...Type.cardDesc, textAlign: 'left', alignSelf: 'stretch' },
 });

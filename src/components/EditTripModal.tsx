@@ -9,7 +9,8 @@ import { useSplitStore } from '@/store/useSplitStore';
 import { getCurrencySymbol, sanitizeNumberInput, parseAmount } from '@/utils/calculator';
 import { sortWithMeFirst } from '@/utils/sortPeople';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
-import { Text, TextInput } from '@/components/design/Text';
+import { Text } from '@/components/design/Text';
+import { AppInput } from '@/components/design/AppInput';
 
 
 const SCREEN_H = Dimensions.get('window').height;
@@ -32,7 +33,6 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
   const [people, setPeople] = useState<string[]>([]);
   const [myBudget, setMyBudget] = useState('');
   const [groupBudget, setGroupBudget] = useState('');
-  const [focusedMoneyField, setFocusedMoneyField] = useState<string | null>(null);
   const { history, expenseCategories, addExpenseCategory, updateExpenseCategory, removeExpenseCategory } = useSplitStore();
   const [deleteCatConfirm, setDeleteCatConfirm] = useState<string | null>(null);
 
@@ -101,21 +101,13 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
           {([['myBudget', 'MY BUDGET', myBudget, setMyBudget], ['groupBudget', 'GROUP BUDGET', groupBudget, setGroupBudget]] as const).map(([key, label, value, set]) => (
             <View key={key} style={{ flex: 1 }}>
               <FieldLabel>{label}</FieldLabel>
-              <Card padding={0} row={false} radius={10} style={[s.moneyCard, focusedMoneyField === key && s.moneyCardFocused]}>
-                <View style={[s.editDateRow, { gap: 4 }]}>
-                  <Text style={s.moneyPrefix}>{getCurrencySymbol(currencies[0] ?? 'USD')}</Text>
-                  <TextInput
-                    style={[s.editDateText, { flex: 1, outlineWidth: 0 } as any]}
-                    value={value}
-                    onChangeText={(v) => set(sanitizeNumberInput(v))}
-                    keyboardType="decimal-pad"
-                    placeholder="No limit"
-                    placeholderTextColor={C.textDim}
-                    onFocus={() => setFocusedMoneyField(key)}
-                    onBlur={() => setFocusedMoneyField(null)}
-                  />
-                </View>
-              </Card>
+              <AppInput
+                leading={<Text style={s.moneyPrefix}>{getCurrencySymbol(currencies[0] ?? 'USD')}</Text>} style={s.moneyField}
+                value={value}
+                onChangeText={(v) => set(sanitizeNumberInput(v))}
+                keyboardType="decimal-pad"
+                placeholder="No limit"
+              />
             </View>
           ))}
         </View>
@@ -169,9 +161,6 @@ const s = StyleSheet.create({
   title: { ...Type.h3, color: C.text },
   field: { marginBottom: 16 },
   budgetRow: { flexDirection: 'row', gap: 10 },
-  editDateRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, height: InputMetrics.height },
-  editDateText: { flex: 1, minWidth: 0, ...Type.bodySmall, color: C.text },
   moneyPrefix: { ...Type.bodySmall, color: C.textSub },
-  moneyCard: { marginBottom: 16, borderWidth: 1.5, borderColor: 'transparent' },
-  moneyCardFocused: { borderColor: C.text },
+  moneyField: { marginBottom: 16, gap: 4 },
 });
