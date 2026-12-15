@@ -1,3 +1,4 @@
+import { stillOwed } from '@/utils/billPayments';
 import { PressBtn } from '@/components/PressBtn';
 import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -128,8 +129,9 @@ function QuickEditModal({ item, onClose }: { item: SplitRecord; onClose: () => v
                     );
                   }
                   const status = statuses.find((s) => s.personId === person.id);
-                  const paid = status?.paid ?? false;
                   const amount = amounts.find((a) => a.name === person.name)?.amount ?? 0;
+                  // Still paid only while it covers what they owe now — an edit to the bill after they settled can leave some of it unpaid.
+                  const paid = !!status?.paid && stillOwed(status, amount) < 0.005;
                   return (
                     <PersonPaidRow
                       key={person.id}

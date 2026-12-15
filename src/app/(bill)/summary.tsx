@@ -1,3 +1,4 @@
+import { effectivePayers, isSettled, paidSoFar, stillOwed } from '@/utils/billPayments';
 import { PersonLinksProvider } from '@/components/PersonLinks';
 import { PressBtn } from '@/components/PressBtn';
 import { RATS_HEAD, RATS_HEAD_GAP, RatBubbles } from '@/components/RatBubbles';
@@ -31,13 +32,16 @@ import { Text } from '@/components/design/Text';
 export default function SummaryScreen() {
   const myName = useMyName();
   const { items, people, tax, tip, extraCharges, restaurantName, receiptDate, paidBy, saveSplit, activeTripId, activeHomeId, expenseCategories, homeExpenseCategories, updateRecord, savedSplitId, history, setPersonPaid, trips, homes } = useSplitStore();
+  const total = items.reduce((s, i) => s + i.price, 0) + tax + tip + chargesTotal(extraCharges);
   const payer = paidBy ? people.find((p) => p.id === paidBy) ?? null : null;
   // Everyone who paid: `payers` when several did (or one was picked from the list), else the single paidBy.
-  const payersState = useSplitStore((s) => s.payers);
-  const payerIds = payersState.length ? payersState.map((p) => p.personId) : paidBy ? [paidBy] : [];
+  const payersStored = useSplitStore((s) => s.payers);
+  // Always adds up to the bill as it stands now (see effectivePayers), never to what it was when someone was picked.
+  const payersState = effectivePayers(payersStored, paidBy, total);
+  const payerIds = payersState.map((p) => p.personId);
   const manyPayers = payerIds.length > 1;
   const paymentStatuses = (savedSplitId ? history.find((r) => r.id === savedSplitId)?.paymentStatuses : undefined) ?? [];
-  const isPersonPaid = (personId: string) => paymentStatuses.find((ps) => ps.personId === personId)?.paid === true;
+  const statusOf = (personId: string) => paymentStatuses.find((ps) => ps.personId === personId);
   // The rats header holds at the top once the scroll reaches it, and nothing above it does. Past that
   // point a copy of it is laid over the top of the list (the one in the list is exactly under it), so
   // nothing follows the scroll frame by frame and there's nothing to lag or jump.
@@ -59,7 +63,7 @@ export default function SummaryScreen() {
   const category = savedRecord?.expenseCategory;
   const categories = activeHomeId ? homeExpenseCategories : expenseCategories;
   const showCategory = !!savedSplitId && !!(activeTripId || activeHomeId);
-  const paidIn = (id: string) => payersState.find((p) => p.personId === id)?.amount ?? (id === paidBy && payersState.length === 0 ? total : 0);
+  const paidIn = (id: string) => payersState.find((p) => p.personId === id)?.amount ?? 0;
   const pickCategory = (cat: string | undefined) => {
     lightHaptic();
     Keyboard.dismiss();
@@ -67,9 +71,6 @@ export default function SummaryScreen() {
     setCatDropPos(null);
   };
 
-  const extraTotal = chargesTotal(extraCharges);
-  const subtotal = items.reduce((s, i) => s + i.price, 0);
-  const total = subtotal + tax + tip + extraTotal;
   // Until something has been put against someone's name there is no split to show: everyone would
   // read $0 with an empty receipt, and asking who was treated means nothing yet.
   const anyAssigned = items.some((i) => i.assignedTo.length > 0);
@@ -78,7 +79,12 @@ export default function SummaryScreen() {
   const colorOf = useRatColor();
   const selectedIndex = colorOf(scope);
   const selected = scope ? splits.find((sp) => sp.person.id === scope) ?? null : null;
-  const selectedPaid = selected ? isPersonPaid(selected.person.id) : false;
+  // What each rat owes on this bill: their share less what they put in as a payer. Measured against the
+  // bill as it stands now, so editing an item (or who paid) after someone settled can't leave them "settled" short.
+  const debtOf = (sp: { person: { id: string }; total: number }) => Math.max(Math.round((sp.total - paidIn(sp.person.id)) * 100) / 100, 0);
+  const remainingOf = (sp: { person: { id: string }; total: number }) => stillOwed(statusOf(sp.person.id), debtOf(sp));
+  const isPersonPaid = (sp: { person: { id: string }; total: number }) => debtOf(sp) > 0.005 && isSettled(statusOf(sp.person.id), debtOf(sp));
+  const selectedPaid = selected ? isPersonPaid(selected) : false;
   const shareReceipt = async () => {
     if (!receiptRef.current || sharing) return;
     mediumHaptic();
@@ -92,19 +98,19 @@ export default function SummaryScreen() {
   };
   // The balance card's Settle: a rat who owes is marked settled; the payer's card settles everyone still owing them.
   // Hands back what puts each one back as it was, for the Undo chip.
-  const owing = splits.filter((sp) => !payerIds.includes(sp.person.id) && !isPersonPaid(sp.person.id));
+  const owing = splits.filter((sp) => remainingOf(sp) > 0.005);
   const settleFromCard = () => {
     mediumHaptic();
-    const who = selected && payerIds.includes(selected.person.id) ? owing : owing.filter((sp) => sp.person.id === selected?.person.id);
-    const before = who.map((sp) => ({ id: sp.person.id, paid: paymentStatuses.find((ps) => ps.personId === sp.person.id)?.amountPaid ?? 0 }));
-    who.forEach((sp) => setPersonPaid(savedSplitId!, sp.person.id, true, sp.total));
+    const who = selected && remainingOf(selected) > 0.005 ? [selected] : selected && payerIds.includes(selected.person.id) ? owingOthers : [];
+    const before = who.map((sp) => ({ id: sp.person.id, paid: statusOf(sp.person.id)?.amountPaid ?? 0 }));
+    who.forEach((sp) => setPersonPaid(savedSplitId!, sp.person.id, true, debtOf(sp)));
     return () => before.forEach((b) => setPersonPaid(savedSplitId!, b.id, false, b.paid));
   };
   // The settled card's Reopen: the rat (or, on the payer's card, everyone who'd settled) goes back to owing.
   const reopenFromCard = () => {
     lightHaptic();
     const who = selected && payerIds.includes(selected.person.id)
-      ? splits.filter((sp) => !payerIds.includes(sp.person.id) && isPersonPaid(sp.person.id))
+      ? splits.filter((sp) => sp.person.id !== selected.person.id && isPersonPaid(sp))
       : splits.filter((sp) => sp.person.id === selected?.person.id);
     who.forEach((sp) => setPersonPaid(savedSplitId!, sp.person.id, false, 0));
   };
@@ -119,26 +125,26 @@ export default function SummaryScreen() {
     try { await sendReminders([nudgeDebt], myName); return `Sent reminder to ${nudgeDebt.debt.from}`; }
     catch (e) { return errorMessage(e, 'Could not send the reminder'); }
   };
-  // Those who still owe the payer, for the bubbles on their card, in the colours they have everywhere else.
-  const ratBubbles = { names: owing.map((sp) => sp.person.name), colorOrder: people.map((p) => p.name) };
-  const settledAmount = splits.reduce((sum, sp) => (!payerIds.includes(sp.person.id) && isPersonPaid(sp.person.id) ? sum + sp.total : sum), 0);
+  // Those who still owe, for the bubbles on a payer's card, in the colours they have everywhere else.
+  const owingOthers = owing.filter((sp) => sp.person.id !== selected?.person.id);
+  const ratBubbles = { names: owingOthers.map((sp) => sp.person.name), colorOrder: people.map((p) => p.name) };
+  const settledAmount = splits.reduce((sum, sp) => (sp.person.id !== selected?.person.id && isPersonPaid(sp) ? sum + paidSoFar(statusOf(sp.person.id), debtOf(sp)) : sum), 0);
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? '';
   // What the tag under the amount says: for all rats who paid (and what's owed them), for one rat
   // where they stand.
-  const owedToPayer = splits.reduce((sum, sp) => (payerIds.includes(sp.person.id) || isPersonPaid(sp.person.id) ? sum : sum + sp.total), 0);
+  const owedToPayer = owing.reduce((sum, sp) => sum + remainingOf(sp), 0);
+  const owedToSelected = owingOthers.reduce((sum, sp) => sum + remainingOf(sp), 0);
   const tagText = (() => {
     if (!selected) {
       if (!payerIds.length) return 'No one down as paying';
       const names = payerIds.map(nameOf).join(' & ');
       return `${names} paid`;
     }
-    if (selectedPaid) return 'Settled';
-    const net = manyPayers
-      ? Math.round((selected.total - paidIn(selected.person.id)) * 100) / 100
-      : payerIds.includes(selected.person.id) ? -owedToPayer : selected.total;
     if (!payerIds.length) return `${selected.person.name} has ${fmt(selected.total)} to pay`;
-    if (net > 0.005) return `${selected.person.name} owes ${fmt(net)}${manyPayers ? '' : ` to ${payer?.name}`}`;
-    if (net < -0.005) return `${selected.person.name} is owed ${fmt(-net)}`;
+    const own = remainingOf(selected);
+    if (own > 0.005) return `${selected.person.name} owes ${fmt(own)}${payerIds.length === 1 && !payerIds.includes(selected.person.id) ? ` to ${payer?.name}` : ''}`;
+    if (selectedPaid) return 'Settled';
+    if (payerIds.includes(selected.person.id) && paidIn(selected.person.id) - selected.total > 0.005) return owedToSelected > 0.005 ? `${selected.person.name} is owed ${fmt(owedToSelected)}` : 'Settled';
     return `${selected.person.name} paid their share`;
   })();
 
@@ -232,14 +238,15 @@ export default function SummaryScreen() {
                     date={receiptDate ? fmtDate(receiptDate) || receiptDate : undefined}
                     payers={payerIds.map((id) => ({ name: nameOf(id), amount: paidIn(id) }))}
                     billTotal={total}
-                    owedFromRats={owing.length}
+                    owedFromRats={owingOthers.length}
                     paidOn={(selected && payerIds.includes(selected.person.id)
                       ? paymentStatuses.filter((ps) => ps.paid && ps.paidAt).map((ps) => ps.paidAt!).sort().pop()
                       : paymentStatuses.find((ps) => ps.personId === selected?.person.id)?.paidAt)}
                     onReopen={savedSplitId ? reopenFromCard : undefined}
                     settled={selectedPaid}
-                    owedNow={owedToPayer}
-                    onSettle={savedSplitId && !payerIds.includes(selected.person.id) && owing.some((sp) => sp.person.id === selected.person.id) ? settleFromCard : undefined}
+                    owedNow={owedToSelected}
+                    paidSoFar={paidSoFar(statusOf(selected.person.id), debtOf(selected))}
+                    onSettle={savedSplitId && (remainingOf(selected) > 0.005 || (payerIds.includes(selected.person.id) && owedToSelected > 0.005)) ? settleFromCard : undefined}
                     onNudge={nudgeDebt ? nudge : undefined}
                     bubbles={ratBubbles}
                     settledAmount={settledAmount}
