@@ -1,3 +1,4 @@
+import { effectivePayers } from '@/utils/billPayments';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -257,9 +258,9 @@ function billContent(s: BillSource) {
     coveredPeople: coveredPeople.length && coveredBy.length ? coveredPeople : [],
     coveredBy: coveredPeople.length && coveredBy.length ? coveredBy : [],
     currency: s.currency,
-    // A single payer always covers the whole bill — recomputed so an edited total can't leave a
-    // stale amount behind. Only a real multi-payer split keeps the amounts the user entered.
-    payers: payers.length > 1 ? payers.map((p) => ({ ...p })) : (paidBy ? [{ personId: paidBy, amount: total }] : undefined),
+    // Always adds up to the bill as it is now: a single payer covers all of it, and several keep their
+    // proportions, so an edited total can't leave a stale amount behind.
+    payers: (() => { const ps = effectivePayers(payers, paidBy, total); return ps.length ? ps : undefined; })(),
   };
 }
 

@@ -1,3 +1,4 @@
+import { stillOwed } from '@/utils/billPayments';
 import { PersonLinksProvider } from '@/components/PersonLinks';
 import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { BillTypeIcon, ExpenseIcon, LinkIcon, ReopenIcon, TrashIcon } from '@/components/FigmaIcons';
@@ -146,8 +147,9 @@ function ExpenseQuickModal({ item, onClose }: { item: SplitRecord; onClose: () =
             // Someone treated as a gift owes nothing, so there's nothing to mark paid.
             if (person.id === paidById || live.coveredPeople?.includes(person.name)) return null;
             const status = statuses.find((s) => s.personId === person.id);
-            const paid = status?.paid ?? false;
             const amount = amounts.find((a) => a.name === person.name)?.amount ?? 0;
+            // Still paid only while it covers what they owe now — an edit to the bill after they settled can leave some of it unpaid.
+            const paid = !!status?.paid && stillOwed(status, amount) < 0.005;
             return (
               <PersonPaidRow
                 key={person.id}

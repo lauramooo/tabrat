@@ -17,6 +17,7 @@ import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { billSwipeDrag, billSwipePos, resetBillSwipe, setBillSwipeArriving, takeBillSwipeArriving } from '@/utils/billSwipe';
 import { fmtDate, fmtDateRange } from '@/utils/date';
+import { COVER_HEADER_HEIGHT } from '@/constants/cover';
 import { resolveReceiptUri } from '@/utils/receiptImage';
 import { receiptPhotoUri } from '@/lib/receiptPhotos';
 import { receiptHint, receiptIconRef, useReceiptFlight } from '@/utils/receiptFlight';
@@ -391,7 +392,7 @@ export function ReceiptButton() {
       <Modal visible={open} transparent animationType="fade" onShow={resetZoom} onRequestClose={() => setOpen(false)} onDismiss={goScan}>
         <ModalBackdrop style={styles.receiptOverlay} onPress={() => setOpen(false)}>
           {/* Held invisible until the photo's shape is known, so it doesn't jump from a guess to its size. */}
-          <GestureHandlerRootView style={styles.receiptStage} onLayout={(e) => setStage({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+          <GestureHandlerRootView style={[styles.receiptStage, { paddingTop: insets.top + COVER_HEADER_HEIGHT }]} onLayout={(e) => setStage({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
             <View style={[fit && { width: fit.w, height: fit.h }, { opacity: photo ? 1 : 0 }]}>
               {/* The photo at its own shape, edge to edge, in a frame that stays put; the picture zooms inside it. */}
               <GestureDetector gesture={zoom}>
@@ -401,10 +402,11 @@ export function ReceiptButton() {
                   </Animated.View>
                 </View>
               </GestureDetector>
-              {/* Outside the frame's clip and over it, so zooming never takes it away. */}
-              <CloseButton restFill={C.white} onPress={() => setOpen(false)} style={styles.receiptClose} />
             </View>
           </GestureHandlerRootView>
+          {/* In the header band, level with every page's back button, so the photo starts where a page's content does. */}
+          <CloseButton restFill={C.white} onPress={() => setOpen(false)}
+            style={[styles.receiptClose, { top: insets.top + (COVER_HEADER_HEIGHT - ChevronSize.big) / 2 }]} />
           {/* Scanning it again starts from here, on the Items tab. The pop-up's buttons take the place of the page's own
               footer (Pay, the receipt button), which this solid strip covers, so the two sets never show together. */}
           <View style={[styles.rescanFooter, { paddingBottom: insets.bottom + 16 }]}>
@@ -634,7 +636,7 @@ const styles = StyleSheet.create({
   receiptZoom: { width: '100%', height: '100%' },
   // The page's footer is padded 16 round and 8 on top; the strip is the page's cream under the same dim as the rest.
   rescanFooter: { flexDirection: 'row', gap: Spacing.md, paddingHorizontal: Spacing.screen, paddingTop: 8, backgroundColor: '#8C8A83' },
-  receiptClose: { position: 'absolute', top: 8, right: 8, zIndex: 10 },
+  receiptClose: { position: 'absolute', right: Spacing.screen, zIndex: 10 },
   receiptImage: { width: '100%', height: '100%' },
   receiptEmpty: { height: 200, justifyContent: 'center', alignItems: 'center' },
   headerTitle: { flex: 1, color: C.text, ...Type.h3, letterSpacing: 0.5 },

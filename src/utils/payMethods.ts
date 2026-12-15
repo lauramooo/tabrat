@@ -37,25 +37,33 @@ export async function openPayApp(m: PayMethod, amount?: number) {
   }
 }
 
-const cache = new Map<string, PayMethod | null>();
+// A minute, so a change to someone's preferences reaches a bill that's already open.
+const CACHE_MS = 60_000;
+const cache = new Map<string, { method: PayMethod | null; at: number }>();
+const fresh = (id: string) => { const c = cache.get(id); return c && Date.now() - c.at < CACHE_MS ? c : undefined; };
+
+/** Their starred (preferred) app with a handle; if none is starred, the first app they've given a handle for. */
+function pickMethod(handles: Record<string, string> | null | undefined, preferred: string | null | undefined): PayMethod | null {
+  const has = (a?: string | null): a is PayAppLogoId => !!a && !!NAMES[a as PayAppLogoId] && !!handles?.[a]?.trim();
+  const app = has(preferred) ? preferred : (Object.keys(handles ?? {}).find(has) as PayAppLogoId | undefined);
+  return app ? { app, name: NAMES[app], handle: handles![app] } : null;
+}
 
 /** The preferred way the linked account `userId` likes to be paid, or null (not linked, none set, or still loading). */
 export function usePayMethod(userId?: string | null): PayMethod | null {
   const [, bump] = useState(0);
   useEffect(() => {
-    if (!userId || !syncUserId || cache.has(userId)) return;
+    if (!userId || !syncUserId || fresh(userId)) return;
     let live = true;
     supabase.rpc('account_pay_methods', { ids: [userId] }).then(({ data, error }) => {
       if (error) return;
       const row = ((data ?? []) as { id: string; pay_handles: Record<string, string> | null; default_pay_app: string | null }[])[0];
-      const app = row?.default_pay_app as PayAppLogoId | undefined;
-      const handle = app ? row.pay_handles?.[app] : undefined;
-      cache.set(userId, app && handle && NAMES[app] ? { app, name: NAMES[app], handle } : null);
+      cache.set(userId, { method: pickMethod(row?.pay_handles, row?.default_pay_app), at: Date.now() });
       if (live) bump((n) => n + 1);
     });
     return () => { live = false; };
   }, [userId]);
-  return userId ? cache.get(userId) ?? null : null;
+  return userId ? cache.get(userId)?.method ?? null : null;
 }
 
 /** This device's own preferred way of being paid, from what the pay preferences saved here. */
@@ -68,8 +76,7 @@ export function useMyPayMethod(enabled: boolean): PayMethod | null {
       const app = await getStorageItem(DEFAULT_PAY_APP_KEY) as PayAppLogoId | null;
       let handles: Record<string, string> = {};
       try { handles = JSON.parse((await getStorageItem(PAYMENT_HANDLES_KEY)) ?? '{}'); } catch { /* none saved */ }
-      const handle = app ? handles[app] : undefined;
-      if (live) setMethod(app && handle && NAMES[app] ? { app, name: NAMES[app], handle } : null);
+      if (live) setMethod(pickMethod(handles, app));
     })();
     return () => { live = false; };
   }, [enabled]);

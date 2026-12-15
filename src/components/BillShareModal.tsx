@@ -223,7 +223,7 @@ function ItemisedShare({ split }: { split: BillSplit }) {
  * with where that leaves them. The bubble is the rat's own — their photo if they've set one,
  * otherwise their initials — where a whole group's receipt carries the group's picture instead.
  */
-export function PersonBillReceipt({ split, index, restaurantName, date, payers = [], billTotal, joinCode, afterHeader, onSettle, owedFromRats, settled, owedNow, onReopen, paidOn, onNudge, bubbles, settledAmount }: {
+export function PersonBillReceipt({ split, index, restaurantName, date, payers = [], billTotal, joinCode, afterHeader, onSettle, owedFromRats, settled, owedNow, onReopen, paidOn, onNudge, bubbles, settledAmount, paidSoFar = 0 }: {
   split: BillSplit; index: number; restaurantName?: string; date?: string;
   /** Who covered the bill and how much each put in (one entry when one rat paid it all). */
   payers?: { name: string; amount: number }[];
@@ -250,6 +250,8 @@ export function PersonBillReceipt({ split, index, restaurantName, date, payers =
   bubbles?: { names: string[]; colorOrder: string[] };
   /** On the payer's settled card: all they were paid. */
   settledAmount?: number;
+  /** What this rat has already handed over on the bill, so what's left to pay is measured from the bill as it is now. */
+  paidSoFar?: number;
 }) {
   const { items, people, extraCharges } = useSplitStore();
   const showToast = useShowToast();
@@ -260,15 +262,17 @@ export function PersonBillReceipt({ split, index, restaurantName, date, payers =
   const paidIn = payers.find((p) => sameName(p.name, name))?.amount ?? 0;
   const isPayer = paidIn > 0;
   const paidSum = payers.reduce((sum, p) => sum + p.amount, 0);
-  const net = Math.round((paidIn - split.total) * 100) / 100;
+  // What they've handed over already counts towards what they owe.
+  const net = Math.round((paidIn - split.total + paidSoFar) * 100) / 100;
+  const owesNow = Math.max(Math.round((split.total - paidIn - paidSoFar) * 100) / 100, 0);
   // Whoever didn't pay owes each payer their part of the share, in proportion to what that payer put in;
   // a payer is owed what they put in beyond their own share, or owes the other payers what falls short.
   const settleLines = !payers.length || paidSum <= 0
-    ? [{ label: `${name}'s share`, amount: split.total }]
+    ? [{ label: `${name}'s share`, amount: owesNow }]
     : !isPayer
-      ? payers.map((p) => ({ label: `${name} owes ${p.name}`, amount: (split.total * p.amount) / paidSum }))
+      ? payers.map((p) => ({ label: `${name} owes ${p.name}`, amount: (owesNow * p.amount) / paidSum }))
       : net < -0.005
-        ? [{ label: `${name} owes ${payers.filter((p) => !sameName(p.name, name)).map((p) => p.name).join(' & ')}`, amount: -net }]
+        ? [{ label: `${name} owes ${payers.filter((p) => !sameName(p.name, name)).map((p) => p.name).join(' & ') || 'the payer'}`, amount: -net }]
         : [{ label: owedFromRats ? `${name} is owed from ${owedFromRats} ${owedFromRats === 1 ? 'rat' : 'rats'}` : `${name} is owed`, amount: Math.max(net, 0) }];
   // Once settled the card says so: a rat who's settled owes nothing, and a payer whose rats have all settled is owed nothing.
   const payerNames = payers.filter((p) => !sameName(p.name, name)).map((p) => p.name).join(' & ');
@@ -283,12 +287,14 @@ export function PersonBillReceipt({ split, index, restaurantName, date, payers =
     : nothing
     ? [{ display: fmt(0), amount: 0, label: `${name} owes nothing` }]
     : allSettled
-    ? [{ display: 'Settled', amount: 0, label: [isPayer ? `Everyone paid ${name}` : `${name} paid ${payerNames}`, fmt(isPayer ? settledAmount ?? 0 : settleLines[0].amount), paidOn ? fmtMonthDay(paidOn) : ''].filter(Boolean).join(' ') }]
+    ? [{ display: 'Settled', amount: 0, label: [isPayer ? `Everyone paid ${name}` : `${name} paid ${payerNames}`, fmt(isPayer ? settledAmount ?? 0 : paidSoFar || split.total), paidOn ? fmtMonthDay(paidOn) : ''].filter(Boolean).join(' ') }]
     : settleLines;
   const owesTone = payers.length > 0 && paidSum > 0 ? !isPayer || net < -0.005 : true;
   // Whom the card sends the money to, if they're a linked account with a way of being paid.
-  const payee = !isPayer && payers.length === 1 ? payers[0] : null;
-  const payeeId = payee ? [...people, ...friends].find((p) => sameName(p.name, payee.name))?.userId ?? links?.[payee.name] : undefined;
+  // (the first payer who isn't them; a rat who put in less than their share owes the others too).
+  const payee = payers.find((p) => !sameName(p.name, name)) ?? null;
+  // The first match that is linked to an account: a bill's own copy of the rat can be unlinked while the friend is linked.
+  const payeeId = payee ? [...people, ...friends].find((p) => p.userId && sameName(p.name, payee.name))?.userId ?? links?.[payee.name] : undefined;
   const payeeIsMe = !!payee && !!myName && sameName(payee.name, myName);
   const theirMethod = usePayMethod(payeeIsMe ? undefined : payeeId);
   const myMethod = useMyPayMethod(payeeIsMe);
@@ -308,7 +314,7 @@ export function PersonBillReceipt({ split, index, restaurantName, date, payers =
         <ShareCardHeader mono title={name} subtitle={[restaurantName, date].filter(Boolean).join(' · ')} code={joinCode} />
       </View>
       {afterHeader}
-      <BalanceChip mono balance={allSettled ? 0 : isPayer ? net : -split.total} style={{ alignSelf: 'center', marginBottom: 16 }} />
+      <BalanceChip mono balance={allSettled ? 0 : isPayer ? net : -owesNow} style={{ alignSelf: 'center', marginBottom: 16 }} />
 
       {even ? (
         <>
