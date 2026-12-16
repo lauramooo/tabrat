@@ -16,6 +16,16 @@ const NAMES: Record<PayAppLogoId, string> = {
   venmo: 'Venmo', zelle: 'Zelle', cashapp: 'Cash App', paypal: 'PayPal', applepay: 'Apple Pay', revolut: 'Revolut', wise: 'Wise', monzo: 'Monzo',
 };
 
+/** A handle as it's read aloud: a phone number is set in groups (201 560 7471, +1 201 560 7471); anything else (@name, an email) as it is. */
+export function prettyHandle(handle: string): string {
+  const h = handle.trim();
+  if (!/^\+?[\d\s().-]+$/.test(h)) return h;
+  const d = h.replace(/\D/g, '');
+  if (d.length === 10) return `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`;
+  if (d.length === 11 && d[0] === '1') return `+1 ${d.slice(1, 4)} ${d.slice(4, 7)} ${d.slice(7)}`;
+  return h;
+}
+
 const bare = (handle: string) => handle.replace(/^[@$]+/, '');
 
 /** Opens the app on the person to pay: a link that names them where the app has one, otherwise just the app. */
@@ -81,4 +91,27 @@ export function useMyPayMethod(enabled: boolean): PayMethod | null {
     return () => { live = false; };
   }, [enabled]);
   return enabled ? method : null;
+}
+
+/** `usePayMethod` for several accounts at once (one lookup for the ones not cached), in the order given; null where there's no way to pay them. */
+export function usePayMethods(userIds: (string | null | undefined)[]): (PayMethod | null)[] {
+  const [, bump] = useState(0);
+  const key = userIds.join('|');
+  useEffect(() => {
+    const need = [...new Set(userIds.filter((id): id is string => !!id && !fresh(id)))];
+    if (!need.length || !syncUserId) return;
+    let live = true;
+    supabase.rpc('account_pay_methods', { ids: need }).then(({ data, error }) => {
+      if (error) return;
+      const rows = (data ?? []) as { id: string; pay_handles: Record<string, string> | null; default_pay_app: string | null }[];
+      for (const id of need) {
+        const row = rows.find((r) => r.id === id);
+        cache.set(id, { method: pickMethod(row?.pay_handles, row?.default_pay_app), at: Date.now() });
+      }
+      if (live) bump((n) => n + 1);
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return userIds.map((id) => (id ? cache.get(id)?.method ?? null : null));
 }

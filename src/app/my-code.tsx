@@ -3,13 +3,12 @@ import * as Clipboard from 'expo-clipboard';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import QRCode from 'react-native-qrcode-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AccountRows, findAccountByHandle, useAccountSearch, useAddAccountAsking } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
-import { Button, Card, Dropdown, FieldLabel, IconBadge, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, CopiedToastHost, useShowCopied } from '@/components/design';
-import { CopiedIcon, CopyIcon, ScanIcon, SendIcon } from '@/components/FigmaIcons';
-import { PressBtn } from '@/components/PressBtn';
+import { Button, Dropdown, FieldLabel, IconBadge, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, CopiedToastHost, useShowCopied } from '@/components/design';
+import { LinkIcon, ScanIcon, SendIcon } from '@/components/FigmaIcons';
+import { CopyField, QR_CARD_WIDTH, QrCard } from '@/components/ShareCodeModal';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -21,7 +20,6 @@ import { useInviteRats } from '@/utils/useInviteRats';
 import { Text } from '@/components/design/Text';
 
 type View_ = 'code' | 'scan';
-const QR_SIZE = 200;
 
 // "My code", from the top right of the Account page (like WhatsApp's): your QR code, which adds you
 // as a rat when scanned (by this screen's scanner or the iPhone Camera), with your username above it
@@ -45,53 +43,31 @@ export default function MyCodeScreen() {
   );
 }
 
-// Text with a copy icon beside it; the icon turns into a check for a moment once copied.
-function CopyableText({ text, copyValue, numberOfLines }: { text: string; copyValue: string; numberOfLines?: number }) {
-  const [copied, setCopied] = useState(false);
-  const showCopied = useShowCopied();
-  const copy = async () => {
-    selectionHaptic();
-    await Clipboard.setStringAsync(copyValue);
-    setCopied(true);
-    showCopied();
-    setTimeout(() => setCopied(false), 2000);
-  };
-  return (
-    <PressBtn style={s.copyRow} onPress={copy} activeOpacity={0.7} hitSlop={8}>
-      <Text style={s.copyText} numberOfLines={numberOfLines}>{text}</Text>
-      {copied ? <CopiedIcon size={15} color={C.success} /> : <CopyIcon size={15} color={C.textSub} />}
-    </PressBtn>
-  );
-}
-
 function MyCode() {
   const myName = useMyName();
   const { handle, invite } = useInviteRats();
   const link = handle ? addRatLink(handle) : '';
+  const showCopied = useShowCopied();
 
   return (
     <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-      <Card row={false} padding={24} radius={Radius.lg} style={s.codeCard}>
+      <View style={s.codeCard}>
         <Avatar name={myName} index={0} size={56} fontSize={22} />
-        <View style={{ alignItems: 'center' }}>
-          <Text style={s.name}>{myName || 'You'}</Text>
-          {!!handle && <CopyableText text={`@${handle}`} copyValue={`@${handle}`} />}
-        </View>
+        <Text style={s.name}>{myName || 'You'}</Text>
         {handle ? (
           <>
-            <View style={s.qrWrap}>
-              <QRCode value={link} size={QR_SIZE} color={C.text} backgroundColor={C.bg} />
+            <QrCard value={link} />
+            <View style={s.codeWidth}><CopyField label="USERNAME" value={`@${handle}`} /></View>
+            <View style={s.shareRow}>
+              <Button variant="secondary" size="small" label="Copy link" icon={<LinkIcon color={C.text} size={13} />}
+                onPress={async () => { mediumHaptic(); await Clipboard.setStringAsync(link); showCopied(); }} />
+              <Button variant="primary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />} onPress={() => { mediumHaptic(); invite(); }} />
             </View>
-            {/* The invite link — tapped to send it from the share sheet. */}
-            <PressBtn style={s.linkRow} onPress={() => { selectionHaptic(); invite(); }} activeOpacity={0.7} hitSlop={8}>
-              <Text style={s.copyText} numberOfLines={1}>{link.replace(/^https:\/\//, '')}</Text>
-              <SendIcon size={15} color={C.textSub} />
-            </PressBtn>
           </>
         ) : (
           <Text style={s.hint}>Set a username to get your code.</Text>
         )}
-      </Card>
+      </View>
     </ScrollView>
   );
 }
@@ -192,10 +168,9 @@ const s = StyleSheet.create({
   content: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingBottom: 40 },
   codeCard: { alignItems: 'center', gap: 12 },
   name: { ...Type.h2, color: C.text },
-  copyRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  copyText: { ...Type.cardDesc, color: C.textSub, flexShrink: 1 },
-  linkRow: { flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%' },
-  qrWrap: { padding: 12, backgroundColor: C.bg, borderRadius: Radius.sm },
+  // The username field is as wide as the QR card above it.
+  codeWidth: { width: QR_CARD_WIDTH },
+  shareRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.sm, alignSelf: 'stretch' },
   hint: { ...Type.cardDesc, color: C.textDim, textAlign: 'center' },
   added: { ...Type.cardDesc, color: C.success, marginTop: 8 },
   notFound: { ...Type.cardDesc, color: C.textSub, marginTop: 8 },

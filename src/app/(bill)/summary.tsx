@@ -236,7 +236,7 @@ export default function SummaryScreen() {
                     index={selectedIndex}
                     restaurantName={restaurantName || undefined}
                     date={receiptDate ? fmtDate(receiptDate) || receiptDate : undefined}
-                    payers={payerIds.map((id) => ({ name: nameOf(id), amount: paidIn(id) }))}
+                    payers={payerIds.filter((id) => nameOf(id)).map((id) => ({ name: nameOf(id), amount: paidIn(id) }))}
                     billTotal={total}
                     owedFromRats={owingOthers.length}
                     paidOn={(selected && payerIds.includes(selected.person.id)
