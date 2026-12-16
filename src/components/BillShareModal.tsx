@@ -1,13 +1,14 @@
 import { useEffect, useMemo } from 'react';
 import { Animated, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import QRCode from 'react-native-qrcode-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/Avatar';
-import { BalanceChip, Button, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise, useShowToast, Divider, DivideBadge, LeaderDots, ReceiptLines, ReceiptSection, ReceiptSettleBox, ReceiptTotal, ShareCardHeader, ShareImageModal, shareCardStyles, TotalsRow, TotalsTotal } from '@/components/design';
+import * as Clipboard from 'expo-clipboard';
+import { mediumHaptic } from '@/utils/haptics';
+import { BalanceChip, Button, type PayTarget, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise, useShowToast, Divider, DivideBadge, LeaderDots, ReceiptLines, ReceiptSection, ReceiptSettleBox, ReceiptTotal, ShareCardHeader, ShareImageModal, shareCardStyles, TotalsRow, TotalsTotal, useShowCopied } from '@/components/design';
 import { receiptLineStyles } from '@/components/design/Statement';
-import { SendIcon } from '@/components/FigmaIcons';
+import { LinkIcon, SendIcon } from '@/components/FigmaIcons';
 import { usePersonLinks } from '@/components/PersonLinks';
-import { TabCodeRow, useSendText } from '@/components/ShareCodeModal';
+import { QR_CARD_WIDTH, QrCard, TabCodeRow, useSendText } from '@/components/ShareCodeModal';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
@@ -18,7 +19,7 @@ import { applyGifts, calculateSplits, chargeLabel, chargesTotal, fmt, isEvenSpli
 import { fmtDate, fmtMonthDay } from '@/utils/date';
 import { itemDetailLabels } from '@/utils/items';
 import { generateJoinCode, joinInviteMessage, joinLink } from '@/utils/joinCode';
-import { openPayApp, useMyPayMethod, usePayMethod } from '@/utils/payMethods';
+import { useMyPayMethod, usePayMethods } from '@/utils/payMethods';
 import { sameName, useMyName } from '@/utils/sortPeople';
 
 // A person's split with any gift applied: `total` is what they actually pay, `giftDelta` how far
@@ -288,17 +289,25 @@ export function PersonBillReceipt({ split, index, restaurantName, date, payers =
     ? [{ display: fmt(0), amount: 0, label: `${name} owes nothing` }]
     : allSettled
     ? [{ display: 'Settled', amount: 0, label: [isPayer ? `Everyone paid ${name}` : `${name} paid ${payerNames}`, fmt(isPayer ? settledAmount ?? 0 : paidSoFar || split.total), paidOn ? fmtMonthDay(paidOn) : ''].filter(Boolean).join(' ') }]
+    : !isPayer && settleLines.length > 1
+    // Owing several people is one card with one total, like Home's: the stub under it lists where each part goes.
+    ? [{ label: `${name} owes ${payers.map((p) => p.name).join(' + ')}`, amount: settleLines.reduce((sum, l) => sum + l.amount, 0) }]
     : settleLines;
-  const owesTone = payers.length > 0 && paidSum > 0 ? !isPayer || net < -0.005 : true;
-  // Whom the card sends the money to, if they're a linked account with a way of being paid.
-  // (the first payer who isn't them; a rat who put in less than their share owes the others too).
-  const payee = payers.find((p) => !sameName(p.name, name)) ?? null;
+  // Whom the card sends the money to: each payer who isn't them, with their way of being paid if they've set one
+  // (a rat who put in less than their share owes the other payers too).
+  const others = payers.filter((p) => !sameName(p.name, name));
+  const othersSum = others.reduce((sum, p) => sum + p.amount, 0);
+  const owedTo = (p: { amount: number }) => (isPayer ? (othersSum > 0 ? (Math.max(-net, 0) * p.amount) / othersSum : 0) : paidSum > 0 ? (owesNow * p.amount) / paidSum : 0);
   // The first match that is linked to an account: a bill's own copy of the rat can be unlinked while the friend is linked.
-  const payeeId = payee ? [...people, ...friends].find((p) => p.userId && sameName(p.name, payee.name))?.userId ?? links?.[payee.name] : undefined;
-  const payeeIsMe = !!payee && !!myName && sameName(payee.name, myName);
-  const theirMethod = usePayMethod(payeeIsMe ? undefined : payeeId);
-  const myMethod = useMyPayMethod(payeeIsMe);
-  const payMethod = payeeIsMe ? myMethod : theirMethod;
+  const idOf = (n: string) => [...people, ...friends].find((p) => p.userId && sameName(p.name, n))?.userId ?? links?.[n];
+  const payeeIsMe = (n: string) => !!myName && sameName(n, myName);
+  const theirMethods = usePayMethods(others.map((p) => (payeeIsMe(p.name) ? undefined : idOf(p.name))));
+  const myMethod = useMyPayMethod(others.some((p) => payeeIsMe(p.name)));
+  const payTargets: PayTarget[] = others.map((p, i) => ({
+    name: p.name, amount: owedTo(p), method: payeeIsMe(p.name) ? myMethod : theirMethods[i],
+    index: Math.max(people.findIndex((x) => sameName(x.name, p.name)), 0),
+  }));
+  const owesTone = payers.length > 0 && paidSum > 0 ? !isPayer || net < -0.005 : true;
   // Tax, charges and a gift are the one run of lines on the receipt that isn't itemised: they are
   // the bill's totals block, set here exactly as it's set on the Items tab.
   // Split equally, the receipt is the bill itself with one division at the bottom, not a list of
@@ -335,11 +344,11 @@ export function PersonBillReceipt({ split, index, restaurantName, date, payers =
 
       <ReceiptTotal mono amount={split.total} />
 
-      <ReceiptSettleBox mono payTo={payMethod && owesTone && !allSettled && !treated && !nothing ? { method: payMethod, onOpen: () => { void openPayApp(payMethod, settleLines[0].amount); } } : undefined} tone={treated ? 'treated' : nothing ? 'nothing' : allSettled ? 'settled' : owesTone ? 'owe' : 'owed'} lines={cardLines}
+      <ReceiptSettleBox mono payTo={payTargets.length && owesTone && !allSettled && !treated && !nothing ? payTargets : undefined} tone={treated ? 'treated' : nothing ? 'nothing' : allSettled ? 'settled' : owesTone ? 'owe' : 'owed'} lines={cardLines}
         onReopen={allSettled && !treated ? onReopen : undefined}
         bubbles={!treated && !allSettled && !nothing && isPayer ? bubbles : undefined}
         onNudge={onNudge ? () => { onNudge().then((m) => { if (m) showToast({ message: m }); }); } : undefined}
-        onSettle={onSettle && !treated && !allSettled && !nothing && settleLines[0].amount > 0.005 ? () => { const undo = onSettle(); showToast({ action: { label: 'Undo', onPress: undo } }); } : undefined} />
+        onSettle={onSettle && !treated && !allSettled && !nothing && cardLines[0].amount > 0.005 ? () => { const undo = onSettle(); showToast({ action: { label: 'Undo', onPress: undo } }); } : undefined} />
     </>
   );
 }
@@ -512,6 +521,7 @@ export function BillInviteSheet({ onClose }: { onClose: () => void }) {
   const { code, kind, groupName } = useBillCode(true);
   const restaurantName = useSplitStore((s) => s.restaurantName);
   const { send, ways } = useSendText();
+  const showCopied = useShowCopied();
   const { enter, close } = useSheetRise();
   const insets = useSafeAreaInsets();
   const win = useWindowDimensions();
@@ -526,14 +536,18 @@ export function BillInviteSheet({ onClose }: { onClose: () => void }) {
         </Pressable>
         <Animated.View style={{ width: '100%', transform: [{ translateY: rise }] }} pointerEvents="box-none">
           <View style={[sheetCardStyle, { paddingBottom: insets.bottom + Spacing.xl, maxHeight: win.height - insets.top - Spacing.md }]}>
-            <ModalHeaderRow title={<Text style={modalTitleStyle}>Invite to tab</Text>} onClose={dismiss} />
+            <ModalHeaderRow title={<Text style={modalTitleStyle} numberOfLines={1}>{`Invite to ${groupName ?? (restaurantName || 'tab')}`}</Text>} onClose={dismiss} />
             {!!code && (
               <View style={st.others}>
                 {/* The code to scan, up front; the code to type and the link to send sit under it. */}
-                <View style={st.qrWrap}><QRCode value={joinLink(code)} size={200} color={C.text} backgroundColor={C.bg} /></View>
-                <TabCodeRow code={code} large />
+                <View style={st.qrGroup}>
+                  <QrCard value={joinLink(code)} outlined />
+                </View>
+                <View style={st.codeWidth}><TabCodeRow code={code} large /></View>
                 <View style={st.shareRow}>
-                  {ways ?? <Button variant="secondary" filled size="small" label="Share" icon={<SendIcon color={C.text} size={13} />} onPress={() => send(joinInviteMessage(kind, code, groupName ?? (restaurantName || undefined)))} />}
+                  <Button variant="secondary" size="small" label="Copy link" icon={<LinkIcon color={C.text} size={13} />}
+                    onPress={async () => { mediumHaptic(); await Clipboard.setStringAsync(joinLink(code)); showCopied(); }} />
+                  {ways ?? <Button variant="primary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />} onPress={() => send(joinInviteMessage(kind, code, groupName ?? (restaurantName || undefined)))} />}
                 </View>
               </View>
             )}
@@ -550,7 +564,9 @@ const st = StyleSheet.create({
   others: { gap: Spacing.md, paddingTop: Spacing.md },
   ways: { flexDirection: 'row', gap: Spacing.sm },
   way: { flex: 1, alignItems: 'center' },
-  qrWrap: { alignItems: 'center', paddingVertical: Spacing.md },
+  qrGroup: { alignItems: 'center', gap: Spacing.sm },
+  // The code field is as wide as the QR card it sits under.
+  codeWidth: { width: QR_CARD_WIDTH, alignSelf: 'center' },
   shareRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.sm },
   divider: { backgroundColor: C.border, marginVertical: 8 },
   monoName: { ...Type.cardDesc, color: '#1a1a1a', fontFamily: 'DMMono_400Regular', textTransform: 'uppercase' },

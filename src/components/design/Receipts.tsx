@@ -1,19 +1,23 @@
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
+import * as Clipboard from 'expo-clipboard';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { AvatarStrip } from '@/components/AvatarStrip';
-import { HomeTypeIcon, PayAppLogoIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { CopyIcon, HomeTypeIcon, PayAppLogoIcon, TripTypeIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { PressBtn } from '@/components/PressBtn';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { fmt, type LedgerLine, type PersonReceipt, type Settlement } from '@/utils/calculator';
 import { fmtDateShort } from '@/utils/date';
-import type { PayMethod } from '@/utils/payMethods';
+import { mediumHaptic } from '@/utils/haptics';
+import { openPayApp, prettyHandle, type PayMethod } from '@/utils/payMethods';
+import { shareText } from '@/utils/share';
 import type { SettlePayment } from '@/types';
 import { BalanceChip, balanceChipLabel } from './BalanceChip';
 import { Button } from './Button';
 import { Chevron } from './CircleButtons';
+import { useShowCopied } from './CopiedToast';
 import { Divider } from './Divider';
 import { IconBadge } from './IconBadge';
 import { ShareCardHeader } from './ShareImageModal';
@@ -112,6 +116,88 @@ export function ReceiptLines({ lines, currency, mono }: { lines: ReceiptLineData
  * The grey box that closes every receipt — what's left to settle, in bold. One component so a
  * bill's receipt and a trip or home's end the same way.
  */
+/** Someone an owes card sends money to: how much, and the way they like to be paid (none yet if they haven't said). */
+export type PayTarget = { name: string; amount: number; method: PayMethod | null; /** Their colour order in the bill's rats. */ index: number };
+
+/**
+ * The stub joined under an owes card by a dotted line. One person to pay who has said how: their
+ * logo, "lei's Zelle" and the handle in mono (phone numbers in groups of digits), with copy and Go.
+ * Otherwise — several people, or someone with no payment info yet — "Zelle + Venmo / 2 places to
+ * send" and a chevron that opens a white card under it: a row per person with the amount, copy and
+ * Go, or, for someone who hasn't said, a Request button that asks them to add it.
+ */
+function PayStub({ targets, fg }: { targets: PayTarget[]; fg: string }) {
+  const [open, setOpen] = useState(false);
+  const showCopied = useShowCopied();
+  const copy = async (handle: string) => { mediumHaptic(); await Clipboard.setStringAsync(handle); showCopied(); };
+  const request = (x: PayTarget) => { void shareText(`Hey ${x.name}, can you add how you like to be paid in Tab Rat (Account → pay preferences)? I owe you ${fmt(x.amount)}.`); };
+  const Logo = ({ x }: { x: PayTarget }) => x.method
+    ? <View style={s.rClipLogo}><PayAppLogoIcon app={x.method.app} size={16} /></View>
+    : <View style={s.rClipUnknown}><Text style={s.rClipUnknownText}>?</Text></View>;
+  const Actions = ({ x }: { x: PayTarget }) => x.method ? (
+    <View style={s.rStubActions}>
+      <PressBtn onPress={() => copy(x.method!.handle)} activeOpacity={0.6} hitSlop={10} accessibilityLabel={`Copy ${x.method.handle}`}>
+        <CopyIcon color={C.text} size={16} />
+      </PressBtn>
+      <Chevron direction="right" size="medium" onPress={() => { void openPayApp(x.method!, x.amount); }} accessibilityLabel={`Pay ${x.name}`} />
+    </View>
+  ) : (
+    <Button variant="secondary" filled size="small" label="Request" onPress={() => request(x)} />
+  );
+  const one = targets.length === 1 && targets[0].method ? targets[0] : null;
+  const known = targets.filter((x) => x.method);
+  const apps = [...new Set(known.map((x) => x.method!.name))];
+  return (
+    <>
+      <View style={s.rClipJoin} pointerEvents="none"><View style={[s.rClipLine, { borderColor: fg }]} /></View>
+      {one ? (
+        <View style={s.rClip}>
+          <Logo x={one} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.rClipTitle} numberOfLines={1}>{one.name}’s {one.method!.name}</Text>
+            <Text style={s.rClipHandle} numberOfLines={1}>{prettyHandle(one.method!.handle)}</Text>
+          </View>
+          <Actions x={one} />
+        </View>
+      ) : (
+        <PressBtn style={s.rClip} onPress={() => setOpen((o) => !o)} activeOpacity={0.7} accessibilityLabel={`${targets.length} places to send`}>
+          {({ pressed }: { pressed: boolean }) => (
+            <>
+              <View style={s.rClipLogos}>
+                {targets.slice(0, 3).map((x, i) => (
+                  <View key={x.name} style={i > 0 && { marginLeft: -10 }}><Logo x={x} /></View>
+                ))}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.rClipTitle} numberOfLines={1}>{apps.length ? apps.join(' + ') : 'No payment info yet'}</Text>
+                <Text style={[s.rBalanceMeta, { color: fg }]} numberOfLines={1}>{targets.map((x) => x.name).join(' + ')}</Text>
+              </View>
+              <Chevron direction={open ? 'up' : 'down'} size="medium" pressed={pressed} restFill={C.white} />
+            </>
+          )}
+        </PressBtn>
+      )}
+      {!one && open && (
+        <View style={s.rStubList}>
+          {targets.map((x, i) => (
+            <View key={x.name}>
+              {i > 0 && <Divider style={s.rRule} />}
+            <View style={s.rStubRow}>
+              <Logo x={x} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.rStubName} numberOfLines={1}>{x.name} <Text style={s.rStubAmount}>{fmt(x.amount)}</Text></Text>
+                <Text style={s.rClipHandle} numberOfLines={1}>{x.method ? `${x.method.name} · ${prettyHandle(x.method.handle)}` : 'No payment info yet'}</Text>
+              </View>
+              <Actions x={x} />
+            </View>
+            </View>
+          ))}
+        </View>
+      )}
+    </>
+  );
+}
+
 export function ReceiptSettleBox({ lines, empty, currency, tone, mono, onSettle, onNudge, onReopen, bubbles, payTo }: {
   lines: { label: string; amount: number; /** Said in place of the amount (the settled card's "Settled"). */ display?: string }[];
   /** Shown instead when there's nothing outstanding. */
@@ -129,8 +215,8 @@ export function ReceiptSettleBox({ lines, empty, currency, tone, mono, onSettle,
   bubbles?: { names: string[]; colorOrder: string[] };
   /** On the settled card: a plain text "Reopen" in place of the button, to take the settling back. */
   onReopen?: () => void;
-  /** On an owes card: a clip joined under it by a dotted line, with where the person owed likes to be paid and a chevron into that app. */
-  payTo?: { method: PayMethod; onOpen: () => void };
+  /** On an owes card: a stub joined under it by a dotted line: where the person (or people) owed like to be paid, with copy buttons. */
+  payTo?: PayTarget[];
 }) {
   if (lines.length === 0 && !empty) return null;
   // The owes / is owed card is the group pages' balance card without its rat: the amount first,
@@ -158,24 +244,10 @@ export function ReceiptSettleBox({ lines, empty, currency, tone, mono, onSettle,
             )}
             <View style={[s.rStamp, { top: ((onSettle || onReopen || bubbles?.names.length) ? 112 : 68) / 2 - 24 - STAMP_SIZE / 2 }]}><Stamp side={tone} size={STAMP_SIZE} /></View>
           </View>
-          {tone === 'owe' && !!payTo && (
-            <>
-              <View style={s.rClipJoin} pointerEvents="none"><View style={[s.rClipLine, { borderColor: C.tripFg }]} /></View>
-              <PressBtn style={s.rClip} onPress={payTo.onOpen} activeOpacity={0.7} accessibilityLabel={`Pay ${payTo.method.handle} on ${payTo.method.name}`}>
-                {({ pressed }: { pressed: boolean }) => (
-                  <>
-                    <View style={s.rClipLogo}><PayAppLogoIcon app={payTo.method.app} size={16} /></View>
-                    <Text style={s.rClipHandle} numberOfLines={1}>
-                      {payTo.method.handle}<Text style={[s.rBalanceMeta, { color: fg }]}> · {payTo.method.name}</Text>
-                    </Text>
-                    <Chevron direction="right" size="small" pressed={pressed} restFill={C.white} />
-                  </>
-                )}
-              </PressBtn>
-            </>
-          )}
           </View>
         ))}
+        {/* One stub for the whole card, however many lines it has; the negative margin takes back the gap between the lines so it stays joined to the card above. */}
+        {tone === 'owe' && !!payTo?.length && <View style={{ marginTop: -8 }}><PayStub targets={payTo} fg={C.tripFg} /></View>}
       </View>
     );
   }
@@ -362,9 +434,18 @@ const s = StyleSheet.create({
   // The pay-here clip under an owes card: a short strip of the same fill, both cards keeping their rounded corners, with a dotted line across the seam between them.
   rClipJoin: { height: 2, marginVertical: -1, paddingHorizontal: Radius.lg, zIndex: 1 },
   rClipLine: { borderTopWidth: 2, borderStyle: 'dotted' },
-  rClip: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, borderRadius: Radius.lg, paddingVertical: Spacing.xs, paddingHorizontal: Spacing.md, minHeight: 44, backgroundColor: C.tripBg },
+  rClip: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, borderRadius: Radius.lg, paddingVertical: Spacing.sm, paddingHorizontal: Spacing.md, minHeight: 56, backgroundColor: C.tripBg },
+  rClipLogos: { flexDirection: 'row', alignItems: 'center' },
   rClipLogo: { width: 28, height: 28, borderRadius: 14, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
-  rClipHandle: { ...Type.pillLabel, color: C.text, flex: 1 },
+  rClipTitle: { ...Type.pillLabel, color: C.text },
+  rClipHandle: { fontFamily: 'Poppins_400Regular', fontSize: 13, color: C.textSub },
+  rClipUnknown: { width: 28, height: 28, borderRadius: 14, backgroundColor: C.oweSoft, borderWidth: 1.5, borderColor: C.textDim, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center' },
+  rClipUnknownText: { fontFamily: 'Poppins_700Bold', fontSize: 14, lineHeight: 20, color: C.tripFg },
+  rStubList: { backgroundColor: C.bg, borderRadius: Radius.lg, paddingHorizontal: Spacing.md, paddingVertical: Spacing.xs, marginTop: Spacing.sm },
+  rStubActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  rStubRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.md },
+  rStubName: { ...Type.pillLabel, color: C.text },
+  rStubAmount: { ...Type.pillLabel, color: C.textSub },
   rReopen: { alignSelf: 'flex-start', marginTop: Spacing.sm },
   rReopenText: { ...Type.caption, color: C.textDim, textDecorationLine: 'underline' },
   rButtons: { flexDirection: 'row', alignSelf: 'flex-start', gap: Spacing.sm, marginTop: Spacing.sm },

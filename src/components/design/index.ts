@@ -45,6 +45,7 @@ export { captureView, ReceiptFrame, shareImage, ShareImageModal, ShareCardHeader
 export type { ShareImageVariant } from './ShareImageModal';
 export { GiftPicker } from './GiftPicker';
 export { TotalsRow, TotalsTotal } from './Totals';
+export type { PayTarget } from './Receipts';
 export { DivideBadge, EveryoneReceiptContent, everyoneReceiptText, PersonReceiptContent, personReceiptText, LeaderDots, ReceiptLine, ReceiptLines, ReceiptSection, ReceiptSettleBox, ReceiptTotal, SettleReceiptContent, settleReceiptText } from './Receipts';
 export { ExpenseRowText } from './ExpenseRowText';
 export { ChipDropdown, type ChipOption } from './ChipDropdown';
