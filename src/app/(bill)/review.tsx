@@ -617,7 +617,12 @@ function ReviewContent() {
   // items don't add up to it, an item was missed or misread — say so rather than let a quietly
   // wrong split through. Clears itself once the user fixes the items.
   const scanned = useBillScanned();
-  const itemsMismatch = printedSubtotal > 0 && Math.abs(subtotal - printedSubtotal) >= 0.01;
+  // Some receipts print the subtotal after a comp or discount (the comp is listed above the bill
+  // breakdown), so items less the discounts matching it is just as right.
+  const discounts = extraCharges.reduce((n, c) => (c.isDiscount && !c.skipped ? n + c.amount : n), 0);
+  const itemsMismatch = printedSubtotal > 0
+    && Math.abs(subtotal - printedSubtotal) >= 0.01
+    && Math.abs(subtotal - discounts - printedSubtotal) >= 0.01;
   // Both are held as they're typed, not as numbers, so a half-finished figure ("12.") stays on
   // screen the way it was entered.
   const parsedTax = tax;
