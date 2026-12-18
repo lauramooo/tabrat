@@ -1,14 +1,13 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import * as Clipboard from 'expo-clipboard';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AccountRows, findAccountByHandle, useAccountSearch, useAddAccountAsking } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
-import { Button, Dropdown, FieldLabel, IconBadge, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, CopiedToastHost, useShowCopied } from '@/components/design';
-import { LinkIcon, ScanIcon, SendIcon } from '@/components/FigmaIcons';
-import { CopyField, QR_CARD_WIDTH, QrCard } from '@/components/ShareCodeModal';
+import { Button, Dropdown, FieldLabel, IconBadge, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, CopiedToastHost } from '@/components/design';
+import { ScanIcon, SendIcon } from '@/components/FigmaIcons';
+import { CODE_FIELD_WIDTH, CopyField, QrCard } from '@/components/ShareCodeModal';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -47,7 +46,6 @@ function MyCode() {
   const myName = useMyName();
   const { handle, invite } = useInviteRats();
   const link = handle ? addRatLink(handle) : '';
-  const showCopied = useShowCopied();
 
   return (
     <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
@@ -56,11 +54,9 @@ function MyCode() {
         <Text style={s.name}>{myName || 'You'}</Text>
         {handle ? (
           <>
-            <QrCard value={link} />
-            <View style={s.codeWidth}><CopyField label="USERNAME" value={`@${handle}`} /></View>
+            <QrCard value={link} outlined />
+            <View style={s.codeWidth}><CopyField label="USERNAME" value={`@${handle}`} big /></View>
             <View style={s.shareRow}>
-              <Button variant="secondary" size="small" label="Copy link" icon={<LinkIcon color={C.text} size={13} />}
-                onPress={async () => { mediumHaptic(); await Clipboard.setStringAsync(link); showCopied(); }} />
               <Button variant="primary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />} onPress={() => { mediumHaptic(); invite(); }} />
             </View>
           </>
@@ -169,7 +165,7 @@ const s = StyleSheet.create({
   codeCard: { alignItems: 'center', gap: 12 },
   name: { ...Type.h2, color: C.text },
   // The username field is as wide as the QR card above it.
-  codeWidth: { width: QR_CARD_WIDTH },
+  codeWidth: { width: CODE_FIELD_WIDTH, maxWidth: '100%', alignSelf: 'center' },
   shareRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.sm, alignSelf: 'stretch' },
   hint: { ...Type.cardDesc, color: C.textDim, textAlign: 'center' },
   added: { ...Type.cardDesc, color: C.success, marginTop: 8 },

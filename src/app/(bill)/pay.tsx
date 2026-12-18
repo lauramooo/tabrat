@@ -6,7 +6,7 @@ import { WhoPaid, type ExtraChip } from '@/components/WhoPaid';
 import { CreditModal } from '@/components/CreditModal';
 import { ScissorIcon } from '@/components/FigmaIcons';
 import { useBillSplits } from '@/components/BillShareModal';
-import { BillHeader, BillSheet, BillSwipe, FlowSteps, ReceiptButton } from '@/components/FlowSteps';
+import { BillHeader, BillSheet, BillSwipe, FlowSteps } from '@/components/FlowSteps';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -100,7 +100,6 @@ export default function PayScreen() {
       </KeyboardAwareScrollView>
 
       <View style={[st.footer, { flexDirection: 'row', gap: 10 }]}>
-        <ReceiptButton />
         <Button variant="primary" size="big" label="Split" icon={<ScissorIcon color={C.text} size={ChevronSize.medium} />}
           onPress={() => { mediumHaptic(); router.replace('/summary'); }} style={{ flex: 1 }} />
       </View>

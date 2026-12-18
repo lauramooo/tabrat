@@ -74,7 +74,9 @@ interface SplitState {
   setImage: (uri: string | null, base64: string | null) => void;
   setReceiptData: (data: ParsedReceipt) => void;
   updateItem: (id: string, name: string, price: number, quantity: number, category?: string) => void;
-  addItemWithDetails: (name: string, price: number, quantity?: number, category?: string) => void;
+  addItemWithDetails: (name: string, price: number, quantity?: number, category?: string, addOns?: { name: string; price: number }[], description?: string) => void;
+  // Sets what an item is described as ("medium-well", empty for none) and what's added to it; the price follows the add-ons.
+  setItemDetails: (id: string, description: string, extras: ReceiptItem[]) => void;
   setItemCategory: (id: string, category: string | undefined) => void;
   addItemCategory: (cat: string) => void;
   removeItem: (id: string) => void;
@@ -490,6 +492,7 @@ export const useSplitStore = create<SplitState>()(
           price: i.price,
           quantity: i.quantity ?? 1,
           assignedTo: [],
+          // What the receipt printed under it stays as printed (plain, never in quotes: those mark a note the user typed).
           ...(i.modifiers?.length ? { modifiers: i.modifiers } : {}),
         }));
         const extraCharges: ExtraCharge[] = (data.extraCharges ?? []).map((c) => ({
@@ -532,9 +535,29 @@ export const useSplitStore = create<SplitState>()(
           ),
         })),
 
-      addItemWithDetails: (name, price, quantity = 1, category) =>
+      addItemWithDetails: (name, price, quantity = 1, category, addOns = [], description) =>
         set((s) => ({
-          items: [...s.items, { id: uid(), name: name.trim(), price, quantity, assignedTo: [], category }],
+          items: [...s.items, {
+            id: uid(), name: name.trim(), price: Math.round((price + addOns.reduce((n, a) => n + a.price, 0)) * 100) / 100, quantity, assignedTo: [], category,
+            ...(description?.trim() ? { description: description.trim() } : {}),
+            ...(addOns.length ? { extras: addOns.map((a) => ({ id: uid(), name: a.name.trim(), price: a.price, quantity: 1, assignedTo: [] })) } : {}),
+          }],
+        })),
+
+      setItemDetails: (id, description, extras) =>
+        set((s) => ({
+          items: s.items.map((i) => {
+            if (i.id !== id) return i;
+            const base = i.price - extrasTotal(i);
+            return {
+              ...i,
+              price: Math.round((base + extrasTotal({ extras } as ReceiptItem)) * 100) / 100,
+              // The description holds whatever the receipt printed under the item too, so those notes go.
+              description: description.trim() || undefined,
+              modifiers: undefined,
+              extras: extras.length ? extras : undefined,
+            };
+          }),
         })),
 
       setItemCategory: (id, category) =>
@@ -752,7 +775,8 @@ export const useSplitStore = create<SplitState>()(
         return { pinned: was ? rest : { ...rest, [id]: Date.now() } };
       }),
 
-      reset: () => set({ ...initial, currency: get().defaultCurrency ?? DEFAULT_CURRENCY, receiptDate: fmtDate(new Date()) }),
+      // Also leaves whichever trip or home was open: a new standalone bill must not be saved into it.
+      reset: () => set({ ...initial, activeTripId: null, activeHomeId: null, currency: get().defaultCurrency ?? DEFAULT_CURRENCY, receiptDate: fmtDate(new Date()) }),
 
       saveSplit: () => {
         const state = get();

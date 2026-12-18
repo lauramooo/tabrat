@@ -27,6 +27,15 @@ export function balanceText({ owe, owed, expenses }: ItemBalance): { label: stri
  * A standalone bill as who-owes-who: everyone owes the payer their share, minus whatever the
  * bill's "who's paid" marks say they've already handed over.
  */
+/**
+ * A standalone tab nobody has said who paid for: started, and never taken through the Pay step. There's
+ * nothing to settle on it yet, so it's shown as a draft rather than as settled.
+ */
+export function isDraftBill(r: SplitRecord) {
+  if (r.tripId || r.homeId) return false;
+  return !(r.paidByName ?? r.payers?.[0]?.personId ?? r.paidById);
+}
+
 function billSettlement(r: SplitRecord) {
   const nameOf = (id?: string) => r.fullPeople?.find((p) => p.id === id)?.name;
   const payer = r.paidByName ?? nameOf(r.payers?.[0]?.personId ?? r.paidById);

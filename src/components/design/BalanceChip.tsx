@@ -27,6 +27,15 @@ export function BalanceChip({ balance, currency, style, label, mono }: { balance
   );
 }
 
+/** A tab that was started and never finished (nobody's said who paid): in place of an amount, since there's nothing to owe yet. */
+export function DraftChip({ style }: { style?: StyleProp<ViewStyle> }) {
+  return (
+    <View style={[s.chip, { backgroundColor: C.blueSoft, borderWidth: 1, borderColor: C.homeBg }, style]}>
+      <Text style={[s.text, { color: C.homeFg }]} numberOfLines={1}>Draft</Text>
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
   chip: { maxWidth: '100%', borderRadius: Radius.pill, paddingHorizontal: Spacing.sm, paddingVertical: 2 },
   text: { ...Type.caption },

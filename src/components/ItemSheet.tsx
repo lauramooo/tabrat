@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressBtn } from '@/components/PressBtn';
 import {
   Button, FieldLabel, useShowToast, Input, KeyboardAwareScrollView, OptionRow,
   ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
-  PriceInput,
+  PriceInput, PlusButton, DottedChip, RemovableChip, useShowToast as useSheetToast,
 } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
@@ -13,7 +13,7 @@ import { InputMetrics, Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt, sanitizeNumberInput, parseAmount } from '@/utils/calculator';
-import { extrasTotal, itemDetailLabels } from '@/utils/items';
+import { extraLabel, extrasTotal, itemDetailLabels } from '@/utils/items';
 import { lightHaptic } from '@/utils/haptics';
 import { useKeyboardOverlap } from '@/utils/keyboard';
 import type { ReceiptItem } from '@/types';
@@ -23,6 +23,16 @@ import type { ReceiptItem } from '@/types';
 const baseUnitPrice = (item: ReceiptItem) =>
   (item.price - extrasTotal(item)) / (item.quantity > 0 ? item.quantity : 1);
 
+/** What an item opens with as add-ons: the notes it carried before there was only the one kind (the user's own, or what the receipt printed under it) as free ones, then its priced add-ons. */
+const startAddOns = (item: ReceiptItem | null): ReceiptItem[] => {
+  if (!item) return [];
+  const notes = item.description?.trim() ? [item.description.trim()] : item.description === undefined ? (item.modifiers ?? []) : [];
+  return [
+    ...notes.map((name, i) => ({ id: `note-${item.id}-${i}`, name, price: 0, quantity: 1, assignedTo: [] as string[] })),
+    ...(item.extras ?? []),
+  ];
+};
+
 /**
  * A line item, added or opened again to change: a sheet rising from the bottom, set like the Add expense
  * one. Editing, it can be flipped to "Part of another" — a list of the bill's other items to fold this
@@ -30,7 +40,7 @@ const baseUnitPrice = (item: ReceiptItem) =>
  * Mount it to open it; it drops away and calls `onClose` when it's done.
  */
 export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null; onClose: () => void }) {
-  const { items, addItemWithDetails, updateItem, combineItems, separateExtra } = useSplitStore();
+  const { items, addItemWithDetails, setItemDetails, updateItem, combineItems } = useSplitStore();
   const overlap = useKeyboardOverlap();
   const win = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -42,7 +52,6 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
   const isEdit = !!editItem;
   // The live item, not the snapshot it was opened with — separating an extra changes it.
   const liveItem = editItem ? items.find((i) => i.id === editItem.id) ?? editItem : null;
-  const extras = liveItem?.extras ?? [];
   const targets = editItem ? items.filter((i) => i.id !== editItem.id) : [];
 
   const [mode, setMode] = useState<'own' | 'part'>('own');
@@ -50,6 +59,13 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
   const [name, setName] = useState(editItem?.name ?? '');
   const [qty, setQty] = useState(editItem ? String(editItem.quantity || 1) : '1');
   const [unitPrice, setUnitPrice] = useState(editItem ? baseUnitPrice(editItem).toFixed(2) : '');
+  // What's added to the item ("extra egg", +2.50), kept here until Save like the name and price are. The form that adds
+  // or changes one is `composer`, its fields `draftText` and `draftPrice`.
+  const [addOns, setAddOns] = useState<ReceiptItem[]>(() => startAddOns(editItem));
+  const [addOnsChanged, setAddOnsChanged] = useState(false);
+  const [composer, setComposer] = useState<null | { id?: string }>(null);
+  const [draftText, setDraftText] = useState('');
+  const [draftPrice, setDraftPrice] = useState('');
 
   const parsedQty = Math.max(1, parseInt(qty) || 1);
   const parsedUnit = parseAmount(unitPrice) || 0;
@@ -58,18 +74,42 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
 
   // $0 is valid — receipts print free items (water, refills) that still need to be assignable.
   const changed = !isEdit || name !== editItem!.name || qty !== String(editItem!.quantity || 1) || unitPrice !== baseUnitPrice(editItem!).toFixed(2);
-  const canSave = !!name.trim() && parsedUnit >= 0 && changed;
+  const canSave = !!name.trim() && parsedUnit >= 0 && (changed || addOnsChanged || !!composer && !!draftText.trim());
   const undoable = (change: () => void) => {
     const before = useSplitStore.getState().items;
     change();
     showToast({ action: { label: 'Undo', onPress: () => { lightHaptic(); useSplitStore.setState({ items: before }); } } });
     close();
   };
+  /** The form's words put into the add-ons, as they'd be; what they already are if the form is closed or empty. */
+  const applyComposer = (list: ReceiptItem[]): ReceiptItem[] => {
+    const text = draftText.trim();
+    if (!composer || !text) return list;
+    const price = Math.round((parseAmount(draftPrice) || 0) * 100) / 100;
+    if (composer.id) return list.map((a) => a.id === composer.id ? { ...a, name: text, price } : a);
+    return [...list, { id: `${Date.now().toString(36)}-${list.length}`, name: text, price, quantity: 1, assignedTo: [] }];
+  };
+  const openComposer = (next: NonNullable<typeof composer>) => {
+    lightHaptic();
+    setComposer(next);
+    const a = addOns.find((x) => x.id === next.id);
+    setDraftText(a?.name ?? ''); setDraftPrice(a && a.price > 0 ? a.price.toFixed(2) : '');
+  };
+  const commitComposer = () => {
+    const list = applyComposer(addOns);
+    lightHaptic();
+    if (list !== addOns) { setAddOns(list); setAddOnsChanged(true); }
+    setComposer(null); setDraftText(''); setDraftPrice('');
+  };
   const save = () => {
     if (!canSave) return;
     lightHaptic();
-    if (isEdit && liveItem) updateItem(liveItem.id, name.trim(), total + extrasTotal(liveItem), parsedQty);
-    else addItemWithDetails(name.trim(), total, parsedQty);
+    // An add-on typed but not yet added is added with it.
+    const finalAddOns = applyComposer(addOns);
+    if (isEdit && liveItem) {
+      updateItem(liveItem.id, name.trim(), total + extrasTotal(liveItem), parsedQty);
+      setItemDetails(liveItem.id, '', finalAddOns);
+    } else addItemWithDetails(name.trim(), total, parsedQty, undefined, finalAddOns.map((a) => ({ name: a.name, price: a.price })));
     close();
   };
   const combine = () => {
@@ -84,7 +124,7 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
     ? { name: target.name, quantity: target.quantity, price: target.price + (liveItem?.price ?? 0) }
     : { name: liveItem?.name ?? '', quantity: liveItem?.quantity ?? 1, price: liveItem?.price ?? 0 };
   const previewLabels = target && liveItem
-    ? [...itemDetailLabels(target), liveItem.quantity > 1 ? `${liveItem.quantity}× ${liveItem.name}` : liveItem.name,
+    ? [...itemDetailLabels(target), extraLabel({ ...liveItem, price: liveItem.price - extrasTotal(liveItem) }),
        ...itemDetailLabels({ ...liveItem, modifiers: [] })]
     : liveItem ? itemDetailLabels(liveItem) : [];
   const rise = enter.interpolate({ inputRange: [0, 1], outputRange: [win.height, 0] });
@@ -102,8 +142,18 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
             <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
               contentContainerStyle={s.body}>
               {/* The name, quantity and price stay while choosing what to add it to. */}
-              <Input placeholder="Item name" placeholderTextColor={C.textDim} value={name} onChangeText={setName}
-                autoFocus={!isEdit} />
+              {/* The add-ons sit right under the name, with no label of their own. */}
+              <View style={{ gap: 10 }}>
+                <Input placeholder="Item name" placeholderTextColor={C.textDim} value={name} onChangeText={setName}
+                  autoFocus={!isEdit} />
+                {mode === 'own' && (
+                  <DetailChips
+                    addOns={addOns} composer={composer}
+                    draftText={draftText} draftPrice={draftPrice} onDraftText={setDraftText} onDraftPrice={setDraftPrice}
+                    onOpen={openComposer} onCommit={commitComposer} onCancel={() => setComposer(null)}
+                    onAddOns={(list) => { setAddOns(list); setAddOnsChanged(true); }} />
+                )}
+              </View>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <View style={{ flex: 1 }}>
                   <FieldLabel>QTY</FieldLabel>
@@ -119,19 +169,6 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
 
               {mode === 'own' ? (
                 <>
-                  {extras.length > 0 && (
-                    <View style={{ gap: 6 }}>
-                      <FieldLabel>ADDED TO THIS ITEM</FieldLabel>
-                      {extras.map((e) => (
-                        <View key={e.id} style={s.row}>
-                          <Text style={s.rowName} numberOfLines={1}>{e.quantity > 1 ? `${e.quantity}× ${e.name}` : e.name}</Text>
-                          <Text style={s.rowPrice}>+{fmt(e.price)}</Text>
-                          <Button variant="secondary" size="small" label="Separate"
-                            onPress={() => { lightHaptic(); undoable(() => separateExtra(liveItem!.id, e.id)); }} />
-                        </View>
-                      ))}
-                    </View>
-                  )}
                   {/* A sub-option sits over the buttons, never in line with them. */}
                   {canJoin && (
                     <PressBtn onPress={() => { lightHaptic(); setMode('part'); }} activeOpacity={0.7} noShadow hitSlop={8} style={s.subOption}>
@@ -186,6 +223,64 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
   );
 }
 
+/**
+ * What an item carries besides its name and price: add-ons, all one kind of dotted chip — a free one is just its words, a
+ * priced one has what it adds in a small chip inside. Tap to change and × to take off (with Undo); "+ Add on" opens the form.
+ * Lives inside the pop-up's backdrop so its Undo chip shows over the sheet.
+ */
+function DetailChips({ addOns, composer, draftText, draftPrice, onDraftText, onDraftPrice, onOpen, onCommit, onCancel, onAddOns }: {
+  addOns: ReceiptItem[];
+  composer: null | { id?: string };
+  draftText: string; draftPrice: string; onDraftText: (v: string) => void; onDraftPrice: (v: string) => void;
+  onOpen: (c: NonNullable<typeof composer>) => void; onCommit: () => void; onCancel: () => void;
+  onAddOns: (list: ReceiptItem[]) => void;
+}) {
+  const showToast = useSheetToast();
+  const undoable = (undo: () => void) => showToast({ action: { label: 'Undo', onPress: () => { lightHaptic(); undo(); } } });
+  const removeAddOn = (id: string) => { const before = addOns; onAddOns(addOns.filter((a) => a.id !== id)); undoable(() => onAddOns(before)); };
+  // Tapping away from the form, still inside the pop-up, drops what's typed like Cancel. Moving between its own two
+  // fields, or touching its buttons, isn't away: a touch inside it is noted, and a focus that lands again cancels the wait.
+  const touchedAt = useRef(0);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+  const focusIn = () => clearTimeout(leaveTimer.current);
+  const focusOut = () => {
+    clearTimeout(leaveTimer.current);
+    leaveTimer.current = setTimeout(() => { if (Date.now() - touchedAt.current > 600) onCancel(); }, 250);
+  };
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={s.chipRow}>
+        {addOns.map((a) => composer?.id === a.id ? null : (
+          <RemovableChip key={a.id} dashed
+            label={`${a.quantity > 1 ? `${a.quantity}× ` : ''}${a.name}`}
+            badge={a.price > 0.005 ? `+${fmt(a.price)}` : undefined}
+            onPress={() => onOpen({ id: a.id })} onRemove={() => removeAddOn(a.id)} />
+        ))}
+        {!composer && <DottedChip label="Add on" icon={(pressed) => <PlusButton color={C.textSub} pressed={pressed} />} onPress={() => onOpen({})} />}
+      </View>
+      {composer && (
+        <View key={composer.id ?? 'new'} style={{ gap: 10, marginTop: 4 }}
+          onStartShouldSetResponderCapture={() => { touchedAt.current = Date.now(); return false; }}>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 2 }}>
+              <Input placeholder="e.g. extra egg" placeholderTextColor={C.textDim} value={draftText} onChangeText={onDraftText} autoFocus
+                onFocus={focusIn} onBlur={focusOut} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <PriceInput value={draftPrice} onChangeText={onDraftPrice} onFocus={focusIn} onBlur={focusOut} />
+            </View>
+          </View>
+          <View style={s.btns}>
+            <Button variant="secondary" size="small" label="Cancel" onPress={onCancel} />
+            <Button variant="primary" size="small" label={composer.id ? 'Save' : 'Add'} onPress={onCommit} disabled={!draftText.trim()} />
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end' },
   dim: { backgroundColor: 'rgba(0,0,0,0.45)' },
@@ -194,6 +289,7 @@ const s = StyleSheet.create({
   // The sheet's gap plus the label's own bottom margin is more than a line item's label leaves: take it back to 6.
   tightLabel: { marginBottom: -6 },
 
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   subtotal: { color: C.textSub, fontSize: 13, textAlign: 'right', fontFamily: 'Poppins_400Regular' },
   btns: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 10 },
   subOption: { alignSelf: 'flex-start', marginBottom: -Spacing.md },

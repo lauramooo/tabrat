@@ -15,11 +15,12 @@ import { FoundList, PinnedRat, ScanStatus, ScanSweep, type FoundItem } from '@/c
 import { useSplitStore } from '@/store/useSplitStore';
 import { getStorageItem, setStorageItem } from '@/app/settings';
 import { supabase } from '@/lib/supabase';
-import { parseReceiptViaProxy, UNREADABLE_RECEIPT } from '@/utils/receiptParser';
+import { measureReceiptTilt, parseReceiptViaProxy, UNREADABLE_RECEIPT } from '@/utils/receiptParser';
 import { deleteReceiptImage, readReceiptBase64, resolveReceiptUri, saveReceiptImage } from '@/utils/receiptImage';
 import { deleteReceiptPhoto, receiptPhotoUri, uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
 import type { Rect } from '@/utils/receiptFlight';
 import { errorMessage } from '@/utils/errors';
+import { scanReceiptDocument } from '@/utils/documentScan';
 import { lightHaptic, mediumHaptic, errorHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 
@@ -30,6 +31,11 @@ const AI_SCAN_CONSENT_KEY = 'ai_scan_consent';
 // Claude downscales any image past ~1568px on its long edge before reading it, so sending more
 // than that only makes the upload slower (a full-res iPhone photo is 5-10MB) with no accuracy gain.
 const MAX_SCAN_EDGE = 1568;
+// A photo tilted by more than this is turned level before it's read: tilted, the price column drifts
+// against the item names and the cheap reader pairs them a row off. Measured tilt is only good to a
+// couple of degrees, so anything smaller isn't worth a turn. Beyond MAX the measure is not trusted.
+const MIN_STRAIGHTEN_DEG = 2.5;
+const MAX_STRAIGHTEN_DEG = 30;
 
 const MIN_DIM = 60;
 
@@ -277,6 +283,24 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
       }
     }
 
+    // The camera is the phone's document scanner where there is one: it hands back the receipt cut out
+    // and flattened, so the prices stay level with their names. The plain camera is the fallback.
+    flattenedRef.current = false;
+    if (fromCamera) {
+      const doc = await scanReceiptDocument();
+      if (doc === 'cancelled') { if (!uriRef.current) onCancel(); return; }
+      if (doc) {
+        flattenedRef.current = true;
+        setUri(doc.uri);
+        setImgSize({ w: doc.width, h: doc.height });
+        setPhotoFailed(false);
+        setCropReady(false);
+        setUserAdjustedCrop(false);
+        setBase64(doc.base64);
+        return;
+      }
+    }
+
     const result = fromCamera
       ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85, base64: true })
       : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.85, base64: true });
@@ -300,6 +324,8 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
     }
   };
 
+  // Set when the photo came out of the document scanner: already flat, so there is no tilt to measure.
+  const flattenedRef = useRef(false);
   const uriRef = useRef<string | null>(null);
   uriRef.current = uri;
   const handleImport = () => {
@@ -455,12 +481,34 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
       }
       const ref = await context.renderAsync();
       const result = await ref.saveAsync({ compress: 0.85, format: SaveFormat.JPEG, base64: true });
+      // What's kept and shown as the bill's receipt photo: the photo as taken, not the turned copy.
       const scanB64 = result.base64 ?? base64;
 
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { errorHaptic(); setLoading(false); return; }
       setFound([]);
-      const data = await parseReceiptViaProxy(scanB64, process.env.EXPO_PUBLIC_SUPABASE_URL!, session.access_token, controller.signal,
+
+      // Turn the photo level before it's read. Any failure (no signal, an older server that doesn't
+      // measure, a rotate that errors) just reads the photo as it was.
+      let readB64 = scanB64;
+      const tilt = flattenedRef.current ? 0 : await measureReceiptTilt(scanB64, process.env.EXPO_PUBLIC_SUPABASE_URL!, session.access_token, controller.signal);
+      if (controller.signal.aborted) return;
+      if (Math.abs(tilt) >= MIN_STRAIGHTEN_DEG && Math.abs(tilt) <= MAX_STRAIGHTEN_DEG) {
+        try {
+          const rad = Math.abs(tilt) * Math.PI / 180;
+          const turnedW = result.width * Math.cos(rad) + result.height * Math.sin(rad);
+          const turnedH = result.width * Math.sin(rad) + result.height * Math.cos(rad);
+          // The turned canvas is bigger than the photo; bring its long edge back to what's sent.
+          const turned = await ImageManipulator.manipulate(result.uri)
+            .rotate(tilt)
+            .resize(turnedW >= turnedH ? { width: MAX_SCAN_EDGE } : { height: MAX_SCAN_EDGE })
+            .renderAsync();
+          const turnedResult = await turned.saveAsync({ compress: 0.85, format: SaveFormat.JPEG, base64: true });
+          if (turnedResult.base64) readB64 = turnedResult.base64;
+        } catch { /* read it as it was */ }
+      }
+
+      const data = await parseReceiptViaProxy(readB64, process.env.EXPO_PUBLIC_SUPABASE_URL!, session.access_token, controller.signal,
         (soFar) => setFound(soFar));
       if (controller.signal.aborted) return;
       if (!data.items?.length) {

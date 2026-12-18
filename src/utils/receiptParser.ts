@@ -2,6 +2,7 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { Platform } from 'react-native';
 import type { ParsedReceipt } from '@/types';
 import { fmtDate } from '@/utils/date';
+import { SERVICE_CHARGE_RE } from '@/utils/calculator';
 
 // Keep in sync with supabase/functions/scan-receipt/index.ts — that Edge Function runs in Deno
 // and can't import from here, so the prompt/model/retry logic is intentionally duplicated there
@@ -16,6 +17,7 @@ Return ONLY valid JSON in this exact shape — no markdown, no explanation:
   "subtotal": number,
   "tax": number,
   "tip": number,
+  "tipLabel": "string or null",
   "extraCharges": [{"name": "string", "amount": number, "isDiscount": boolean}],
   "total": number,
   "cashTotal": number or null,
@@ -28,7 +30,8 @@ Rules:
 - receiptDate: the date on the receipt in readable format e.g. "Jun 18, 2026". null if absent.
 - items: ONLY food, drink, or retail line items — never subtotal, tax, tip, gratuity, fees, discounts, or total as items.
 - Never list free water as an item: tap water, a jug or carafe of water, free refills of it — anything printed with no price or $0.00 next to it. There is nothing to split, so leave it out of "items" entirely. Water that was charged for (a bottle of still or sparkling) is a normal item and belongs in the list at its printed price.
-- Sub-lines and modifiers (e.g. an indented "with fries", "no onions", "add cheese +$2" printed directly under an item) belong to that item, NOT their own item — never give them their own entry in "items", not even at $0. Keep the item's "name" clean (just the dish name) and instead list each modifier as its own string in that item's "modifiers" array, in the order printed. If a modifier has its own price, add it into the parent item's "price" (it's still one line item's total) but keep the modifier text itself out of "name". Empty or omitted "modifiers" array if the item has none.
+- Sub-lines and modifiers (e.g. an indented "with fries", "no onions", "add cheese +$2" printed directly under an item) belong to that item, NOT their own item — never give them their own entry in "items", not even at $0. Keep the item's "name" clean (just the dish name) and instead list each modifier as its own string in that item's "modifiers" array, in the order printed, exactly as printed. If a modifier has its own price, add it into the parent item's "price" (it's still one line item's total) but keep the modifier text itself out of "name". Empty or omitted "modifiers" array if the item has none.
+  A line that starts with a quantity ("1 Infusion", "3 Lomo Saltado") is ALWAYS its own item, never a sub-line of the item above it, even when no price seems to sit beside it: on a photo taken at an angle the price column drifts a row lower than its names, so that item's price is the one that looks like it belongs to the line below. Pair names and prices by their order down the page, and never hang a price on the item above just because the line it really belongs to looks empty.
   Example — this printed receipt fragment:
     1 Burger                 12.00
       with fries
@@ -41,7 +44,8 @@ Rules:
 - price: the TOTAL price for that line, including any merged modifier price (quantity × unit price + modifiers). Read each digit carefully.
 - extraCharges: any named charge on the receipt that is NOT tax and NOT tip — service charge, delivery fee, credit card surcharge, bag fee, etc. — as its own entry with its printed name and amount. Discounts/coupons also go here with isDiscount:true and a positive amount (the amount that gets subtracted). Never fold these into subtotal, tax, or items — list every one so nothing printed on the receipt goes untracked. Empty array if there are none.
 - If there are multiple tax lines (e.g. state + local), sum them into one tax total.
-- tip: read carefully even if handwritten or blank — 0 if truly absent, never guessed.
+- tip: ONLY a tip the customer fills in or chooses — a handwritten or written-in tip, or a line the customer is to complete. 0 if truly absent, never guessed. A gratuity, service charge or auto-gratuity the restaurant has ALREADY printed and added into the total — however it is worded: "Gratuity (18.00%)", "Service charge", "Service fee", "Svc chg", "Auto grat", "Large party", "Party size gratuity", "Mandatory tip", "Propina", "Servicio", "Pourboire", "Trinkgeld" — is NOT the tip: put it in "extraCharges" with its printed name and amount, and leave "tip" at 0. "Suggested tip" amounts printed for the customer to pick from are not charged either — ignore them.
+- tipLabel: the exact words printed beside the tip figure you put in "tip" (e.g. "Tip"), null when tip is 0.
 - subtotal: sum of all item prices after modifiers (before tax, tip, and extraCharges).
 - tax: total tax amount, 0 if absent.
 - total: final amount charged. When the receipt prints two final totals (see below), this is the CASH one.
@@ -50,16 +54,19 @@ Rules:
 - The receipt may be faded, angled, or low-contrast (thermal paper) — take extra care reading digits in that case.
 - Be precise — misread prices cause incorrect splits. Double-check every number, and confirm subtotal + tax + tip + extraCharges (adding charges, subtracting discounts) equals total before responding.`;
 
-const HAIKU_MODEL = 'claude-haiku-5-5';
-// Used only as a one-time retry when Haiku's read doesn't parse or its math doesn't reconcile —
-// slower and more expensive, so it's the exception path, not the default.
-const SONNET_MODEL = 'claude-sonnet-5';
+// The first read is the cheap model, on a photo that has been straightened first (the scan-receipt
+// function measures the tilt): tilted, Haiku slides the price column one row against the names; level,
+// it reads them right. A read whose math doesn't add up is redone with the stronger model — not the
+// older 'claude-sonnet-5', which makes the same shifted-price mistake Haiku does.
+const FIRST_MODEL = 'claude-haiku-5-5';
+const RETRY_MODEL = 'claude-sonnet-5-5';
 const MAX_TOKENS = 16000; // shared with thinking — see the comment on output_config below
 
-// A few cents of tolerance absorbs rounding on the receipt itself; the percentage tolerance
+// A few cents of tolerance absorbs rounding on the receipt itself; the percentage tolerance (0.2%:
+// a misread dollar on a $160 bill must fail this, 2% let it through)
 // scales that for larger totals without being so loose it misses a genuinely misread price.
 function withinTolerance(a: number, b: number): boolean {
-  return Math.abs(a - b) <= Math.max(0.05, Math.abs(b) * 0.02);
+  return Math.abs(a - b) <= Math.max(0.05, Math.abs(b) * 0.002);
 }
 
 // Cheap sanity check on the model's own arithmetic — catches misread digits that still produced
@@ -68,7 +75,7 @@ function withinTolerance(a: number, b: number): boolean {
 function isReceiptSane(parsed: ParsedReceipt): boolean {
   if (!parsed.items?.length) return false;
   // $0 lines are real on restaurant receipts (free water, refills, chips), so only a negative
-  // price is a misread. Rejecting $0 sent nearly every scan to the slow Sonnet retry.
+  // price is a misread. Rejecting $0 sent nearly every scan to the slow retry.
   if (parsed.items.some((i) => i.price < 0)) return false;
   const itemsSum = parsed.items.reduce((s, i) => s + i.price, 0);
   if (!withinTolerance(itemsSum, parsed.subtotal)) return false;
@@ -81,6 +88,11 @@ export const UNREADABLE_RECEIPT = "Couldn't read this receipt. Crop closer to ju
 
 // A water line with no money on it — "Water", "Tap water", "Jug of water", "Agua". Matched on the
 // word, so a priced bottle of Aqua Panna isn't caught by name alone (the $0 test is what spares it).
+// What a restaurant calls a tip it has already charged — never a bare "Tip", which is the customer's line.
+// Every word for it that `isServiceCharge` knows (so the banner and the on-bill tag follow), except a bare
+// "Tip" and a "Suggested tip", which are the customer's line, not a charge.
+const isPrintedGratuity = (label: string) =>
+  SERVICE_CHARGE_RE.test(label) && !/^\W*tips?\W*[\d.,%$ ()]*$/i.test(label) && !/suggest/i.test(label);
 const FREE_WATER_RE = /\b(water|agua)\b/i;
 
 // Shared by both the bring-your-own-key (direct to Anthropic) and shared-key (via the
@@ -112,6 +124,15 @@ function normalizeReceipt(data: { content: { type: string; text: string }[] }): 
   // Water that was paid for has a price, so it stays.
   parsed.items = parsed.items.filter((i) => !(Math.abs(i.price) < 0.005 && FREE_WATER_RE.test(i.name ?? '')));
   parsed.extraCharges = parsed.extraCharges ?? [];
+
+  // A gratuity the restaurant printed and added into the total is a charge on the bill, not a tip
+  // the customer chose. The prompt says so, but a model still sometimes files "Gratuity (18%)" under
+  // `tip`; the label it read beside the figure is the tell. Moving it keeps the total unchanged.
+  if (parsed.tip > 0 && parsed.tipLabel && isPrintedGratuity(parsed.tipLabel)) {
+    parsed.extraCharges.push({ name: parsed.tipLabel.trim(), amount: parsed.tip });
+    parsed.tip = 0;
+  }
+  delete parsed.tipLabel;
 
   // Two printed totals (cash and card) only mean anything if the card one is genuinely higher —
   // anything else is a misread, so drop the pair and keep the single total. When they are real,
@@ -184,20 +205,47 @@ export async function parseReceipt(
   const parseWithModel = async (model: string) => normalizeReceipt(await callAnthropic(base64Image, apiKey, model));
 
   try {
-    const result = await parseWithModel(HAIKU_MODEL);
+    const result = await parseWithModel(FIRST_MODEL);
     if (isReceiptSane(result)) return result;
     // The math doesn't reconcile — likely a misread digit. One retry with a stronger model
     // before trusting it; if that retry itself fails outright, the original read is still the
     // best thing to show the user rather than a hard error.
     try {
-      return await parseWithModel(SONNET_MODEL);
+      return await parseWithModel(RETRY_MODEL);
     } catch {
       return result;
     }
   } catch {
-    // Haiku's response wasn't even parseable JSON (often a truncation on a very long receipt) —
-    // retry once with Sonnet. If this also throws, let that error propagate to the caller.
-    return parseWithModel(SONNET_MODEL);
+    // The first read wasn't even parseable JSON (often a truncation on a very long receipt) —
+    // retry once with the stronger model. If this also throws, let that error propagate to the caller.
+    return parseWithModel(RETRY_MODEL);
+  }
+}
+
+/**
+ * How many degrees clockwise the photo must be turned to level its text, asked of the scan-receipt
+ * function. 0 on any failure (an older function that doesn't know the question, no signal, a muddled
+ * answer) — a photo that isn't straightened is just read as it was before.
+ */
+export async function measureReceiptTilt(
+  base64Image: string,
+  supabaseUrl: string,
+  accessToken: string,
+  signal?: AbortSignal,
+): Promise<number> {
+  try {
+    const response = await fetch(`${supabaseUrl}/functions/v1/scan-receipt`, {
+      signal,
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
+      body: JSON.stringify({ image: base64Image, tilt: true }),
+    });
+    if (!response.ok) return 0;
+    const n = Number(((await response.json()) as { rotate?: unknown }).rotate);
+    return Number.isFinite(n) ? n : 0;
+  } catch {
+    if (signal?.aborted) throw new Error('aborted');
+    return 0;
   }
 }
 
@@ -246,7 +294,7 @@ export function itemsSoFar(text: string): StreamedItem[] {
 // Same result as parseReceipt, but routed through the scan-receipt Edge Function so the app
 // owner's shared Anthropic key never reaches this device — only their own Supabase session
 // token does, which the function uses to verify they're actually allowed to use it. The Edge
-// Function performs its own Haiku→Sonnet retry server-side, so this just normalizes whatever
+// Function performs its own retry server-side, so this just normalizes whatever
 // final result it returns.
 //
 // Asked to stream, the function sends the model's reply as it's written (server-sent events), and

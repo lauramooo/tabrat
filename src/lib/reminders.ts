@@ -20,6 +20,20 @@ export async function sendReminders(debts: MyDebt[], myName: string) {
   for (const d of debts) logReminded(d);
 }
 
+/** Asks someone on Tab Rat how they like to be paid — a notification on their Activity page — and logs it on yours. Throws if it didn't send. */
+export async function requestPayInfo(to: { userId: string; name: string; amount: number; itemId: string; itemName: string }, myName: string) {
+  const currency = useSplitStore.getState().defaultCurrency;
+  const { error } = await supabase.from('reminders').insert({
+    to_user: to.userId, kind: 'bill', item_id: to.itemId, item_name: to.itemName,
+    from_name: myName, amount: to.amount, currency, about: 'pay_info',
+  });
+  if (error) throw error;
+  useSplitStore.getState().logActivity({
+    id: `payinfo:${to.itemId}:${to.name}:${new Date().toDateString()}`, kind: 'payment', tier: 'self',
+    text: `You asked ${to.name} how they like to be paid for ${to.itemName}`,
+  });
+}
+
 /** The id of today's reminder for a debt on your Activity page — while it's there, that bell is muted. */
 export const remindedId = (d: MyDebt) => `${remindedPrefix(d)}${new Date().toDateString()}`;
 
@@ -46,7 +60,9 @@ export async function pullReminders() {
     const joined = (r.kind === 'trip' ? trips : r.kind === 'home' ? homes : []).some((g) => g.id === r.item_id);
     logActivity({
       id: `rem:${r.id}`, kind: 'payment', tier: 'involves', target: joined ? activityTarget(r.kind, r.item_id) : undefined,
-      text: `${r.from_name} reminded you to settle ${fmt(r.amount, r.currency)} for ${r.item_name}`,
+      text: r.about === 'pay_info'
+        ? `${r.from_name} asked how you like to be paid for ${r.item_name} (${fmt(r.amount, r.currency)}) — add it under Account → pay preferences`
+        : `${r.from_name} reminded you to settle ${fmt(r.amount, r.currency)} for ${r.item_name}`,
     });
   }
 }

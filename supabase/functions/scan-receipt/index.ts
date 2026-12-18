@@ -20,6 +20,7 @@ Return ONLY valid JSON in this exact shape — no markdown, no explanation:
   "subtotal": number,
   "tax": number,
   "tip": number,
+  "tipLabel": "string or null",
   "extraCharges": [{"name": "string", "amount": number, "isDiscount": boolean}],
   "total": number,
   "cashTotal": number or null,
@@ -32,7 +33,8 @@ Rules:
 - receiptDate: the date on the receipt in readable format e.g. "Jun 18, 2026". null if absent.
 - items: ONLY food, drink, or retail line items — never subtotal, tax, tip, gratuity, fees, discounts, or total as items.
 - Never list free water as an item: tap water, a jug or carafe of water, free refills of it — anything printed with no price or $0.00 next to it. There is nothing to split, so leave it out of "items" entirely. Water that was charged for (a bottle of still or sparkling) is a normal item and belongs in the list at its printed price.
-- Sub-lines and modifiers (e.g. an indented "with fries", "no onions", "add cheese +$2" printed directly under an item) belong to that item, NOT their own item — never give them their own entry in "items", not even at $0. Keep the item's "name" clean (just the dish name) and instead list each modifier as its own string in that item's "modifiers" array, in the order printed. If a modifier has its own price, add it into the parent item's "price" (it's still one line item's total) but keep the modifier text itself out of "name". Empty or omitted "modifiers" array if the item has none.
+- Sub-lines and modifiers (e.g. an indented "with fries", "no onions", "add cheese +$2" printed directly under an item) belong to that item, NOT their own item — never give them their own entry in "items", not even at $0. Keep the item's "name" clean (just the dish name) and instead list each modifier as its own string in that item's "modifiers" array, in the order printed, exactly as printed. If a modifier has its own price, add it into the parent item's "price" (it's still one line item's total) but keep the modifier text itself out of "name". Empty or omitted "modifiers" array if the item has none.
+  A line that starts with a quantity ("1 Infusion", "3 Lomo Saltado") is ALWAYS its own item, never a sub-line of the item above it, even when no price seems to sit beside it: on a photo taken at an angle the price column drifts a row lower than its names, so that item's price is the one that looks like it belongs to the line below. Pair names and prices by their order down the page, and never hang a price on the item above just because the line it really belongs to looks empty.
   Example — this printed receipt fragment:
     1 Burger                 12.00
       with fries
@@ -45,7 +47,8 @@ Rules:
 - price: the TOTAL price for that line, including any merged modifier price (quantity × unit price + modifiers). Read each digit carefully.
 - extraCharges: any named charge on the receipt that is NOT tax and NOT tip — service charge, delivery fee, credit card surcharge, bag fee, etc. — as its own entry with its printed name and amount. Discounts/coupons also go here with isDiscount:true and a positive amount (the amount that gets subtracted). Never fold these into subtotal, tax, or items — list every one so nothing printed on the receipt goes untracked. Empty array if there are none.
 - If there are multiple tax lines (e.g. state + local), sum them into one tax total.
-- tip: read carefully even if handwritten or blank — 0 if truly absent, never guessed.
+- tip: ONLY a tip the customer fills in or chooses — a handwritten or written-in tip, or a line the customer is to complete. 0 if truly absent, never guessed. A gratuity, service charge or auto-gratuity the restaurant has ALREADY printed and added into the total — however it is worded: "Gratuity (18.00%)", "Service charge", "Service fee", "Svc chg", "Auto grat", "Large party", "Party size gratuity", "Mandatory tip", "Propina", "Servicio", "Pourboire", "Trinkgeld" — is NOT the tip: put it in "extraCharges" with its printed name and amount, and leave "tip" at 0. "Suggested tip" amounts printed for the customer to pick from are not charged either — ignore them.
+- tipLabel: the exact words printed beside the tip figure you put in "tip" (e.g. "Tip"), null when tip is 0.
 - subtotal: sum of all item prices after modifiers (before tax, tip, and extraCharges).
 - tax: total tax amount, 0 if absent.
 - total: final amount charged. When the receipt prints two final totals (see below), this is the CASH one.
@@ -54,8 +57,13 @@ Rules:
 - The receipt may be faded, angled, or low-contrast (thermal paper) — take extra care reading digits in that case.
 - Be precise — misread prices cause incorrect splits. Double-check every number, and confirm subtotal + tax + tip + extraCharges (adding charges, subtracting discounts) equals total before responding.`;
 
-const HAIKU_MODEL = 'claude-haiku-5-5';
-const SONNET_MODEL = 'claude-sonnet-5';
+// The first read is the cheap model, on a photo that has been straightened first (see TILT below):
+// on a tilted receipt Haiku slides the price column one row against the names (a $72 line came back
+// as $3), and since shifted prices still add up to the subtotal nothing downstream notices. Level,
+// it reads them right. A read whose math doesn't add up is redone with the stronger model — not the
+// older 'claude-sonnet-5', which makes the same shifted-price mistake Haiku does.
+const FIRST_MODEL = 'claude-haiku-5-5';
+const RETRY_MODEL = 'claude-sonnet-5-5';
 const MAX_TOKENS = 16000; // shared with thinking — see the comment on output_config below
 
 type ParsedReceiptLike = {
@@ -69,13 +77,13 @@ type ParsedReceiptLike = {
 };
 
 function withinTolerance(a: number, b: number): boolean {
-  return Math.abs(a - b) <= Math.max(0.05, Math.abs(b) * 0.02);
+  return Math.abs(a - b) <= Math.max(0.05, Math.abs(b) * 0.002);
 }
 
 function isReceiptSane(parsed: ParsedReceiptLike): boolean {
   if (!parsed.items?.length) return false;
   // $0 lines are real on restaurant receipts (free water, refills, chips), so only a negative
-  // price is a misread. Rejecting $0 sent nearly every scan to the slow Sonnet retry.
+  // price is a misread. Rejecting $0 sent nearly every scan to the slow retry.
   if (parsed.items.some((i) => i.price < 0)) return false;
   const itemsSum = parsed.items.reduce((s, i) => s + i.price, 0);
   if (!withinTolerance(itemsSum, parsed.subtotal ?? 0)) return false;
@@ -114,7 +122,9 @@ function json(body: unknown, status: number) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...corsHeaders } });
 }
 
-async function callAnthropic(anthropicKey: string, base64Image: string, model: string, stream = false) {
+type CallOptions = { system?: string; effort?: string; text?: string; maxTokens?: number };
+
+async function callAnthropic(anthropicKey: string, base64Image: string, model: string, stream = false, opts: CallOptions = {}) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -124,20 +134,20 @@ async function callAnthropic(anthropicKey: string, base64Image: string, model: s
     },
     body: JSON.stringify({
       model,
-      max_tokens: MAX_TOKENS,
+      max_tokens: opts.maxTokens ?? MAX_TOKENS,
       ...(stream ? { stream: true } : {}),
       // Thinking stays on at medium effort: with it off (or at low), long multi-guest receipts
       // came back with standalone upcharge lines dropped, so items stopped summing to the
       // subtotal. MAX_TOKENS has to leave room for it — at 4096 the thinking could use the whole
       // budget before any JSON was written ("no JSON in response").
-      output_config: { effort: 'medium' },
-      system: SYSTEM_PROMPT,
+      output_config: { effort: opts.effort ?? 'medium' },
+      system: opts.system ?? SYSTEM_PROMPT,
       messages: [
         {
           role: 'user',
           content: [
             { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: base64Image } },
-            { type: 'text', text: 'Parse this receipt.' },
+            { type: 'text', text: opts.text ?? 'Parse this receipt.' },
           ],
         },
       ],
@@ -148,6 +158,33 @@ async function callAnthropic(anthropicKey: string, base64Image: string, model: s
     throw new Error((err as { error?: { message?: string } })?.error?.message ?? `Anthropic API error ${res.status}`);
   }
   return stream ? res : await res.json();
+}
+
+
+// TILT. A receipt photographed at an angle reads wrong (see FIRST_MODEL), so the app asks here how
+// crooked the photo is, turns it level itself, and only then sends it to be read. Two cheap looks
+// are averaged — a single one is off by up to ~3 degrees, and the read tolerates about 2 — and if
+// the two disagree widely the photo is left alone rather than turned the wrong way.
+const TILT_PROMPT = `You measure how crooked a photographed receipt is. Look at the printed lines of text. Return ONLY JSON: {"rotate": number}, where "rotate" is the number of degrees, from -45 to 45, the photo must be turned CLOCKWISE (negative = counter-clockwise) so the printed text lines run perfectly horizontal. 0 if already level. Judge by the text lines, not by the edges of the paper or the table.`;
+
+async function measureTilt(anthropicKey: string, base64Image: string): Promise<number | null> {
+  try {
+    const res = await callAnthropic(anthropicKey, base64Image, FIRST_MODEL, false,
+      { system: TILT_PROMPT, effort: 'low', text: 'How many degrees clockwise?', maxTokens: 4000 });
+    const text = (res as { content?: { type: string; text: string }[] }).content?.find((c) => c.type === 'text')?.text ?? '';
+    const match = text.match(/\{[\s\S]*\}/);
+    const n = match ? Number(JSON.parse(match[0]).rotate) : NaN;
+    return Number.isFinite(n) ? Math.max(-45, Math.min(45, n)) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function tiltOf(anthropicKey: string, base64Image: string): Promise<number> {
+  const [a, b] = await Promise.all([measureTilt(anthropicKey, base64Image), measureTilt(anthropicKey, base64Image)]);
+  if (a === null || b === null) return 0;
+  if (Math.abs(a - b) > 6) return 0;
+  return Math.round(((a + b) / 2) * 10) / 10;
 }
 
 // Sends one streamed Anthropic reply on to the app as it arrives (server-sent events, untouched), and
@@ -182,7 +219,7 @@ Deno.serve(async (req) => {
   const authHeader = req.headers.get('Authorization');
   if (!authHeader) return json({ error: 'Missing Authorization header' }, 401);
 
-  let body: { image?: string; stream?: boolean };
+  let body: { image?: string; stream?: boolean; tilt?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -211,6 +248,9 @@ Deno.serve(async (req) => {
   const anthropicKey = Deno.env.get('ANTHROPIC_API_KEY');
   if (!anthropicKey) return json({ error: 'Server is not configured with a shared key' }, 500);
 
+  // Only asked how crooked the photo is: answered with the turn (degrees clockwise) that levels it.
+  if (body.tilt) return json({ rotate: await tiltOf(anthropicKey, base64Image) }, 200);
+
   // Streamed: the app is sent the reply as it's written, so it can show each item as it's read. A
   // reply that doesn't add up is followed by `retry` and the stronger model's, which replaces it.
   if (body.stream) {
@@ -220,12 +260,12 @@ Deno.serve(async (req) => {
     const write = (chunk: Uint8Array) => writer.write(chunk);
     (async () => {
       try {
-        const firstRes = await callAnthropic(anthropicKey, base64Image, HAIKU_MODEL, true) as Response;
+        const firstRes = await callAnthropic(anthropicKey, base64Image, FIRST_MODEL, true) as Response;
         const firstText = await pipeStream(firstRes, write);
         const firstParsed = tryExtractReceipt({ content: [{ type: 'text', text: firstText }] });
         if (!(firstParsed && isReceiptSane(firstParsed))) {
           try {
-            const retryRes = await callAnthropic(anthropicKey, base64Image, SONNET_MODEL, true) as Response;
+            const retryRes = await callAnthropic(anthropicKey, base64Image, RETRY_MODEL, true) as Response;
             await write(encoder.encode('data: {"type":"retry"}\n\n'));
             await pipeStream(retryRes, write);
           } catch { /* keep the first read */ }
@@ -244,7 +284,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const first = await callAnthropic(anthropicKey, base64Image, HAIKU_MODEL);
+    const first = await callAnthropic(anthropicKey, base64Image, FIRST_MODEL);
     const firstParsed = tryExtractReceipt(first);
 
     if (firstParsed && isReceiptSane(firstParsed)) return json(first, 200);
@@ -253,7 +293,7 @@ Deno.serve(async (req) => {
     // reconcile (likely a misread digit) — one retry with a stronger model before trusting it.
     // If the retry itself throws, fall back to the original response rather than a hard error.
     try {
-      const retry = await callAnthropic(anthropicKey, base64Image, SONNET_MODEL);
+      const retry = await callAnthropic(anthropicKey, base64Image, RETRY_MODEL);
       return json(retry, 200);
     } catch {
       return json(first, 200);

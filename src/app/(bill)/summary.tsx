@@ -6,18 +6,18 @@ import { useEffect, useRef, useState } from 'react';
 import { Keyboard, ScrollView, StyleSheet, View } from 'react-native';
 import { Portal, Snackbar } from 'react-native-paper';
 import { BalanceChip, Button, FieldLabel, Chevron, ChevronSize, CopiedToastHost, Dropdown, DropdownRow } from '@/components/design';
-import { SendIcon } from '@/components/FigmaIcons';
-import { BillInviteSheet, PersonBillReceipt, ShareCardContent, useBillSplits, useRatColor } from '@/components/BillShareModal';
+import { BellIcon, CheckCircleIcon, ReopenIcon, SendIcon } from '@/components/FigmaIcons';
+import { NudgeSheet, SettleSheet, type SheetRow } from '@/components/BillActionSheets';
+import { ActivityLog, type ActivityEntry } from '@/components/ActivityLog';
+import { PersonBillPayChips, PersonBillReceipt, ShareCardContent, useBillSplits, useRatColor } from '@/components/BillShareModal';
 import { ReceiptFrame, captureView, shareImage } from '@/components/design/ShareImageModal';
-import { BillHeader, BillSheet, BillSwipe, FlowSteps, ReceiptButton } from '@/components/FlowSteps';
+import { BillHeader, BillSheet, BillSwipe, FlowSteps } from '@/components/FlowSteps';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { chargesTotal, fmt } from '@/utils/calculator';
-import { fmtDate } from '@/utils/date';
-import { canRemind, sendReminders } from '@/lib/reminders';
-import { errorMessage } from '@/utils/errors';
+import { fmtDate, fmtMonthDay } from '@/utils/date';
 import { useMyDebts } from '@/utils/useMyDebts';
 import { useMyBalances } from '@/utils/useMyBalances';
 import { sameName, useMyName } from '@/utils/sortPeople';
@@ -31,6 +31,7 @@ import { Text } from '@/components/design/Text';
 
 export default function SummaryScreen() {
   const myName = useMyName();
+  const activity = useSplitStore((s) => s.activity) ?? [];
   const { items, people, tax, tip, extraCharges, restaurantName, receiptDate, paidBy, saveSplit, activeTripId, activeHomeId, expenseCategories, homeExpenseCategories, updateRecord, savedSplitId, history, setPersonPaid, trips, homes } = useSplitStore();
   const total = items.reduce((s, i) => s + i.price, 0) + tax + tip + chargesTotal(extraCharges);
   const payer = paidBy ? people.find((p) => p.id === paidBy) ?? null : null;
@@ -47,7 +48,6 @@ export default function SummaryScreen() {
   // nothing follows the scroll frame by frame and there's nothing to lag or jump.
   const savedRef = useRef(false);
   const [snackVisible, setSnackVisible] = useState(false);
-  const [inviteVisible, setInviteVisible] = useState(false);
   // The receipt on the page, which is what Share receipt sends as an image.
   const receiptRef = useRef<View>(null);
   const [sharing, setSharing] = useState(false);
@@ -114,17 +114,12 @@ export default function SummaryScreen() {
       : splits.filter((sp) => sp.person.id === selected?.person.id);
     who.forEach((sp) => setPersonPaid(savedSplitId!, sp.person.id, false, 0));
   };
-  // Nudge: the reminder to a rat who owes the user on this bill; a guest has nowhere to send one.
+  // Nudge: the reminders for who owes the user on this bill — the rat shown, or on the user's own card everyone still owing them.
   const { owedToMe } = useMyDebts(useMyBalances());
-  const nudgeDebt = selected && savedSplitId
-    ? owedToMe.find((d) => d.itemId === savedSplitId && sameName(d.debt.from, selected.person.name)) : undefined;
-  const nudge = async () => {
-    if (!nudgeDebt) return;
-    if (!canRemind(nudgeDebt)) return `${nudgeDebt.debt.from} isn't on Tab Rat yet`;
-    mediumHaptic();
-    try { await sendReminders([nudgeDebt], myName); return `Sent reminder to ${nudgeDebt.debt.from}`; }
-    catch (e) { return errorMessage(e, 'Could not send the reminder'); }
-  };
+  const selectedIsMe = !!selected && !!myName && sameName(selected.person.name, myName);
+  const nudgeDebts = selected && savedSplitId
+    ? owedToMe.filter((d) => d.itemId === savedSplitId && (selectedIsMe ? true : sameName(d.debt.from, selected.person.name))) : [];
+  const [sheet, setSheet] = useState<'nudge' | 'settle' | null>(null);
   // Those who still owe, for the bubbles on a payer's card, in the colours they have everywhere else.
   const owingOthers = owing.filter((sp) => sp.person.id !== selected?.person.id);
   const ratBubbles = { names: owingOthers.map((sp) => sp.person.name), colorOrder: people.map((p) => p.name) };
@@ -170,6 +165,74 @@ export default function SummaryScreen() {
             <RatBubbles names={splits.map((sp) => ({ id: sp.person.id, name: sp.person.name, index: colorOf(sp.person.id) }))} scope={scope} onPick={setScope} myName={myName} />
     </>
   );
+
+  // Settled already (a rat who's paid up, or a payer everyone has paid): the footer button reopens instead.
+  const canReopen = !!selected && (payerIds.includes(selected.person.id) ? settledAmount > 0.005 && owedToSelected < 0.005 : selectedPaid);
+  // The log under the receipt: the split, what's been paid on it (to or from the rat shown), and the settling — newest first.
+  const logEntries: ActivityEntry[] = (() => {
+    if (!selected) return [];
+    const day = (iso?: string) => (iso ? fmtMonthDay(iso) : '');
+    const isMe = (n: string) => !!myName && sameName(n, myName);
+    const colorIdx = (n: string) => Math.max(people.findIndex((p) => sameName(p.name, n)), 0);
+    // "You" doing it; anyone else is their name. Names are bold.
+    const subj = (n: string) => ({ t: isMe(n) ? 'You' : n, bold: true });
+    const selectedPays = payerIds.includes(selected.person.id);
+    const splitter = myName ?? nameOf(payerIds[0]) ?? selected.person.name;
+    // What counts is that it was marked settled, and who nudged whom: not each payment.
+    const out: (ActivityEntry & { at: number })[] = [
+      { key: 'split', who: { name: splitter, index: colorIdx(splitter) }, parts: [subj(splitter), { t: ' split the bill' }], date: day(receiptDate), at: 0 },
+    ];
+    const rats = selectedPays ? splits.filter((sp) => sp.person.id !== selected.person.id) : [selected];
+    for (const sp of rats) {
+      if (!isPersonPaid(sp)) continue;
+      const paidAt = statusOf(sp.person.id)?.paidAt;
+      out.push({ key: `settled-${sp.person.id}`, who: { name: sp.person.name, index: colorIdx(sp.person.name) }, parts: [subj(sp.person.name), { t: ' settled up' }], date: day(paidAt), at: paidAt ? Date.parse(paidAt) || 1 : 1 });
+    }
+    // Nudges are logged when sent, as "reminded:<bill>:<from>→<to>:<day>".
+    for (const a of activity) {
+      const m = savedSplitId && a.id.startsWith(`reminded:${savedSplitId}:`) ? a.id.slice(`reminded:${savedSplitId}:`.length).match(/^(.*)→/) : null;
+      if (!m || !(selectedPays || sameName(m[1], selected.person.name))) continue;
+      const me = myName ?? splitter;
+      out.push({ key: a.id, who: { name: me, index: colorIdx(me) }, parts: [subj(me), { t: ' nudged ' }, { t: m[1], bold: true }], date: day(new Date(a.at).toISOString()), at: a.at });
+    }
+    return out.sort((x, y) => y.at - x.at).map(({ at: _at, ...e }) => e);
+  })();
+
+  // What the Mark settled / Reopen sheet lists: who is counted as paid, or put back to owing, and how much.
+  const colorOrder = people.map((p) => p.name);
+  const settleRows: SheetRow[] = !selected ? [] : (remainingOf(selected) > 0.005 ? [selected] : payerIds.includes(selected.person.id) ? owingOthers : []).map((sp) => ({
+    key: sp.person.id, name: sp.person.name, index: colorOf(sp.person.id),
+    sub: payerIds.includes(sp.person.id) ? 'Owed to others' : `Pays ${payerIds.filter((id) => id !== sp.person.id).map(nameOf).join(' & ') || 'the payer'}`, amount: remainingOf(sp),
+  }));
+  const reopenRows: SheetRow[] = !selected ? [] : (payerIds.includes(selected.person.id) ? splits.filter((sp) => sp.person.id !== selected.person.id && isPersonPaid(sp)) : [selected]).map((sp) => ({
+    key: sp.person.id, name: sp.person.name, index: colorOf(sp.person.id),
+    sub: statusOf(sp.person.id)?.paidAt ? `Paid ${fmtMonthDay(statusOf(sp.person.id)!.paidAt!)}` : 'Paid', amount: paidSoFar(statusOf(sp.person.id), debtOf(sp)),
+  }));
+  const settleDisabled = !savedSplitId || !selected || (!canReopen && !(remainingOf(selected) > 0.005 || (payerIds.includes(selected.person.id) && owedToSelected > 0.005)));
+  // Settling hands back what undoes it, for the Undo chip.
+  const confirmSettle = () => {
+    if (canReopen) { reopenFromCard(); return; }
+    return settleFromCard();
+  };
+
+  // The one rat's receipt and the balance card under it are drawn from the same figures.
+  const personProps = selected ? {
+    split: selected,
+    index: selectedIndex,
+    restaurantName: restaurantName || undefined,
+    date: receiptDate ? fmtDate(receiptDate) || receiptDate : undefined,
+    payers: payerIds.filter((id) => nameOf(id)).map((id) => ({ name: nameOf(id), amount: paidIn(id) })),
+    billTotal: total,
+    owedFromRats: owingOthers.length,
+    paidOn: (selected && payerIds.includes(selected.person.id)
+      ? paymentStatuses.filter((ps) => ps.paid && ps.paidAt).map((ps) => ps.paidAt!).sort().pop()
+      : paymentStatuses.find((ps) => ps.personId === selected?.person.id)?.paidAt),
+    settled: selectedPaid,
+    owedNow: owedToSelected,
+    paidSoFar: paidSoFar(statusOf(selected.person.id), debtOf(selected)),
+    bubbles: ratBubbles,
+    settledAmount: settledAmount,
+  } : null;
 
   return (
     <BillSheet>
@@ -231,27 +294,11 @@ export default function SummaryScreen() {
             {selected ? (
               <>
                 <View ref={receiptRef} collapsable={false} style={st.receipt}><ReceiptFrame fluid>
-                  <PersonBillReceipt
-                    split={selected}
-                    index={selectedIndex}
-                    restaurantName={restaurantName || undefined}
-                    date={receiptDate ? fmtDate(receiptDate) || receiptDate : undefined}
-                    payers={payerIds.filter((id) => nameOf(id)).map((id) => ({ name: nameOf(id), amount: paidIn(id) }))}
-                    billTotal={total}
-                    owedFromRats={owingOthers.length}
-                    paidOn={(selected && payerIds.includes(selected.person.id)
-                      ? paymentStatuses.filter((ps) => ps.paid && ps.paidAt).map((ps) => ps.paidAt!).sort().pop()
-                      : paymentStatuses.find((ps) => ps.personId === selected?.person.id)?.paidAt)}
-                    onReopen={savedSplitId ? reopenFromCard : undefined}
-                    settled={selectedPaid}
-                    owedNow={owedToSelected}
-                    paidSoFar={paidSoFar(statusOf(selected.person.id), debtOf(selected))}
-                    onSettle={savedSplitId && (remainingOf(selected) > 0.005 || (payerIds.includes(selected.person.id) && owedToSelected > 0.005)) ? settleFromCard : undefined}
-                    onNudge={nudgeDebt ? nudge : undefined}
-                    bubbles={ratBubbles}
-                    settledAmount={settledAmount}
-                  />
+                  <PersonBillReceipt {...personProps!} />
                 </ReceiptFrame></View>
+                {/* Under the receipt, not on it: copy where to pay, open the app, or ask for it. */}
+                <PersonBillPayChips {...personProps!} />
+                <ActivityLog entries={logEntries} />
               </>
             ) : (
               <>
@@ -277,14 +324,16 @@ export default function SummaryScreen() {
       </View>
 
       <View style={[st.footer, { flexDirection: 'row', gap: 10 }]}>
-        <ReceiptButton />
+        <Button variant="secondary" size="big" label="Nudge" icon={<BellIcon color={C.text} />} disabled={!nudgeDebts.length} onPress={() => { mediumHaptic(); setSheet('nudge'); }} style={{ flex: 1 }} />
         {/* Nothing to send while nobody is on anything — the receipt would be a list of zeroes. */}
-        <Button variant="secondary" size="big" label="Share receipt" icon={<SendIcon color={C.text} size={ChevronSize.medium} />} onPress={shareReceipt} disabled={!anyAssigned || sharing} style={{ flex: 1 }} />
-        <Button variant="primary" size="big" label="Invite to tab" onPress={() => { mediumHaptic(); setInviteVisible(true); }} style={{ flex: 1 }} />
+        <Button variant="secondary" size="big" label="Share" icon={<SendIcon color={C.text} />} onPress={shareReceipt} disabled={!anyAssigned || sharing} style={{ flex: 1 }} />
+        <Button variant={canReopen ? 'secondary' : 'primary'} size="big" label={canReopen ? 'Reopen' : 'Mark settled'} icon={canReopen ? <ReopenIcon color={C.text} /> : <CheckCircleIcon color={C.text} />}
+          disabled={settleDisabled} onPress={() => { mediumHaptic(); setSheet('settle'); }} style={{ flex: 1 }} />
       </View>
       </BillSwipe>
 
-      {inviteVisible && <BillInviteSheet onClose={() => setInviteVisible(false)} />}
+      {sheet === 'nudge' && <NudgeSheet debts={nudgeDebts} colorOrder={colorOrder} billName={restaurantName} onClose={() => setSheet(null)} />}
+      {sheet === 'settle' && <SettleSheet reopen={canReopen} rows={canReopen ? reopenRows : settleRows} onConfirm={confirmSettle} onClose={() => setSheet(null)} />}
 
       <Portal>
         <Snackbar
@@ -311,7 +360,8 @@ const st = StyleSheet.create({
 
 
   scroll: { flex: 1 },
-  content: { paddingHorizontal: Spacing.screen, paddingTop: RATS_HEAD_GAP, gap: 10, paddingBottom: 16 },
+  // No gap of its own: a Section brings its own 24 above, and what sits under a receipt its 10.
+  content: { paddingHorizontal: Spacing.screen, paddingTop: RATS_HEAD_GAP, paddingBottom: 16 },
   unassignedNote: { ...Type.note, color: C.textDim, paddingTop: Spacing.xl },
 
   // Held at the top once scrolled to; the page's own fill, so what scrolls under it doesn't show through.
@@ -319,7 +369,7 @@ const st = StyleSheet.create({
   ratsHead: { ...RATS_HEAD, backgroundColor: C.bg },
     // Narrower than the screen: a receipt is a slip, not a page.
   tag: { alignSelf: 'center', marginTop: 4 },
-  showItems: { width: '100%', maxWidth: 360, alignSelf: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8, },
+  showItems: { width: '100%', maxWidth: 360, alignSelf: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 10 },
   receipt: { width: '100%', maxWidth: 360, alignSelf: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowTitle: { ...Type.cardTitle, color: C.text },

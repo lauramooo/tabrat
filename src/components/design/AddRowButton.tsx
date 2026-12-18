@@ -16,7 +16,7 @@ export const AddRowButton = forwardRef<View, { label: string; onPress: () => voi
   function AddRowButton({ label, onPress, style, bold, card }, ref) {
     return (
       <View ref={ref} collapsable={false} style={style}>
-        <PressBtn style={[s.btn, (bold || card) && s.btnBold, card && s.btnCard]} onPress={onPress} activeOpacity={0.7} noShadow>
+        <PressBtn style={[s.btn, (bold || card) && s.btnBold, card && s.btnCard]} onPress={onPress} activeOpacity={1} noShadow>
           {({ pressed }: { pressed: boolean }) => (
             <>
               <PlusButton color={C.textSub} pressed={pressed} />
@@ -29,6 +29,7 @@ export const AddRowButton = forwardRef<View, { label: string; onPress: () => voi
   },
 );
 
+// activeOpacity 1: the press fills the plus yellow and nothing else — dimming the row would lighten its stroke.
 const s = StyleSheet.create({
   btn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 8, paddingHorizontal: 16,

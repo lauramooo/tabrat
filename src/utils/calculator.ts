@@ -49,7 +49,7 @@ export const paymentMethodOf = (charges: ExtraCharge[] = []): 'cash' | 'card' =>
 // A charge the restaurant adds in place of a tip. Named every which way on paper — "Service
 // Charge 18%", "SERVICE FEE", "Gratuity", "Servicio" — so it's matched on the word, not the whole
 // name.
-const SERVICE_CHARGE_RE = /\b(service|gratuity|grat|servicio|propina|tip|large party|big party|party size|auto[- ]?grat\w*)\b/i;
+export const SERVICE_CHARGE_RE = /\b(service|svc|serv\.?\s*chg|gratuity|grat|servicio|servizio|propina|pourboire|trinkgeld|tip|large party|big party|party size|auto[- ]?grat\w*|mandatory tip|house charge)\b/i;
 
 /** Is this charge the tip under another name — one the restaurant has already added? */
 export const isServiceCharge = (c: ExtraCharge) =>

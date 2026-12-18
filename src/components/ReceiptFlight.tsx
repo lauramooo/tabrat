@@ -1,18 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, StyleSheet, View } from 'react-native';
-import { BillTypeIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { measureReceiptIcon, type Rect } from '@/utils/receiptFlight';
 
 const FLY_MS = 720;
 const FLASH_MS = 700;
-const FLASH_SIZE = 84;
+const FLASH_SIZE = 64;
 
 /**
  * A scanned receipt, as it was on screen, shrinking and flying to the receipt button beside the bill's
- * name, where it flashes and turns into the receipt icon — so anyone can see it's now kept up there,
+ * name, where it flashes and settles into its square thumbnail — so anyone can see it's now kept up there,
  * a tap away from every step. Covers the whole sheet without taking touches; `onDone` is called as it
- * lands, when the real button takes over from the icon drawn here.
+ * lands, when the real button takes over from the thumbnail drawn here.
  */
 export function ReceiptFlight({ from, uri, onDone }: { from: Rect; uri: string; onDone: () => void }) {
   const root = useRef<View>(null);
@@ -57,8 +56,8 @@ export function ReceiptFlight({ from, uri, onDone }: { from: Rect; uri: string; 
   const fx = from.x - origin.x, fy = from.y - origin.y;
   const dx = to.x + to.w / 2 - (from.x + from.w / 2);
   const dy = to.y + to.h / 2 - (from.y + from.h / 2);
-  // Small enough to sit inside the button, whatever shape the receipt is.
-  const end = Math.min(to.w / from.w, to.h / from.h) * 0.6;
+  // Small enough to sit inside the square, whatever shape the receipt is.
+  const end = Math.min(to.w / from.w, to.h / from.h) * 0.9;
   const cx = to.x - origin.x + to.w / 2, cy = to.y - origin.y + to.h / 2;
 
   return (
@@ -71,7 +70,7 @@ export function ReceiptFlight({ from, uri, onDone }: { from: Rect; uri: string; 
       }]} />
       <Animated.View style={[s.photo, {
         left: fx, top: fy, width: from.w, height: from.h,
-        // The photo gives way to the icon over the first part of the flash.
+        // The photo gives way to the thumbnail over the first part of the flash.
         opacity: flash.interpolate({ inputRange: [0, 0.3], outputRange: [1, 0], extrapolate: 'clamp' }),
         transform: [
           { translateX: fly.interpolate({ inputRange: [0, 1], outputRange: [0, dx] }) },
@@ -82,19 +81,19 @@ export function ReceiptFlight({ from, uri, onDone }: { from: Rect; uri: string; 
         <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="stretch" />
       </Animated.View>
       <Animated.View style={[s.icon, {
-        left: cx - to.w / 2, top: cy - to.h / 2, width: to.w, height: to.h, borderRadius: to.h / 2,
+        left: cx - to.w / 2, top: cy - to.h / 2, width: to.w, height: to.h,
         opacity: flash.interpolate({ inputRange: [0, 0.2, 0.5], outputRange: [0, 0, 1], extrapolate: 'clamp' }),
         transform: [{ scale: flash.interpolate({ inputRange: [0, 0.2, 0.5, 1], outputRange: [0.8, 0.8, 1.15, 1], extrapolate: 'clamp' }) }],
       }]}>
-        <BillTypeIcon color={C.text} fill={C.billBg} size={22} />
+        <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
       </Animated.View>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  // The same round outline as the receipt button, so it hands over without a change.
-  icon: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
+  // The same square, stroke and corners as the receipt button, so it hands over without a change.
+  icon: { position: 'absolute', overflow: 'hidden', borderWidth: 2, borderColor: C.text, borderRadius: 6, backgroundColor: C.white },
   photo: { position: 'absolute', borderRadius: 4, overflow: 'hidden' },
   flash: { position: 'absolute', width: FLASH_SIZE, height: FLASH_SIZE, borderRadius: FLASH_SIZE / 2, backgroundColor: C.yellow },
 });
