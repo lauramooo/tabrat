@@ -13,7 +13,7 @@ Return ONLY valid JSON in this exact shape — no markdown, no explanation:
 {
   "restaurantName": "string or null",
   "receiptDate": "string or null",
-  "items": [{"name": "string", "price": number, "quantity": number, "modifiers": ["string", ...]}],
+  "items": [{"name": "string", "price": number, "quantity": number, "modifiers": ["string", ...], "addOns": [{"name": "string", "price": number}]}],
   "subtotal": number,
   "tax": number,
   "tip": number,
@@ -30,15 +30,17 @@ Rules:
 - receiptDate: the date on the receipt in readable format e.g. "Jun 18, 2026". null if absent.
 - items: ONLY food, drink, or retail line items — never subtotal, tax, tip, gratuity, fees, discounts, or total as items.
 - Never list free water as an item: tap water, a jug or carafe of water, free refills of it — anything printed with no price or $0.00 next to it. There is nothing to split, so leave it out of "items" entirely. Water that was charged for (a bottle of still or sparkling) is a normal item and belongs in the list at its printed price.
-- Sub-lines and modifiers (e.g. an indented "with fries", "no onions", "add cheese +$2" printed directly under an item) belong to that item, NOT their own item — never give them their own entry in "items", not even at $0. Keep the item's "name" clean (just the dish name) and instead list each modifier as its own string in that item's "modifiers" array, in the order printed, exactly as printed. If a modifier has its own price, add it into the parent item's "price" (it's still one line item's total) but keep the modifier text itself out of "name". Empty or omitted "modifiers" array if the item has none.
+- Sub-lines and modifiers (e.g. an indented "with fries", "no onions", "add cheese +$2" printed directly under an item) belong to that item, NOT their own item — never give them their own entry in "items", not even at $0. Keep the item's "name" clean (just the dish name) and instead list each modifier as its own string in that item's "modifiers" array, in the order printed, exactly as printed. A modifier that has its own price ("Extra Egg 2.50", "SIDE Truffle Fries 3.00") is an add-on, not a note: put it in the item's "addOns" array as {"name", "price"} — its name as printed, its own price — and NOT in "modifiers". The item's "price" is still the whole line: the item's own price plus every add-on's price (so the receipt's subtotal still adds up). Keep modifier text out of "name". Empty or omitted "modifiers" and "addOns" arrays if the item has none.
   A line that starts with a quantity ("1 Infusion", "3 Lomo Saltado") is ALWAYS its own item, never a sub-line of the item above it, even when no price seems to sit beside it: on a photo taken at an angle the price column drifts a row lower than its names, so that item's price is the one that looks like it belongs to the line below. Pair names and prices by their order down the page, and never hang a price on the item above just because the line it really belongs to looks empty.
+  When an item runs over several lines (its name, then indented "add x …" lines, often each ending in a comma), its one price is printed level with the LAST of those lines, not the first — so a price sitting beside an indented modifier line belongs to the item above that modifier, never to the next item below. Example: "2 Spicy Rigatoni Vodka," / "1 add x fried chicken d," / "1 add x fried chicken d    65.80" / "1 Margherita Flatbread    13.95" is Rigatoni at 65.80 (quantity 2, the add-ons inside it) and Flatbread at 13.95. A line that only repeats an add-on is never an item and never takes a price of its own.
+  Before answering, add up the prices you gave the items: they must equal the printed subtotal. If they don't, you've slid prices against names somewhere — go back down the page, count the item lines against the prices in the column, and re-pair them until it adds up.
   Example — this printed receipt fragment:
     1 Burger                 12.00
       with fries
       add bacon                2.00
     1 Salad                   9.00
   becomes exactly this "items" array (two items, not four):
-    [{"name": "Burger", "price": 14.00, "quantity": 1, "modifiers": ["with fries", "add bacon"]}, {"name": "Salad", "price": 9.00, "quantity": 1}]
+    [{"name": "Burger", "price": 14.00, "quantity": 1, "modifiers": ["with fries"], "addOns": [{"name": "add bacon", "price": 2.00}]}, {"name": "Salad", "price": 9.00, "quantity": 1}]
 - Prices: each price belongs to the item on its own printed line. Many receipts print items with no price at all (free refills, an included side) — those items are $0. Never move a price from a neighboring line onto an item that has none; if you are unsure which line a price sits on, compare its vertical position to the item names closely before deciding.
 - quantity: number of units for that item (e.g. 2 for "2x Burger"). Default 1 if not shown.
 - price: the TOTAL price for that line, including any merged modifier price (quantity × unit price + modifiers). Read each digit carefully.
@@ -375,4 +377,38 @@ export async function parseReceiptViaProxy(
     clearTimeout(timer);
   }
   return normalizeReceipt({ content: [{ type: 'text', text }] });
+}
+
+/**
+ * The same read as parseReceiptViaProxy, but as an iOS background upload: it goes on with the app out
+ * of sight and answers when the app is next running. It can't stream, so it's the stand-in for a read
+ * cut off by leaving the app rather than the way scans normally run. Native only; throws elsewhere.
+ */
+export async function parseReceiptInBackground(
+  base64Image: string,
+  supabaseUrl: string,
+  accessToken: string,
+  signal?: AbortSignal,
+): Promise<ParsedReceipt> {
+  if (Platform.OS === 'web') throw new Error('No background upload on web');
+  const { File, Paths } = await import('expo-file-system');
+  const body = new File(Paths.cache, `scan-${Date.now().toString(36)}.json`);
+  body.write(JSON.stringify({ image: base64Image }));
+  try {
+    const task = body.createUploadTask(`${supabaseUrl}/functions/v1/scan-receipt`, {
+      httpMethod: 'POST',
+      sessionType: 'background',
+      headers: { 'content-type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
+    });
+    signal?.addEventListener('abort', () => task.cancel());
+    const res = await task.uploadAsync();
+    if (res.status < 200 || res.status >= 300) {
+      let message: string | undefined;
+      try { message = (JSON.parse(res.body) as { error?: string }).error; } catch { /* not JSON */ }
+      throw new Error(message ?? `Server error ${res.status}`);
+    }
+    return normalizeReceipt(JSON.parse(res.body));
+  } finally {
+    try { body.delete(); } catch { /* already gone */ }
+  }
 }

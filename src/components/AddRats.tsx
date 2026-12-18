@@ -50,14 +50,6 @@ export function AddRats({ colorIndex, onChange }: {
     if (now.length === 0) add(myName);
   }, [myName]);
 
-  // Whoever is splitting the bill most likely paid it — default the payer to them (changeable on
-  // the summary). A bill with no payer is left out of a trip's/home's "who owes who" entirely.
-  useEffect(() => {
-    if (paidBy || !myName) return;
-    const me = people.find((p) => sameName(p.name, myName));
-    if (me) setPaidBy(me.id);
-  }, [people, myName, paidBy, setPaidBy]);
-
   const handleAdd = (nameToAdd?: string) => {
     const trimmed = (nameToAdd ?? search).trim();
     if (!trimmed) return;
