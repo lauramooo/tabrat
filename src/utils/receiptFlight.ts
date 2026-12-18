@@ -13,6 +13,12 @@ export const useReceiptFlight = create<{ flying: boolean; setFlying: (flying: bo
   setFlying: (flying) => { if (flying) receiptHint.done(); set({ flying }); },
 }));
 
+/** The receipt's quick view is up: the page's own header buttons hide behind it so they don't show through the dim. */
+export const useReceiptViewing = create<{ viewing: boolean; setViewing: (viewing: boolean) => void }>((set) => ({
+  viewing: false,
+  setViewing: (viewing) => set({ viewing }),
+}));
+
 /**
  * Whether the receipt button has been pointed out on this bill yet. A scan's flight does it; a bill
  * opened with a receipt already on it gets a pulse once (ReceiptHint), not on every tab it moves to.

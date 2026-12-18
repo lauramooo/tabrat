@@ -106,6 +106,10 @@ The reading rat (`src/components/ReadingRat.tsx`, on the scan card and the scann
 
 The root `Stack` (`src/app/_layout.tsx`) defaults every screen to a fully transparent floating header with a big `Chevron` back button. Screens with real form/card content override this per-screen via their own `<Stack.Screen options={{ headerTransparent: false, headerStyle: { backgroundColor: C.bg } }} />` — do this for any new screen that isn't a thin overlay on scrolling content.
 
+### Headers always line up with their buttons
+
+A page or pop-up header's title (and the bar itself) stays level with its buttons — back, close, ⋮ more actions — and the bar stays the same height, **whatever else is added to it** (a receipt photo, a chip, a date). Extras are laid over the bar's edge or tucked under the title (`TitleBar`'s `left` is absolutely positioned and the name and date step in to clear it); they never make the row taller or push the buttons off the title's line.
+
 ## Key conventions
 
 - Import `Text` and `TextInput` from `@/components/design/Text`, never from `react-native-paper` / `react-native` directly — those wrappers cap how far text grows with the system text-size setting (`MAX_FONT_SCALE`), which layouts sized for default text depend on

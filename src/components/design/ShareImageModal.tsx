@@ -53,12 +53,13 @@ export function ReceiptFrame({ children, fluid = false }: { children: ReactNode;
 }
 
 /** Centered title / date / share-code block at the top of a share card. */
-export function ShareCardHeader({ title, subtitle, code, mono }: { title?: string; subtitle?: string; code?: string; /** Set in the receipt's DM Mono capitals. */ mono?: boolean }) {
-  if (!title && !subtitle && !code) return null;
+export function ShareCardHeader({ title, subtitle, date, code, mono, spaced }: { title?: string; subtitle?: string; /** On a line of its own under the subtitle. */ date?: string; /** More room under the title. */ spaced?: boolean; code?: string; /** Set in the receipt's DM Mono capitals. */ mono?: boolean }) {
+  if (!title && !subtitle && !date && !code) return null;
   return (
     <View style={{ alignItems: 'center', marginBottom: 4 }}>
-      {!!title && <Text style={[shareCardStyles.title, mono && shareCardStyles.mono, mono && { fontFamily: 'DMMono_500Medium' }]}>{title}</Text>}
+      {!!title && <Text style={[shareCardStyles.title, spaced && { marginBottom: 10 }, mono && shareCardStyles.mono, mono && { fontFamily: 'DMMono_500Medium' }]}>{title}</Text>}
       {!!subtitle && <Text style={[shareCardStyles.date, mono && shareCardStyles.mono]}>{subtitle}</Text>}
+      {!!date && <Text style={[shareCardStyles.date, mono && shareCardStyles.mono]}>{date}</Text>}
       {!!code && <Text style={[shareCardStyles.code, mono && shareCardStyles.mono]}>Tab code: {code}</Text>}
     </View>
   );

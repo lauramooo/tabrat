@@ -3,8 +3,8 @@ import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AddRats } from '@/components/AddRats';
-import { Button, Card, DetailsToggle, FieldLabel, ChevronSize, Chevron, DROPDOWN_REVEAL, HELPER_GAP, HelperText, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
-import { BillHeader, BillSheet, BillSwipe, FlowSteps, ReceiptButton, ScanReceiptButton } from '@/components/FlowSteps';
+import { AddOnAmount, baseItemPrice, QtyChip, Button, Card, DetailsToggle, FieldLabel, ChevronSize, Chevron, DROPDOWN_REVEAL, HELPER_GAP, HelperText, KeyboardAwareScrollView, ProgressSummary } from '@/components/design';
+import { BillHeader, BillSheet, BillSwipe, FlowSteps, ScanReceiptButton } from '@/components/FlowSteps';
 import { WalletPaidIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { RATS_HEAD, RATS_HEAD_GAP } from '@/components/RatBubbles';
@@ -12,8 +12,9 @@ import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
-import { itemDetailLabels } from '@/utils/items';
+
 import { fmt } from '@/utils/calculator';
+import { itemNoteLine } from '@/utils/items';
 import { errorHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 import { meFirst, useMyName } from '@/utils/sortPeople';
@@ -224,19 +225,14 @@ export default function AssignScreen() {
                 <View style={{ flex: 1 }}>
                   <View style={styles.nameRow}>
                     <Text style={styles.itemName} numberOfLines={2}>{item.name}</Text>
-                    {item.quantity > 1 && (
-                      <View style={styles.qtyChip}>
-                        <Text style={styles.qtyChipText}>×{item.quantity}</Text>
-                      </View>
-                    )}
+                    <QtyChip n={item.quantity} />
                   </View>
-                  {itemDetailLabels(item).length > 0 && (
-                    <Text style={styles.itemModifiers} numberOfLines={2}>{itemDetailLabels(item).join(', ')}</Text>
-                  )}
+                  {!!itemNoteLine(item) && <Text style={styles.itemModifiers} numberOfLines={2}>{itemNoteLine(item)}</Text>}
                 </View>
+                <View style={{ alignItems: 'flex-end' }}>
                 {/* The amount and its chevron share a centre line. */}
                 <View style={styles.priceRow}>
-                  <Text style={styles.itemPrice}>{fmt(item.price)}</Text>
+                  <Text style={styles.itemPrice}>{fmt(baseItemPrice(item))}</Text>
                   {item.quantity > 1 && (
                     <PressBtn
                       onPress={() => toggleExpand(item.id, item.quantity)}
@@ -248,6 +244,8 @@ export default function AssignScreen() {
                       {({ pressed }: { pressed: boolean }) => <Chevron open={isExpanded} pressed={pressed} />}
                     </PressBtn>
                   )}
+                </View>
+                <AddOnAmount item={item} />
                 </View>
               </View>
 
@@ -328,7 +326,6 @@ export default function AssignScreen() {
         {/* The warning starts at the screen's left margin, over the whole row of buttons. */}
         {message ? <Text style={styles.errorText}>{message}</Text> : null}
         <View style={styles.footerRow}>
-          <ReceiptButton />
           <ScanReceiptButton />
           <View style={{ flex: 1 }}>
             {message ? (
@@ -362,8 +359,6 @@ const styles = StyleSheet.create({
   itemName: { color: C.text, ...Type.lineItem },
   itemModifiers: { color: C.textDim, ...Type.caption, marginTop: 2 },
   itemPrice: { color: C.text, ...Type.cardTitle },
-  qtyChip: { backgroundColor: C.tripBg, borderRadius: 999, paddingHorizontal: 6, marginVertical: -4, flexShrink: 0 },
-  qtyChipText: { color: C.tripFg, ...Type.pillLabel, lineHeight: 18 },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   expandBtn: { paddingLeft: 4 },
 

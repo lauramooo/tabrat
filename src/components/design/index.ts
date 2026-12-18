@@ -1,11 +1,16 @@
-export { BalanceChip, balanceChipLabel } from './BalanceChip';
+export { BalanceChip, balanceChipLabel, DraftChip } from './BalanceChip';
 export { Card } from './Card';
+export { AddOnAmount, baseItemPrice, QtyChip } from './AddOnChips';
+export { RemovableChip } from './RemovableChip';
+export { DottedChip } from './DottedChip';
+export { Section } from './Section';
 export { IconBadge } from './IconBadge';
 export { SectionLabel, FieldLabel } from './SectionLabel';
 export { Button } from './Button';
 export type { ButtonVariant, ButtonSize } from './Button';
 export { CenteredModal } from './CenteredModal';
 export { EditSheet } from './EditSheet';
+export { BottomSheet } from './BottomSheet';
 export { FullModal, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise } from './FullModal';
 export { ModalBackdrop } from './ModalBackdrop';
 export { KeyboardAwareScrollView, DROPDOWN_REVEAL } from './KeyboardAwareScrollView';

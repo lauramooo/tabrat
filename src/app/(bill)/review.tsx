@@ -3,17 +3,17 @@ import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { PressBtn } from '@/components/PressBtn';
 import { InfoIcon, MegaphoneIcon, PencilIcon, ReorderIcon, TagIcon, TrashIcon } from '@/components/FigmaIcons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScaleDecorator, NestableDraggableFlatList, NestableScrollContainer } from 'react-native-draggable-flatlist';
+import { ScaleDecorator, NestableDraggableFlatList, NestableScrollContainer } from '@/vendor/draggable-flatlist';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Animated, Dimensions, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeyboardOverlap } from '@/utils/keyboard';
 import { Swipeable } from 'react-native-gesture-handler';
-import { AddRowButton, Button, Chevron, CopiedToastHost, useShowToast, ChevronSize, FieldLabel, Input, KeyboardAwareScrollView, ModalBackdrop, ModalHeaderRow, modalTitleStyle, NoticeCard, OptionRow, sheetBottomPad, sheetCardStyle, useSheetRise, PaymentMethodChooser, TotalsTotal } from '@/components/design';
+import { AddOnAmount, baseItemPrice, QtyChip, AddRowButton, Button, Chevron, CopiedToastHost, useShowToast, ChevronSize, FieldLabel, Input, KeyboardAwareScrollView, ModalBackdrop, ModalHeaderRow, modalTitleStyle, NoticeCard, OptionRow, sheetBottomPad, sheetCardStyle, useSheetRise, PaymentMethodChooser, TotalsTotal } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { InputMetrics, Radius, Spacing } from '@/constants/spacing';
-import { BillHeader, BillSheet, BillSwipe, FlowSteps, ReceiptButton, ScanReceiptButton } from '@/components/FlowSteps';
+import { BillHeader, BillSheet, BillSwipe, FlowSteps, ScanReceiptButton } from '@/components/FlowSteps';
 import { ItemSheet } from '@/components/ItemSheet';
 import { ReceiptFlight } from '@/components/ReceiptFlight';
 import { ReceiptScanner } from '@/components/ReceiptScanner';
@@ -24,7 +24,7 @@ import { resolveReceiptUri } from '@/utils/receiptImage';
 import { useReceiptFlight, type Rect } from '@/utils/receiptFlight';
 import { useSplitStore } from '@/store/useSplitStore';
 import { getCurrencySymbol, getDisplayCurrency, chargeLabel, chargesTotal, fmt, isOnBill, isServiceCharge, rateAndAmount, rateOf, sanitizeNumberInput, serviceCharge, serviceChargeName, parseAmount } from '@/utils/calculator';
-import { itemDetailLabels } from '@/utils/items';
+import { extrasTotal, itemNoteLine } from '@/utils/items';
 import { lightHaptic, mediumHaptic, successHaptic } from '@/utils/haptics';
 import type { ExtraCharge, ReceiptItem } from '@/types';
 import { Text } from '@/components/design/Text';
@@ -45,10 +45,12 @@ function RowDecorator({ children }: { children: React.ReactNode }) {
   return IS_WEB ? <>{children}</> : <ScaleDecorator activeScale={1}>{children}</ScaleDecorator>;
 }
 
-function ItemRow({ item, onEdit, drag, isActive, combineTarget, webDragStart }: {
+function ItemRow({ item, onEdit, drag, isActive, combineTarget, combineArmed, webDragStart }: {
   item: ItemData; onEdit: (i: ItemData) => void; drag: () => void; isActive: boolean;
   /** Another row is being held over this one long enough that dropping it here would combine them. */
   combineTarget?: boolean;
+  /** This is the line being dragged, and it's held over one long enough that letting go would combine them. */
+  combineArmed?: boolean;
   /** Web only: starts a pointer drag from the handle (the native list drags by long-press instead). */
   webDragStart?: (clientY: number) => void;
 }) {
@@ -83,7 +85,8 @@ function ItemRow({ item, onEdit, drag, isActive, combineTarget, webDragStart }: 
         )}
       >
         <View style={[s.itemRow, isActive && s.itemRowDragging, combineTarget && s.itemRowCombine]}>
-          {combineTarget && !webDragStart && (
+          {/* On the line being dragged, not the one under it: that one is painted under the lines after it, which hid the chip. */}
+          {combineArmed && !webDragStart && (
             <View style={s.combineChip} pointerEvents="none"><Text style={s.combineChipText}>Drop to combine</Text></View>
           )}
           {webDragStart ? (
@@ -107,11 +110,16 @@ function ItemRow({ item, onEdit, drag, isActive, combineTarget, webDragStart }: 
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Text style={s.itemName} numberOfLines={1}>{item.name}</Text>
-              {item.quantity > 1 && <View style={s.qtyChip}><Text style={s.qtyChipText}>×{item.quantity}</Text></View>}
-              <Text style={s.itemPrice}>{fmt(item.price)}</Text>
+              <QtyChip n={item.quantity} />
+              <View style={{ flex: 1 }} />
+              {/* The item on its own: what its add-ons added is the blue chip under it. */}
+              <Text style={s.itemPrice}>{fmt(baseItemPrice(item))}</Text>
             </View>
-            {itemDetailLabels(item).length > 0 && (
-              <Text style={s.itemModifiers} numberOfLines={2}>{itemDetailLabels(item).join(', ')}</Text>
+            {(!!itemNoteLine(item) || extrasTotal(item) > 0.005) && (
+              <View style={s.addOnRow}>
+                <Text style={[s.itemModifiers, { flex: 1 }]} numberOfLines={2}>{itemNoteLine(item)}</Text>
+                <AddOnAmount item={item} />
+              </View>
             )}
           </PressBtn>
         </View>
@@ -547,7 +555,8 @@ export default function ReviewScreen() {
 }
 
 // How long a line is held over another before dropping it there would combine the two.
-const COMBINE_DWELL_MS = 500;
+// Long enough that settling a line into its new place (just reordering) isn't taken for combining.
+const COMBINE_DWELL_MS = 700;
 
 function ReviewContent() {
   const router = useRouter();
@@ -560,6 +569,9 @@ function ReviewContent() {
   // Drag a line over another and hold: the one under it lights up as the thing to combine into.
   // `spacer` is where the dragged line would land, which is the index of the line it just moved past.
   const [combineTarget, setCombineTarget] = useState<string | null>(null);
+  // Bumped when a combine is made or undone: the draggable list keeps each line's measured place, so it's
+  // rebuilt rather than left holding a gap where a line used to be.
+  const [listKey, setListKey] = useState(0);
   const targetRef = useRef<string | null>(null);
   const dragFrom = useRef(-1);
   const dwell = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -577,20 +589,22 @@ function ReviewContent() {
     if (!over) return;
     dwell.current = setTimeout(() => { mediumHaptic(); setTarget(over.id); }, COMBINE_DWELL_MS);
   };
-  // The native list moves the line under the finger out of the way, so there it's the spot the dragged line would land on.
-  const onSpacerChange = (spacer: number) => onHover(spacer === dragFrom.current ? null : spacer);
-  const onItemsDragEnd = (order: ItemData[], from: number) => {
+  // The native list says which line the dragged one is held over the middle of; over the gap between lines it says none, and that's a reorder.
+  const onCombineIndexChange = (index: number) => onHover(index < 0 ? null : index);
+  const onItemsDragEnd = (order: ItemData[], from: number, combineTo?: number) => {
     clearTimeout(dwell.current);
     hovered.current = null;
-    const target = targetRef.current;
+    // Dropped over the middle of the line it armed on; on the web the list has already decided, so `combineTo` is unset.
+    const target = combineTo === undefined || items[combineTo]?.id === targetRef.current ? targetRef.current : null;
     const dragged = items[from];
     setTarget(null);
     if (target && dragged && target !== dragged.id) {
       const before = useSplitStore.getState().items;
       combineItems(dragged.id, target);
+      setListKey((k) => k + 1);
       successHaptic();
       showToast({
-        action: { label: 'Undo', onPress: () => { lightHaptic(); useSplitStore.setState({ items: before }); } },
+        action: { label: 'Undo', onPress: () => { lightHaptic(); useSplitStore.setState({ items: before }); setListKey((k) => k + 1); } },
       });
       return;
     }
@@ -803,13 +817,15 @@ function ReviewContent() {
               <WebItemList items={items} onEdit={openEdit} combineTarget={combineTarget}
                 onDragBegin={onDragBegin} onHover={onHover} onDragEnd={onItemsDragEnd} />
             ) : <NestableDraggableFlatList
+              key={listKey}
               data={items}
               keyExtractor={(item) => item.id}
               onDragBegin={onDragBegin}
-              onPlaceholderIndexChange={onSpacerChange}
-              onDragEnd={({ data, from }) => onItemsDragEnd(data, from)}
+              onCombineIndexChange={onCombineIndexChange}
+              onDragEnd={({ data, from, combineTo }) => onItemsDragEnd(data, from, combineTo)}
               renderItem={({ item, drag, isActive }) => (
-                <ItemRow item={item} onEdit={openEdit} drag={drag} isActive={isActive} combineTarget={combineTarget === item.id} />
+                <ItemRow item={item} onEdit={openEdit} drag={drag} isActive={isActive} combineTarget={combineTarget === item.id}
+                  combineArmed={isActive && !!combineTarget} />
               )}
               extraData={combineTarget}
               // No activationDistance override — its internal drag-tracking pan gesture uses that
@@ -858,7 +874,6 @@ function ReviewContent() {
 
         {/* -- Footer -- */}
         <View style={s.footer}>
-          <ReceiptButton />
           {/* Items added by hand: the other way in, still here at the bottom. */}
           <ScanReceiptButton />
           {/* The rat's artboard is wide and short (18×13), so `sizeFor` — which scales on the
@@ -1011,11 +1026,12 @@ const s = StyleSheet.create({
   // Summary, over the same muted `caption` line. The bill is one list of items read across three
   // screens, so it can't change size between them. The name is a medium weight: a step over the muted lines round it,
   // short of the bold the price has.
-  itemName: { flex: 1, color: C.text, ...Type.lineItem },
-  qtyChip: { backgroundColor: C.tripBg, borderRadius: 999, paddingHorizontal: 6, marginVertical: -4, flexShrink: 0 },
-  qtyChipText: { color: C.tripFg, ...Type.pillLabel, lineHeight: 18 },
+  itemName: { flexShrink: 1, color: C.text, ...Type.lineItem },
+  itemModifiers: { color: C.textDim, ...Type.caption },
   itemPrice: { color: C.text, ...Type.cardTitle, minWidth: 52, textAlign: 'right' },
-  itemModifiers: { color: C.textDim, ...Type.caption, marginTop: 3 },
+  // The user's own note on the item: a shade darker than what the receipt printed, and in quotes.
+  // The add-on chips at the left, what they added to the price at the right, under the item's own amount.
+  addOnRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm, marginTop: 4 },
 
   // No rule over the totals: the gap does the separating, and it's the same gap that sits above
   // the button, so the button reads as the end of the list rather than the start of the totals.

@@ -80,7 +80,7 @@ export function ReceiptLine({ name, sub, amount, currency, muted, divide, mono }
   return (
     <View style={[receiptLineStyles.line, mono && s.monoLine]}>
       <View style={receiptLineStyles.row}>
-        <Text style={[receiptLineStyles.name, mono ? { flexShrink: 1 } : { flex: 1 }, font, dim]} numberOfLines={1}>{name}</Text>
+        <Text style={[receiptLineStyles.name, mono ? { flexShrink: 1 } : { flex: 1 }, font, dim]}>{name}</Text>
         {!!divide && <DivideBadge n={divide} />}
         {/* The dots are laid out far wider than the space and cut off by the box around them: a Text that is
             itself too narrow ends in an ellipsis however it's told to clip. */}
@@ -93,7 +93,7 @@ export function ReceiptLine({ name, sub, amount, currency, muted, divide, mono }
           </Text>
         )}
       </View>
-      {!!sub && <Text style={[receiptLineStyles.sub, font]} numberOfLines={1}>{sub}</Text>}
+      {!!sub && <Text style={[receiptLineStyles.sub, font]}>{sub}</Text>}
     </View>
   );
 }
@@ -117,7 +117,7 @@ export function ReceiptLines({ lines, currency, mono }: { lines: ReceiptLineData
  * bill's receipt and a trip or home's end the same way.
  */
 /** Someone an owes card sends money to: how much, and the way they like to be paid (none yet if they haven't said). */
-export type PayTarget = { name: string; amount: number; method: PayMethod | null; /** Their colour order in the bill's rats. */ index: number };
+export type PayTarget = { name: string; amount: number; method: PayMethod | null; /** Their colour order in the bill's rats. */ index: number; /** No account: asking them how to pay can't point them at the app. */ guest?: boolean; /** Their account, when they have one: asking how to pay goes to them in the app. */ userId?: string };
 
 /**
  * The stub joined under an owes card by a dotted line. One person to pay who has said how: their
@@ -198,7 +198,7 @@ function PayStub({ targets, fg }: { targets: PayTarget[]; fg: string }) {
   );
 }
 
-export function ReceiptSettleBox({ lines, empty, currency, tone, mono, onSettle, onNudge, onReopen, bubbles, payTo }: {
+export function ReceiptSettleBox({ lines, empty, currency, tone, mono, noStamp, bubbles, payTo }: {
   lines: { label: string; amount: number; /** Said in place of the amount (the settled card's "Settled"). */ display?: string }[];
   /** Shown instead when there's nothing outstanding. */
   empty?: string;
@@ -207,14 +207,10 @@ export function ReceiptSettleBox({ lines, empty, currency, tone, mono, onSettle,
   tone?: 'owe' | 'owed' | 'settled' | 'treated' | 'nothing';
   /** Set in the receipt's mono capitals. */
   mono?: boolean;
-  /** A Settle button in the card, like Send reminder on Home's balance card (the card grows to hold it). Left off what's shared as an image. */
-  onSettle?: () => void;
-  /** Beside Settle on a rat who owes: reminds them. */
-  onNudge?: () => void;
+  /** Without the rubber stamp, for a card that sits under a receipt whose header already carries it. */
+  noStamp?: boolean;
   /** On the payer's owed card, in place of buttons: only those who still owe, overlapped like the group header's. */
   bubbles?: { names: string[]; colorOrder: string[] };
-  /** On the settled card: a plain text "Reopen" in place of the button, to take the settling back. */
-  onReopen?: () => void;
   /** On an owes card: a stub joined under it by a dotted line: where the person (or people) owed like to be paid, with copy buttons. */
   payTo?: PayTarget[];
 }) {
@@ -227,22 +223,13 @@ export function ReceiptSettleBox({ lines, empty, currency, tone, mono, onSettle,
       <View style={{ gap: 8 }}>
         {lines.map((l) => (
           <View key={l.label}>
-          <View style={[s.rBalanceCard, { backgroundColor: tone === 'owe' ? C.tripBg : tone === 'settled' || tone === 'nothing' ? C.card : tone === 'treated' ? C.purpleBg : C.billBg }, (!!onSettle || !!onReopen || !!bubbles?.names.length) && s.rBalanceCardTall]}>
+          <View style={[s.rBalanceCard, { backgroundColor: tone === 'owe' ? C.tripBg : tone === 'settled' || tone === 'nothing' ? C.card : tone === 'treated' ? C.purpleBg : C.billBg }, !!bubbles?.names.length && s.rBalanceCardTall, noStamp && s.rBalanceCardPlain]}>
             <Text style={s.rBalanceAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{l.display ?? fmt(l.amount, currency)}</Text>
             <Text style={[s.rBalanceMeta, { color: fg }]} numberOfLines={1}>{l.label}</Text>
-            {!!onSettle && (
-              <View style={s.rButtons}>
-                <Button variant="black" size="small" label="Settle" onPress={onSettle} />
-                {!!onNudge && <Button variant="black" size="small" label="Nudge" onPress={onNudge} />}
-              </View>
-            )}
-            {!!onReopen && (
-              <PressBtn style={s.rReopen} onPress={onReopen} activeOpacity={0.6} hitSlop={8}><Text style={s.rReopenText}>Reopen</Text></PressBtn>
-            )}
             {!!bubbles?.names.length && (
               <AvatarStrip names={bubbles.names} colorOrder={bubbles.colorOrder} size={28} align="left" max={6} ringColor={C.billBg} style={s.rBubbles} />
             )}
-            <View style={[s.rStamp, { top: ((onSettle || onReopen || bubbles?.names.length) ? 112 : 68) / 2 - 24 - STAMP_SIZE / 2 }]}><Stamp side={tone} size={STAMP_SIZE} /></View>
+            {!noStamp && <View style={[s.rStamp, { top: (bubbles?.names.length ? 112 : 68) / 2 - 24 - STAMP_SIZE / 2 }]}><Stamp side={tone} size={STAMP_SIZE} /></View>}
           </View>
           </View>
         ))}
@@ -429,8 +416,9 @@ const s = StyleSheet.create({
   rStamp: { position: 'absolute', right: 40 },
   rBalanceAmount: { ...Type.h3, color: C.text, lineHeight: 24 },
   rBalanceMeta: { ...Type.caption },
-  // Room for the Settle button under the two lines of text: the amount (24) + the small print (~18) + the button (32) + the gaps.
+  // Room for the rat bubbles under the two lines of text: the amount (24) + the small print (~18) + the bubbles (28) + the gaps.
   rBalanceCardTall: { height: 112 },
+  rBalanceCardPlain: { paddingRight: Spacing.md, marginTop: 0 },
   // The pay-here clip under an owes card: a short strip of the same fill, both cards keeping their rounded corners, with a dotted line across the seam between them.
   rClipJoin: { height: 2, marginVertical: -1, paddingHorizontal: Radius.lg, zIndex: 1 },
   rClipLine: { borderTopWidth: 2, borderStyle: 'dotted' },
@@ -446,11 +434,7 @@ const s = StyleSheet.create({
   rStubRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: Spacing.md },
   rStubName: { ...Type.pillLabel, color: C.text },
   rStubAmount: { ...Type.pillLabel, color: C.textSub },
-  rReopen: { alignSelf: 'flex-start', marginTop: Spacing.sm },
-  rReopenText: { ...Type.caption, color: C.textDim, textDecorationLine: 'underline' },
-  rButtons: { flexDirection: 'row', alignSelf: 'flex-start', gap: Spacing.sm, marginTop: Spacing.sm },
   rBubbles: { marginTop: Spacing.sm },
-  rSettleBtn: { alignSelf: 'flex-start', marginTop: Spacing.sm },
   mono: { fontFamily: 'DMMono_400Regular', textTransform: 'uppercase' },
   // Leader dots from the name (and its ÷n chip) to the amount.
   leaderBox: { flex: 1, overflow: 'hidden', height: 21 },

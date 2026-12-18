@@ -1,4 +1,3 @@
-import { XMark } from '@/components/design/CircleButtons';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
@@ -6,10 +5,10 @@ import { CouponIcon, GiftIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { PressBtn } from '@/components/PressBtn';
 import { RatPicker } from '@/components/RatPicker';
-import { Button, DetailsToggle, FieldLabel, HelperText, KeyboardAwareScrollView, PriceInput } from '@/components/design';
+import { Button, DetailsToggle, DottedChip, RemovableChip, FieldLabel, HelperText, KeyboardAwareScrollView, PriceInput } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
-import { SMALL_HEIGHT, Spacing } from '@/constants/spacing';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import type { Payer, Person } from '@/types';
 import { fmt, getCurrencySymbol, getDisplayCurrency, sanitizeNumberInput, parseAmount } from '@/utils/calculator';
@@ -128,27 +127,14 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
           <FieldLabel>EXTRAS</FieldLabel>
           <View style={s.chips}>
             {extras.map((x) => (
-              <View key={x.key} style={[s.extra, { backgroundColor: x.fill, borderColor: x.color }]}>
-                <PressBtn style={s.extraBody} activeOpacity={0.7} noShadow onPress={() => { selectionHaptic(); x.onPress(); }}>
-                  {x.kind === 'voucher' ? <CouponIcon color={C.text} size={13} /> : <GiftIcon color={C.text} size={13} />}
-                  <Text style={s.multiText} numberOfLines={1}>{x.label}</Text>
-                </PressBtn>
-                <PressBtn style={s.extraX} activeOpacity={0.7} noShadow hitSlop={8} accessibilityLabel={`Remove ${x.label}`} onPress={() => { selectionHaptic(); x.onRemove(); }}>
-                  <XMark color={C.text} />
-                </PressBtn>
-              </View>
+              <RemovableChip key={x.key} label={x.label} color={x.color} fill={x.fill} onPress={x.onPress} onRemove={x.onRemove}
+                icon={x.kind === 'voucher' ? <CouponIcon color={C.text} size={13} /> : <GiftIcon color={C.text} size={13} />} />
             ))}
             {onVoucher && (
-              <PressBtn style={s.multiChip} activeOpacity={0.7} onPress={() => { selectionHaptic(); onVoucher(); }}>
-                <CouponIcon color={C.text} size={13} />
-                <Text style={s.multiText}>Add voucher</Text>
-              </PressBtn>
+              <DottedChip label="Add voucher" icon={<CouponIcon color={C.text} size={13} />} onPress={onVoucher} />
             )}
             {onGift && !extras.some((x) => x.kind === 'gift') && (
-              <PressBtn style={s.multiChip} activeOpacity={0.7} onPress={() => { selectionHaptic(); onGift(); }}>
-                <GiftIcon color={C.text} size={13} />
-                <Text style={s.multiText}>Treat someone</Text>
-              </PressBtn>
+              <DottedChip label="Treat someone" icon={<GiftIcon color={C.text} size={13} />} onPress={onGift} />
             )}
           </View>
         </View>
@@ -251,15 +237,6 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   options: { marginTop: Spacing.optionsGap },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  // The same size as a rat's chip, outlined with dashes, like the Add chip on Assign.
-  multiChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 13, height: SMALL_HEIGHT,
-    borderRadius: 999, borderWidth: 1.5, borderColor: C.textDim, borderStyle: 'dashed',
-  },
-  extra: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, borderWidth: 1.5, maxWidth: '100%' },
-  extraBody: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 13, height: SMALL_HEIGHT - 3, flexShrink: 1 },
-  extraX: { paddingHorizontal: 11, height: SMALL_HEIGHT - 3, justifyContent: 'center' },
-  multiText: { color: C.text, fontFamily: 'Poppins_600SemiBold', fontSize: 13 },
   rows: { gap: Spacing.sm, paddingVertical: 4, marginTop: 10 },
   name: { ...Type.lineItem, color: C.text, flex: 1 },
   // The part-settle field's box (WhoOwesWho), with its $.

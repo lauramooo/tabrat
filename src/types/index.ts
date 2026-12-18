@@ -5,6 +5,7 @@ export interface ReceiptItem {
   quantity: number;
   assignedTo: string[];
   category?: string;   // e.g. 'Drinks' | 'Apps' | 'Dessert' — used to filter the Assign screen
+  description?: string; // a note the user typed under the item ("medium-well"), shown in quotes under its name
   modifiers?: string[]; // sides/sauces/customizations printed under this item on the receipt
   // Separate line items the user folded into this one ("Add to another item"), kept whole so each
   // can be separated back out. Their prices are already included in `price` above.
@@ -79,6 +80,8 @@ export interface ParsedReceipt {
   subtotal: number;
   tax: number;
   tip: number;
+  /** The words printed beside `tip`: tells a tip written in by the customer from a gratuity the restaurant already added. */
+  tipLabel?: string | null;
   extraCharges?: { name: string; amount: number; isDiscount?: boolean }[];
   total: number;
   // Only set when the receipt prints a separate cash and card total. `total` is then the cash one

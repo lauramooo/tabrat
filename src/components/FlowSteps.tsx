@@ -8,11 +8,11 @@ import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, ChevronSize, CloseButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditSheet, FieldLabel, Input, IconMenu, ModalBackdrop, sheetCardStyle } from '@/components/design';
 import { dropSheet, riseSheet } from '@/components/design/FullModal';
-import { BillShareModal } from '@/components/BillShareModal';
-import { BillTypeIcon, CalendarIcon, CameraIcon, ItemsIcon, MoreIcon, PencilIcon, ScanIcon, ScissorIcon, SendIcon, TagIcon, TrashIcon, WalletPaidIcon } from '@/components/FigmaIcons';
+import { BillInviteSheet, BillShareModal } from '@/components/BillShareModal';
+import { CalendarIcon, CameraIcon, ItemsIcon, MoreIcon, PencilIcon, ScanIcon, ScissorIcon, SendIcon, TagIcon, TrashIcon, WalletPaidIcon } from '@/components/FigmaIcons';
 import { CheckMark } from '@/components/design/CircleButtons';
 import { C } from '@/constants/colors';
-import { Spacing } from '@/constants/spacing';
+import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { billSwipeDrag, billSwipePos, resetBillSwipe, setBillSwipeArriving, takeBillSwipeArriving } from '@/utils/billSwipe';
@@ -20,15 +20,15 @@ import { fmtDate, fmtDateRange } from '@/utils/date';
 import { COVER_HEADER_HEIGHT } from '@/constants/cover';
 import { resolveReceiptUri } from '@/utils/receiptImage';
 import { receiptPhotoUri } from '@/lib/receiptPhotos';
-import { receiptHint, receiptIconRef, useReceiptFlight } from '@/utils/receiptFlight';
+import { receiptHint, receiptIconRef, useReceiptFlight, useReceiptViewing } from '@/utils/receiptFlight';
 import { selectionHaptic, lightHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 
 // The title bar's sides: the ⋮ (20), a gap and the close X (22).
 const BH_SIDE = 64;
-// The receipt button beside a bill's big buttons: as tall as they are, and as wide.
-export const RECEIPT_BTN = 54;
-const RECEIPT_ICON = 22;
+// The receipt photo, a portrait slip the height of the name and date, left of them.
+export const RECEIPT_W = 36;
+export const RECEIPT_H = 46;
 
 // -- Large header title: name + date underneath, as its own full-width row so a long name never
 // runs behind header buttons. Used by trip/new; bills have their own bar in BillHeader below. -----
@@ -112,26 +112,27 @@ export function TitleBar({ title, date, left, right }: {
   title: string; date?: string; left?: React.ReactNode; right?: React.ReactNode;
 }) {
   const leave = useLeaveBill();
+  const viewing = useReceiptViewing((v) => v.viewing);
   const side = styles.bhSide;
+  // The bar is the same height and the name sits level with the ⋮ and the close X whatever is added to it:
+  // anything in `left` (the receipt) is laid over the bar's left edge, and the name and date step in to clear it.
+  const inset = left ? RECEIPT_W + 10 : 0;
   return (
     <View style={styles.bhBar}>
       <View style={styles.bhBarRow}>
-        <View style={styles.bhCenter}>
-          {/* Anything in `left` sits right against the name, the two starting at the left margin. */}
-          <View style={styles.bhTitleRow}>
-            {left}
-            <Text style={[styles.bhTitle, styles.bhShrink]} numberOfLines={1}>{title}</Text>
-          </View>
+        <View style={[styles.bhCenter, { paddingLeft: inset }]}>
+          <Text style={[styles.bhTitle, styles.bhShrink]} numberOfLines={1}>{title}</Text>
         </View>
-        <View style={[side, styles.bhRight]}>
+        <View style={[side, styles.bhRight, viewing && { opacity: 0 }]} pointerEvents={viewing ? 'none' : 'auto'}>
           {right}
           <CloseButton onPress={leave} />
         </View>
       </View>
       {/* The date under the name, the name itself level with the buttons either side. */}
-      <View style={[styles.bhDateRow, { paddingHorizontal: Spacing.screen }]}>
+      <View style={[styles.bhDateRow, { paddingHorizontal: Spacing.screen, paddingLeft: Spacing.screen + inset }]}>
         <Text style={styles.bhDate} numberOfLines={1}>{date ? (fmtDate(date) || date) : ' '}</Text>
       </View>
+      {!!left && <View style={styles.bhLeft}>{left}</View>}
     </View>
   );
 }
@@ -159,6 +160,7 @@ export function BillHeader() {
   const [actionsModal, setActionsModal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [shareVisible, setShareVisible] = useState(false);
+  const [inviteVisible, setInviteVisible] = useState(false);
 
   // The ⋮ menu only once there's a bill to act on (not on a blank Receipt tab); its space stays.
   const hasBill = !!(savedSplitId || restaurantName || receiptUri || items.length);
@@ -178,6 +180,7 @@ export function BillHeader() {
     <>
       <Stack.Screen options={{ headerShown: false }} />
       <TitleBar title={restaurantName || 'New bill'} date={receiptDate}
+        left={receiptUri ? <ReceiptButton /> : undefined}
         right={hasBill && (
           <PressBtn onPress={() => setActionsModal(true)} activeOpacity={0.5} hitSlop={12}>
             <MoreIcon color={C.text} size={20} />
@@ -196,6 +199,10 @@ export function BillHeader() {
               <SendIcon color={C.textSub} size={17} />
               <Text style={styles.actionsRowText}>Share</Text>
             </PressBtn>
+            <PressBtn style={[styles.actionsRow, styles.actionsRowDivider]} onPress={() => { setActionsModal(false); setInviteVisible(true); }} activeOpacity={0.6}>
+              <SendIcon color={C.textSub} size={17} />
+              <Text style={styles.actionsRowText}>Invite to tab</Text>
+            </PressBtn>
             {!!savedSplitId && (
               <PressBtn style={[styles.actionsRow, styles.actionsRowDivider]} onPress={() => { setActionsModal(false); closeTab(savedSplitId); reset(); closeBillSheet(() => router.replace('/')); }} activeOpacity={0.6}>
                 <CheckMark selected={false} color={C.textSub} />
@@ -211,6 +218,7 @@ export function BillHeader() {
       </Modal>
 
       {shareVisible && <BillShareModal onClose={() => setShareVisible(false)} />}
+      {inviteVisible && <BillInviteSheet onClose={() => setInviteVisible(false)} />}
 
       {/* Edit bill sheet */}
       <EditSheet visible={editModal} onClose={() => setEditModal(false)} title="Edit bill">
@@ -275,14 +283,18 @@ export function ScanReceiptButton() {
 }
 
 /**
- * The scanned receipt, kept a tap away on every step: a receipt-icon button at the left of the bill's
- * big buttons, there only once the bill has a receipt. A fresh scan's photo flies to it (it's hidden
+ * The scanned receipt, kept a tap away on every step: its photo in a square at the left of the bill's
+ * name, there only once the bill has a receipt. A fresh scan's photo flies to it (it's hidden
  * until it lands); a bill opened with one already pulses it once.
  */
 export function ReceiptButton() {
   const { imageUri, imageUrl } = useSplitStore();
   const receiptUri = receiptPhotoUri(resolveReceiptUri(imageUri), imageUrl);
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    useReceiptViewing.getState().setViewing(open);
+    return () => useReceiptViewing.getState().setViewing(false);
+  }, [open]);
   const flying = useReceiptFlight((f) => f.flying);
   const router = useRouter();
   const pathname = usePathname();
@@ -385,8 +397,8 @@ export function ReceiptButton() {
       <View ref={receiptIconRef} collapsable={false} style={[styles.receiptWrap, flying && styles.hiddenButton]}>
         <ReceiptHint />
         <PressBtn onPress={() => { lightHaptic(); setOpen(true); }} activeOpacity={0.7} noShadow style={styles.receiptBtn}
-          accessibilityLabel="Show the receipt">
-          <BillTypeIcon size={RECEIPT_ICON} color={C.text} fill={C.white} />
+          hitSlop={8} accessibilityLabel="Show the receipt">
+          <Image source={{ uri: receiptUri }} style={styles.receiptThumb} resizeMode="cover" />
         </PressBtn>
       </View>
       <Modal visible={open} transparent animationType="fade" onShow={resetZoom} onRequestClose={() => setOpen(false)} onDismiss={goScan}>
@@ -595,6 +607,8 @@ const styles = StyleSheet.create({
   // BillHeader
   bhBar: { backgroundColor: C.bg, paddingBottom: 4 },
   // The buttons stay where they've always been (centred 28 down); the name is centred on them.
+  // Over the bar's left edge, centred on the name and date together.
+  bhLeft: { position: 'absolute', left: Spacing.screen, top: 15 },
   bhBarRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.screen, paddingTop: 4, minHeight: 52 },
   // Wide enough for the ⋮ and the close X.
   bhSide: { width: BH_SIDE },
@@ -604,7 +618,6 @@ const styles = StyleSheet.create({
   bhDateRow: { alignItems: 'flex-start', marginTop: -10 },
   // Tightened as CenteredModal's titles are, so the name sits level with the buttons rather than high.
   bhTitle: { ...Type.h3, lineHeight: 24, color: C.text },
-  bhTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
   bhShrink: { flexShrink: 1 },
   bhTitleInput: { alignSelf: 'stretch', textAlign: 'left', padding: 0 },
   bhDate: { ...Type.caption, color: C.textSub },
@@ -627,9 +640,10 @@ const styles = StyleSheet.create({
   },
   hiddenButton: { opacity: 0 },
   // The receipt button: the icon in a green circle bubble (dark green stroke) beside the big buttons, the same height as they are.
-  receiptWrap: { width: RECEIPT_BTN, height: RECEIPT_BTN },
-  receiptBtn: { width: RECEIPT_BTN, height: RECEIPT_BTN, borderRadius: RECEIPT_BTN / 2, backgroundColor: C.billBg, borderWidth: 1.5, borderColor: C.text, justifyContent: 'center', alignItems: 'center' },
-  receiptPulse: { position: 'absolute', width: RECEIPT_BTN * 1.3, height: RECEIPT_BTN * 1.3, borderRadius: RECEIPT_BTN, left: -RECEIPT_BTN * 0.15, top: -RECEIPT_BTN * 0.15, backgroundColor: C.yellow },
+  receiptWrap: { width: RECEIPT_W, height: RECEIPT_H },
+  receiptBtn: { width: RECEIPT_W, height: RECEIPT_H, borderRadius: 6, backgroundColor: C.white, borderWidth: 2, borderColor: C.text, overflow: 'hidden' },
+  receiptThumb: { width: '100%', height: '100%' },
+  receiptPulse: { position: 'absolute', width: RECEIPT_W * 1.4, height: RECEIPT_H * 1.4, borderRadius: Radius.md, left: -RECEIPT_W * 0.2, top: -RECEIPT_H * 0.2, backgroundColor: C.yellow },
   receiptOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
   receiptStage: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
   receiptFrame: { width: '100%', height: '100%', borderRadius: 8, overflow: 'hidden' },
