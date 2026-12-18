@@ -81,6 +81,8 @@ export default function PayScreen() {
     }] : []),
   ];
   const total = items.reduce((s, i) => s + i.price, 0) + tax + tip + chargesTotal(extraCharges);
+  // Nobody is assumed to have paid: Split waits until a rat who's still on the bill is picked.
+  const hasPayer = [...payersState.map((p) => p.personId), ...(paidBy ? [paidBy] : [])].some((id) => people.some((p) => p.id === id));
 
   return (
     <BillSheet>
@@ -101,7 +103,7 @@ export default function PayScreen() {
 
       <View style={[st.footer, { flexDirection: 'row', gap: 10 }]}>
         <Button variant="primary" size="big" label="Split" icon={<ScissorIcon color={C.text} size={ChevronSize.medium} />}
-          onPress={() => { mediumHaptic(); router.replace('/summary'); }} style={{ flex: 1 }} />
+          onPress={() => { mediumHaptic(); router.replace('/summary'); }} disabled={!hasPayer} style={{ flex: 1 }} />
       </View>
       </BillSwipe>
 

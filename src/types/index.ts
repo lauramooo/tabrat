@@ -76,7 +76,7 @@ export interface ExtraCharge {
 export interface ParsedReceipt {
   restaurantName?: string;
   receiptDate?: string;
-  items: { name: string; price: number; quantity: number; modifiers?: string[] }[];
+  items: { name: string; price: number; quantity: number; modifiers?: string[]; /** Modifiers with a price of their own; `price` already includes them. */ addOns?: { name: string; price: number }[] }[];
   subtotal: number;
   tax: number;
   tip: number;

@@ -4,7 +4,7 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActionSheetIOS, Alert, Image, PanResponder, Platform,
+  ActionSheetIOS, Alert, AppState, Image, PanResponder, Platform,
   StyleSheet, View,
 } from 'react-native';
 import { Button, ChevronSize, CloseButton, ConfirmModal } from '@/components/design';
@@ -15,7 +15,7 @@ import { FoundList, PinnedRat, ScanStatus, ScanSweep, type FoundItem } from '@/c
 import { useSplitStore } from '@/store/useSplitStore';
 import { getStorageItem, setStorageItem } from '@/app/settings';
 import { supabase } from '@/lib/supabase';
-import { measureReceiptTilt, parseReceiptViaProxy, UNREADABLE_RECEIPT } from '@/utils/receiptParser';
+import { measureReceiptTilt, parseReceiptInBackground, parseReceiptViaProxy, UNREADABLE_RECEIPT } from '@/utils/receiptParser';
 import { deleteReceiptImage, readReceiptBase64, resolveReceiptUri, saveReceiptImage } from '@/utils/receiptImage';
 import { deleteReceiptPhoto, receiptPhotoUri, uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
 import type { Rect } from '@/utils/receiptFlight';
@@ -136,6 +136,25 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
   const [error, setError] = useState<string | null>(null);
   const [consentVisible, setConsentVisible] = useState(false);
   const scanAbortRef = useRef<AbortController | null>(null);
+  // iOS drops a request in flight the moment the app is left, so a read running when the app goes
+  // away would come back as a lost connection. Leaving mid-read hands it to a background upload, which
+  // iOS carries on with the app out of sight; coming back picks up its answer. (If that couldn't be
+  // started, the read is simply run again on return.)
+  const leftDuringScan = useRef(false);
+  const readInput = useRef<{ b64: string; token: string } | null>(null);
+  const backgroundRead = useRef<ReturnType<typeof parseReceiptInBackground> | null>(null);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') return;
+      leftDuringScan.current = true;
+      const input = readInput.current;
+      if (!input || backgroundRead.current) return;
+      const p = parseReceiptInBackground(input.b64, process.env.EXPO_PUBLIC_SUPABASE_URL!, input.token, scanAbortRef.current?.signal);
+      p.catch(() => {}); // judged where it's awaited
+      backgroundRead.current = p;
+    });
+    return () => sub.remove();
+  }, []);
   const thumbRef = useRef<View>(null);
   // Crop state
   const [containerSize, setContainerSize] = useState({ w: 0, h: 0 });
@@ -508,8 +527,44 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
         } catch { /* read it as it was */ }
       }
 
-      const data = await parseReceiptViaProxy(readB64, process.env.EXPO_PUBLIC_SUPABASE_URL!, session.access_token, controller.signal,
-        (soFar) => setFound(soFar));
+      let token = session.access_token;
+      let data: Awaited<ReturnType<typeof parseReceiptViaProxy>>;
+      for (let attempt = 0; ; attempt++) {
+        leftDuringScan.current = false;
+        backgroundRead.current = null;
+        readInput.current = { b64: readB64, token };
+        try {
+          data = await parseReceiptViaProxy(readB64, process.env.EXPO_PUBLIC_SUPABASE_URL!, token, controller.signal,
+            (soFar) => setFound(soFar));
+          break;
+        } catch (e) {
+          // Only a read cut off by leaving the app is rerun (on coming back, with a fresh session token);
+          // anything else is a real failure.
+          if (controller.signal.aborted || !leftDuringScan.current || attempt >= 2) throw e;
+          const background = backgroundRead.current;
+          if (background) {
+            try {
+              data = await background;
+              break;
+            } catch (bgError) {
+              if (controller.signal.aborted) return;
+              // An answer that can't be read is final; anything else gets the read run again below.
+              if (bgError instanceof Error && bgError.message === UNREADABLE_RECEIPT) throw bgError;
+            }
+          }
+          await new Promise<void>((resolve) => {
+            if (AppState.currentState === 'active') { resolve(); return; }
+            const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { sub.remove(); resolve(); } });
+            controller.signal.addEventListener('abort', () => { sub.remove(); resolve(); });
+          });
+          if (controller.signal.aborted) return;
+          setFound([]);
+          const { data: { session: fresh } } = await supabase.auth.getSession();
+          if (fresh) token = fresh.access_token;
+        }
+      }
+      readInput.current = null;
+      backgroundRead.current = null;
       if (controller.signal.aborted) return;
       if (!data.items?.length) {
         errorHaptic();

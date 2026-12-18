@@ -494,6 +494,9 @@ export const useSplitStore = create<SplitState>()(
           assignedTo: [],
           // What the receipt printed under it stays as printed (plain, never in quotes: those mark a note the user typed).
           ...(i.modifiers?.length ? { modifiers: i.modifiers } : {}),
+          // What was printed with a price of its own ("Extra Egg 2.50") is an add-on: `price` already includes it,
+          // and it's shown as the chip under the item's own amount.
+          ...(i.addOns?.length ? { extras: i.addOns.filter((a) => a?.name).map((a) => ({ id: uid(), name: a.name, price: a.price ?? 0, quantity: 1, assignedTo: [] as string[] })) } : {}),
         }));
         const extraCharges: ExtraCharge[] = (data.extraCharges ?? []).map((c) => ({
           id: uid(),
