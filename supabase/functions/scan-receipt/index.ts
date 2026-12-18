@@ -36,7 +36,7 @@ Rules:
 - Sub-lines and modifiers (e.g. an indented "with fries", "no onions", "add cheese +$2" printed directly under an item) belong to that item, NOT their own item — never give them their own entry in "items", not even at $0. Keep the item's "name" clean (just the dish name) and instead list each modifier as its own string in that item's "modifiers" array, in the order printed, exactly as printed. A modifier that has its own price ("Extra Egg 2.50", "SIDE Truffle Fries 3.00") is an add-on, not a note: put it in the item's "addOns" array as {"name", "price"} — its name as printed, its own price — and NOT in "modifiers". The item's "price" is still the whole line: the item's own price plus every add-on's price (so the receipt's subtotal still adds up). Keep modifier text out of "name". Empty or omitted "modifiers" and "addOns" arrays if the item has none.
   A line that starts with a quantity ("1 Infusion", "3 Lomo Saltado") is ALWAYS its own item, never a sub-line of the item above it, even when no price seems to sit beside it: on a photo taken at an angle the price column drifts a row lower than its names, so that item's price is the one that looks like it belongs to the line below. Pair names and prices by their order down the page, and never hang a price on the item above just because the line it really belongs to looks empty.
   When an item runs over several lines (its name, then indented "add x …" lines, often each ending in a comma), its one price is printed level with the LAST of those lines, not the first — so a price sitting beside an indented modifier line belongs to the item above that modifier, never to the next item below. Example: "2 Spicy Rigatoni Vodka," / "1 add x fried chicken d," / "1 add x fried chicken d    65.80" / "1 Margherita Flatbread    13.95" is Rigatoni at 65.80 (quantity 2, the add-ons inside it) and Flatbread at 13.95. A line that only repeats an add-on is never an item and never takes a price of its own.
-  Before answering, add up the prices you gave the items: they must equal the printed subtotal. If they don't, you've slid prices against names somewhere — go back down the page, count the item lines against the prices in the column, and re-pair them until it adds up.
+  Before answering, add up the prices you gave the items: they must equal the printed subtotal (or equal it once a comp or discount printed above the subtotal is taken off, on a receipt that prints its subtotal after the comp). If they don't, you've slid prices against names somewhere — go back down the page, count the item lines against the prices in the column, and re-pair them until it adds up.
   Example — this printed receipt fragment:
     1 Burger                 12.00
       with fries
@@ -88,12 +88,17 @@ function isReceiptSane(parsed: ParsedReceiptLike): boolean {
   // price is a misread. Rejecting $0 sent nearly every scan to the slow retry.
   if (parsed.items.some((i) => i.price < 0)) return false;
   const itemsSum = parsed.items.reduce((s, i) => s + i.price, 0);
-  if (!withinTolerance(itemsSum, parsed.subtotal ?? 0)) return false;
   const extraNet = (parsed.extraCharges ?? []).reduce((s, c) => s + (c.isDiscount ? -c.amount : c.amount), 0);
+  // A receipt may print its subtotal after a comp or discount, so items less the discounts counts too.
+  const discounts = (parsed.extraCharges ?? []).reduce((s, c) => s + (c.isDiscount ? c.amount : 0), 0);
+  const netOfDiscounts = !withinTolerance(itemsSum, parsed.subtotal ?? 0) && withinTolerance(itemsSum - discounts, parsed.subtotal ?? 0);
+  if (!netOfDiscounts && !withinTolerance(itemsSum, parsed.subtotal ?? 0)) return false;
   // The lines add up to the CASH total on a receipt that prints both — the card total is that
   // plus a surcharge that isn't printed as a line of its own, so it would never reconcile.
   const against = typeof parsed.cashTotal === 'number' ? parsed.cashTotal : parsed.total ?? 0;
-  if (!withinTolerance((parsed.subtotal ?? 0) + (parsed.tax ?? 0) + (parsed.tip ?? 0) + extraNet, against)) return false;
+  // (When the printed subtotal is already net of the discounts, they're not taken off again.)
+  const charges = netOfDiscounts ? extraNet + discounts : extraNet;
+  if (!withinTolerance((parsed.subtotal ?? 0) + (parsed.tax ?? 0) + (parsed.tip ?? 0) + charges, against)) return false;
   return true;
 }
 
