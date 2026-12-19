@@ -2,11 +2,11 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Critical: Expo v56 docs
+## Critical: Expo docs
 
-**Always read the versioned docs at https://docs.expo.dev/versions/v56.0.0/ before writing any code that touches Expo APIs.** The SDK has changed significantly — do not rely on training data for Expo API shapes.
+**Always read the versioned docs at https://docs.expo.dev/versions/v57.0.0/ (the SDK in `package.json`) before writing any code that touches Expo APIs.** The SDK has changed significantly — do not rely on training data for Expo API shapes.
 
-Key v56 breaking changes to keep in mind:
+Breaking changes since v56 to keep in mind:
 - `expo-file-system` uses a new class-based API (`new File(uri).base64()`) — the old string-based methods are deprecated
 - `expo-router` no longer supports importing from `@react-navigation/*` — all navigation imports must come from `expo-router`
 
@@ -29,11 +29,13 @@ forcing a new build and a new App Store review. That's why the test runner is `.
 than `npm test`. Check with `npx expo-updates fingerprint:generate --platform ios` before shipping
 an update; it must match the runtime of the builds you're updating (`eas update:list`).
 
-`./test/run.sh` covers the sync layer only (`src/lib/outbox.ts` and the pull in `src/lib/authSync.ts`) —
-the one place where a bug quietly leaves two people with different numbers for the same bill. It
-runs on Node's own test runner with no extra dependencies; `test/resolve-hooks.mjs` resolves the
-`@/` alias and stubs the React-Native-only modules, so what's under test is the real code. See
-`test/README.md`. Everything outside the sync layer is still checked by hand.
+`./test/run.sh` covers the places where a bug quietly leaves someone with the wrong number: the sync
+layer (`src/lib/outbox.ts` and the pull in `src/lib/authSync.ts`), a scanned line's add-ons and how a
+line splits into units (`src/utils/items.ts`), and the scan function's own reading rules
+(`supabase/functions/read-receipt/receipt.ts`). It runs on Node's own test runner with no extra
+dependencies; `test/resolve-hooks.mjs` resolves the `@/` alias and stubs the React-Native-only
+modules, so what's under test is the real code. See `test/README.md`. Everything else is still
+checked by hand.
 
 ### Shipping
 
@@ -71,11 +73,21 @@ The pull (`pullRemoteStateAndReplace` in `src/lib/authSync.ts`) flushes the outb
 
 **Types** (`src/types/index.ts`) define `Trip`, `Home`, `Person`, `SplitRecord` (a saved tab/trip-expense/home-expense — the one record shape all three contexts save into `history`), plus `Payer`/`PaymentStatus` for multi-payer and settle-up tracking. `SplitRecord.tripId`/`homeId` link an expense back to its trip or home; unset means it's a standalone tab.
 
-**Receipt parsing** (`src/utils/receiptParser.ts`) sends the image as base64 to Claude Haiku via the Anthropic Messages API with `fetch` (through the `scan-receipt` proxy in practice) (model: `claude-haiku-4-5-20251001`). No Anthropic SDK — raw fetch to avoid React Native compatibility issues.
+**Receipt scanning** is the `read-receipt` Edge Function (`supabase/functions/read-receipt/`); the app only sends the photo and shows what comes back (`src/utils/receiptParser.ts`, `ReceiptScanner`). The prompt, the models and every check live in the function's `receipt.ts`, so how a receipt is read changes with a function deploy, not an app update:
+
+- The model **copies** what's printed — each line's own amount, the notes and add-ons under it — and **code does the arithmetic** (`settle`): what a line comes to with its add-ons, whether the lines account for the printed subtotal to the cent, whether the totals reconcile. Never ask the model to add.
+- Every photo is read **twice at once** on `claude-haiku-5-5` (`readTwice`). Two reads that both add up and agree about the money are the answer. Anything else goes to `claude-sonnet-5-5`; a read that still can't be settled is handed over with `ok: false`, and the bill says to check it (`scanDoubt`).
+- The app starts the read at once and asks for the photo's tilt alongside it; a photo measured 3.5° or more off is read again turned level (`MIN_STRAIGHTEN_DEG`). Photos from the document scanner are already flat and skip this.
+- Each scan has an id (`scan_jobs`, migration 0022): the read finishes on the server even if the app is left, and coming back collects the answer (`collectScan`) rather than reading again.
+- `receipt.ts` has no Deno or network code on purpose: `./test/run.sh` and the scan test set import that very file.
+
+**Before changing the prompt or the checks, run the scan test set** (`tools/scan-eval/`, see its README): real receipts with their right answers written down, scored per receipt. A prompt change that fixes one receipt and breaks another is the usual outcome of editing it by feel. `scan-receipt` is the previous function, still deployed for app versions that call it; don't edit it.
+
+Raw `fetch` to the Anthropic Messages API, no SDK. Scanned lines are cleaned once on arrival (`cleanScannedItem`) — amounts to numbers, blank notes dropped, an add-on dearer than its line added on — so no screen has to defend against a bad scan.
 
 **Split calculation** (`src/utils/calculator.ts`): items can be assigned to multiple people and are split equally among assignees. Tax and tip are distributed proportionally by each person's share of the pre-tax subtotal.
 
-**Receipt scanning key**: during the TestFlight/friends-and-family phase every account scans via the `scan-receipt` Supabase Edge Function, which holds the owner's Anthropic key as a server secret (`profiles.uses_shared_key` defaults to true — migration 0008). The bring-your-own-key and invite-code UI was removed for now; it's planned to come back alongside a paid subscription. `src/app/settings.tsx` still exports generic `getStorageItem`/`setStorageItem` (profile username/photo, reused by `(tabs)/me.tsx`). The first scan shows a one-time consent prompt (App Store guideline 5.1.2(i)).
+**Receipt scanning key**: during the TestFlight/friends-and-family phase every account scans via the `read-receipt` Supabase Edge Function, which holds the owner's Anthropic key as a server secret (`profiles.uses_shared_key` defaults to true — migration 0008). The bring-your-own-key and invite-code UI was removed for now; it's planned to come back alongside a paid subscription. `src/app/settings.tsx` still exports generic `getStorageItem`/`setStorageItem` (profile username/photo, reused by `(tabs)/me.tsx`). The first scan shows a one-time consent prompt (App Store guideline 5.1.2(i)).
 
 **Currency**: `fmt(n, currency)` in `calculator.ts` only prefixes a symbol. A trip with expenses in several currencies converts them with exchange rates (`utils/currency.ts`, `useTripSettleUp`), and its `CurrencyDropdown` picks which one both tabs are shown in (`tripViewCurrency`, not saved); payments and budgets stay stored in the trip's own currency.
 

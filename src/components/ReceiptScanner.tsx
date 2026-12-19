@@ -15,7 +15,7 @@ import { FoundList, PinnedRat, ScanStatus, ScanSweep, type FoundItem } from '@/c
 import { useSplitStore } from '@/store/useSplitStore';
 import { getStorageItem, setStorageItem } from '@/app/settings';
 import { supabase } from '@/lib/supabase';
-import { measureReceiptTilt, parseReceiptInBackground, parseReceiptViaProxy, UNREADABLE_RECEIPT } from '@/utils/receiptParser';
+import { cancelScan, collectScan, measureReceiptTilt, newScanId, readReceipt, UNREADABLE_RECEIPT, type ScanResult } from '@/utils/receiptParser';
 import { deleteReceiptImage, readReceiptBase64, resolveReceiptUri, saveReceiptImage } from '@/utils/receiptImage';
 import { deleteReceiptPhoto, receiptPhotoUri, uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
 import type { Rect } from '@/utils/receiptFlight';
@@ -28,13 +28,20 @@ import { Text } from '@/components/design/Text';
 // requires disclosing and getting consent before sharing personal data with a third-party AI.
 const AI_SCAN_CONSENT_KEY = 'ai_scan_consent';
 
-// Claude downscales any image past ~1568px on its long edge before reading it, so sending more
-// than that only makes the upload slower (a full-res iPhone photo is 5-10MB) with no accuracy gain.
-const MAX_SCAN_EDGE = 1568;
+// The reader takes a photo up to 2576px on its long edge as it is; anything past that it shrinks
+// itself, so sending more only makes the upload slower (a full-res iPhone photo is 5-10MB). It was
+// 1568 until the test set showed small print being misread at that size (an add-on's 1.80 read as
+// 1.00) and read right at this one.
+const MAX_SCAN_EDGE = 2576;
+// How crooked a photo is can be judged from a much smaller copy, which uploads in a fraction of the time.
+const TILT_EDGE = 1568;
 // A photo tilted by more than this is turned level before it's read: tilted, the price column drifts
-// against the item names and the cheap reader pairs them a row off. Measured tilt is only good to a
-// couple of degrees, so anything smaller isn't worth a turn. Beyond MAX the measure is not trusted.
-const MIN_STRAIGHTEN_DEG = 2.5;
+// against the item names and the reader pairs them a row off. The measured tilt is only good to about
+// three degrees — asked six times each about 21 receipts (tools/scan-eval/tilt-study.mjs), it called
+// level photos anything up to 3 off, and turning a level photo is its own way of sliding the column —
+// while the photos that really need it (5 degrees and up) always measured 4 or more. Beyond MAX the
+// measure is not trusted.
+const MIN_STRAIGHTEN_DEG = 3.5;
 const MAX_STRAIGHTEN_DEG = 30;
 
 const MIN_DIM = 60;
@@ -137,23 +144,20 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
   const [consentVisible, setConsentVisible] = useState(false);
   const scanAbortRef = useRef<AbortController | null>(null);
   // iOS drops a request in flight the moment the app is left, so a read running when the app goes
-  // away would come back as a lost connection. Leaving mid-read hands it to a background upload, which
-  // iOS carries on with the app out of sight; coming back picks up its answer. (If that couldn't be
-  // started, the read is simply run again on return.)
+  // away comes back as a lost connection. The read itself carries on at the server, filed under the
+  // scan's id; coming back collects its answer rather than reading (and paying) again.
   const leftDuringScan = useRef(false);
-  const readInput = useRef<{ b64: string; token: string } | null>(null);
-  const backgroundRead = useRef<ReturnType<typeof parseReceiptInBackground> | null>(null);
+  /** The read under way, so a cancel can tell the server it isn't wanted any more. */
+  const scanJobRef = useRef<string | null>(null);
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (st) => {
-      if (st === 'active') return;
-      leftDuringScan.current = true;
-      const input = readInput.current;
-      if (!input || backgroundRead.current) return;
-      const p = parseReceiptInBackground(input.b64, process.env.EXPO_PUBLIC_SUPABASE_URL!, input.token, scanAbortRef.current?.signal);
-      p.catch(() => {}); // judged where it's awaited
-      backgroundRead.current = p;
-    });
+    const sub = AppState.addEventListener('change', (st) => { if (st !== 'active') leftDuringScan.current = true; });
     return () => sub.remove();
+  }, []);
+  // A scan belongs to the screen that started it: if that screen goes while it's still reading, the
+  // answer must not arrive later and overwrite whatever bill is open by then.
+  useEffect(() => () => {
+    scanAbortRef.current?.abort();
+    if (scanJobRef.current) cancelScan(scanJobRef.current);
   }, []);
   const thumbRef = useRef<View>(null);
   // Crop state
@@ -447,6 +451,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
   const handleCancelScan = () => {
     lightHaptic();
     scanAbortRef.current?.abort();
+    if (scanJobRef.current) { cancelScan(scanJobRef.current); scanJobRef.current = null; }
     setLoading(false);
     setFound([]);
     if (simTimers.current.length) {
@@ -507,10 +512,62 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
       if (!session) { errorHaptic(); setLoading(false); return; }
       setFound([]);
 
-      // Turn the photo level before it's read. Any failure (no signal, an older server that doesn't
-      // measure, a rotate that errors) just reads the photo as it was.
-      let readB64 = scanB64;
-      const tilt = flattenedRef.current ? 0 : await measureReceiptTilt(scanB64, process.env.EXPO_PUBLIC_SUPABASE_URL!, session.access_token, controller.signal);
+      const url = process.env.EXPO_PUBLIC_SUPABASE_URL!;
+      // One read of one copy of the photo, seen through to its answer however the connection fares.
+      // Leaving the app cuts the connection but not the read: on coming back its answer is collected
+      // from the server, and only if there's none to collect is the photo read again.
+      const startRead = (b64: string) => {
+        const own = new AbortController();
+        controller.signal.addEventListener('abort', () => own.abort());
+        let job = newScanId();
+        scanJobRef.current = job;
+        const promise = (async (): Promise<ScanResult> => {
+          let token = session.access_token;
+          for (let attempt = 0; ; attempt++) {
+            leftDuringScan.current = false;
+            try {
+              return await readReceipt(b64, { supabaseUrl: url, accessToken: token, job, signal: own.signal, onItems: (soFar) => setFound(soFar) });
+            } catch (e) {
+              // Only a read cut off by leaving the app is picked up again; anything else is a real failure.
+              if (own.signal.aborted || !leftDuringScan.current || attempt >= 2) throw e;
+              await new Promise<void>((resolve) => {
+                if (AppState.currentState === 'active') { resolve(); return; }
+                const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { sub.remove(); resolve(); } });
+                own.signal.addEventListener('abort', () => { sub.remove(); resolve(); });
+              });
+              if (own.signal.aborted) throw e;
+              const waiting = await collectScan(job, own.signal);
+              if (waiting) return waiting;
+              // Nothing to collect (the photo never got there): read it again, under a new id and a fresh session.
+              setFound([]);
+              job = newScanId();
+              scanJobRef.current = job;
+              const { data: { session: fresh } } = await supabase.auth.getSession();
+              if (fresh) token = fresh.access_token;
+            }
+          }
+        })();
+        promise.catch(() => {}); // judged where it's awaited
+        return { promise, drop: () => { own.abort(); cancelScan(job); } };
+      };
+
+      // The read starts at once, on the photo as it is, while a small copy is checked for tilt. Most
+      // photos are level, and their read is then already well under way; a crooked one has its read
+      // dropped and is read again turned level — tilted, the amounts drift a row against the names.
+      let reading = startRead(scanB64);
+      let tilt = 0;
+      if (!flattenedRef.current) {
+        let tiltB64 = scanB64;
+        try {
+          if (Math.max(result.width, result.height) > TILT_EDGE) {
+            const small = await ImageManipulator.manipulate(result.uri)
+              .resize(result.width >= result.height ? { width: TILT_EDGE } : { height: TILT_EDGE })
+              .renderAsync();
+            tiltB64 = (await small.saveAsync({ compress: 0.8, format: SaveFormat.JPEG, base64: true })).base64 ?? scanB64;
+          }
+        } catch { /* judge the tilt on the full copy */ }
+        tilt = await measureReceiptTilt(tiltB64, url, session.access_token, controller.signal);
+      }
       if (controller.signal.aborted) return;
       if (Math.abs(tilt) >= MIN_STRAIGHTEN_DEG && Math.abs(tilt) <= MAX_STRAIGHTEN_DEG) {
         try {
@@ -523,48 +580,16 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
             .resize(turnedW >= turnedH ? { width: MAX_SCAN_EDGE } : { height: MAX_SCAN_EDGE })
             .renderAsync();
           const turnedResult = await turned.saveAsync({ compress: 0.85, format: SaveFormat.JPEG, base64: true });
-          if (turnedResult.base64) readB64 = turnedResult.base64;
-        } catch { /* read it as it was */ }
+          if (turnedResult.base64 && !controller.signal.aborted) {
+            reading.drop();
+            setFound([]);
+            reading = startRead(turnedResult.base64);
+          }
+        } catch { /* the read of the photo as it was carries on */ }
       }
 
-      let token = session.access_token;
-      let data: Awaited<ReturnType<typeof parseReceiptViaProxy>>;
-      for (let attempt = 0; ; attempt++) {
-        leftDuringScan.current = false;
-        backgroundRead.current = null;
-        readInput.current = { b64: readB64, token };
-        try {
-          data = await parseReceiptViaProxy(readB64, process.env.EXPO_PUBLIC_SUPABASE_URL!, token, controller.signal,
-            (soFar) => setFound(soFar));
-          break;
-        } catch (e) {
-          // Only a read cut off by leaving the app is rerun (on coming back, with a fresh session token);
-          // anything else is a real failure.
-          if (controller.signal.aborted || !leftDuringScan.current || attempt >= 2) throw e;
-          const background = backgroundRead.current;
-          if (background) {
-            try {
-              data = await background;
-              break;
-            } catch (bgError) {
-              if (controller.signal.aborted) return;
-              // An answer that can't be read is final; anything else gets the read run again below.
-              if (bgError instanceof Error && bgError.message === UNREADABLE_RECEIPT) throw bgError;
-            }
-          }
-          await new Promise<void>((resolve) => {
-            if (AppState.currentState === 'active') { resolve(); return; }
-            const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { sub.remove(); resolve(); } });
-            controller.signal.addEventListener('abort', () => { sub.remove(); resolve(); });
-          });
-          if (controller.signal.aborted) return;
-          setFound([]);
-          const { data: { session: fresh } } = await supabase.auth.getSession();
-          if (fresh) token = fresh.access_token;
-        }
-      }
-      readInput.current = null;
-      backgroundRead.current = null;
+      const { receipt: data, ok, why } = await reading.promise;
+      scanJobRef.current = null;
       if (controller.signal.aborted) return;
       if (!data.items?.length) {
         errorHaptic();
@@ -577,7 +602,8 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
       deleteReceiptPhoto(storeUrl);
       setImage(saveReceiptImage(scanB64), null);
       setUri(null); setBase64(null);
-      setReceiptData(data);
+      // A read that couldn't be made to add up is still handed over — with a line on the bill saying to check it.
+      setReceiptData(data, ok ? '' : why ?? 'unsettled');
       onScanned(from);
       // Get the new photo up to Storage so everyone on the bill can see it. Fire-and-forget: if
       // it fails (no signal at the table), the pass on next foreground picks it up.

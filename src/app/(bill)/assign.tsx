@@ -13,7 +13,7 @@ import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 
 import { fmt } from '@/utils/calculator';
-import { extrasTotal, itemNoteLine } from '@/utils/items';
+import { itemNoteLine, splitIntoUnits, unitCount } from '@/utils/items';
 import type { ReceiptItem } from '@/types';
 import { errorHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
@@ -47,20 +47,19 @@ export default function AssignScreen() {
 
   type Row = { key: string; item: ReceiptItem; unitIdx: number | null; assignedTo: string[] };
   const rows: Row[] = items.flatMap((item): Row[] => {
-    if (item.quantity <= 1) return [{ key: item.id, item, unitIdx: null, assignedTo: item.assignedTo }];
-    // Add-ons stay on the first unit only, so their price is counted once.
-    const added = extrasTotal(item);
-    const unit = (item.price - added) / item.quantity;
-    return Array.from({ length: item.quantity }, (_, u) => ({
+    if (unitCount(item) === 1) return [{ key: item.id, item, unitIdx: null, assignedTo: item.assignedTo }];
+    // Each unit carries its even share of the line and of its add-ons — the same units Pay bakes in.
+    return splitIntoUnits(item).map((unit, u) => ({
       key: `${item.id}:${u}`,
-      item: { ...item, quantity: 1, price: unit + (u === 0 ? added : 0), extras: u === 0 ? item.extras : undefined },
+      item: unit,
       unitIdx: u,
       assignedTo: subAssigns[item.id]?.[u] ?? [],
     }));
   });
 
+  const unitsIn = (id: string) => { const item = items.find((i) => i.id === id); return item ? unitCount(item) : 0; };
   const unitsOf = (id: string, from: Record<string, string[][]>) =>
-    Array.from({ length: items.find((i) => i.id === id)?.quantity ?? 0 }, (_, k) => from[id]?.[k] ?? []);
+    Array.from({ length: unitsIn(id) }, (_, k) => from[id]?.[k] ?? []);
 
   const toggleRow = (row: Row, personId: string) => {
     selectionHaptic();
@@ -94,8 +93,8 @@ export default function AssignScreen() {
   // Bake every grouped item into its units (with who had each), then navigate
   const bakeAndPush = () => {
     for (const item of items) {
-      if (item.quantity <= 1) continue;
-      splitItemQtyAssigned(item.id, Array.from({ length: item.quantity }, (_, u) => subAssigns[item.id]?.[u] ?? []));
+      if (unitCount(item) === 1) continue;
+      splitItemQtyAssigned(item.id, Array.from({ length: unitCount(item) }, (_, u) => subAssigns[item.id]?.[u] ?? []));
     }
     mediumHaptic();
     router.replace('/pay');

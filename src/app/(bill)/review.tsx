@@ -561,7 +561,7 @@ const COMBINE_DWELL_MS = 700;
 function ReviewContent() {
   const router = useRouter();
   const {
-    items, tax, tip, extraCharges, subtotal: printedSubtotal, currency,
+    items, tax, tip, extraCharges, subtotal: printedSubtotal, currency, scanDoubt,
     setTax, setTip, setItemOrder, setPaymentMethod, combineItems,
   } = useSplitStore();
   const showToast = useShowToast();
@@ -855,6 +855,13 @@ function ReviewContent() {
             {itemsMismatch && (
               <Text style={s.mismatchText}>
                 Items add up to {fmt(subtotal)}, but the receipt says {fmt(printedSubtotal)}. Check for a missing or misread item.
+              </Text>
+            )}
+            {/* The scan added up but couldn't be confirmed (its readings disagreed, or its totals didn't
+                reconcile): said once, until an item is changed. */}
+            {!itemsMismatch && !!scanDoubt && (
+              <Text style={s.mismatchText}>
+                This receipt was hard to read. Check each price against the photo.
               </Text>
             )}
             <ChargeLine label="Subtotal" pct="" amount={subtotal} />

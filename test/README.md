@@ -5,9 +5,18 @@
 Not `npm test`: `packageJson:scripts` is a fingerprint input, so adding any npm script changes the
 app's `runtimeVersion` and orphans OTA updates from every installed build. See `run.sh`.
 
-Covers the sync layer only — the code where a bug silently gives two people different numbers for
-the same shared bill, which is the one place in this app where being quietly wrong costs money.
-Everything else is still checked by hand.
+Covers the code where being quietly wrong costs money:
+
+- the sync layer (`outbox`, `pull`, `bootstrap`) — a bug there gives two people different numbers
+  for the same shared bill
+- a scanned line's add-ons and how a line splits into units (`items`) — a bug there charges one
+  person for another's bacon
+- the scan function's reading rules (`receipt`: `supabase/functions/read-receipt/receipt.ts`, the
+  same file that's deployed) — what a line comes to, whether a receipt adds up, when two readings
+  count as agreeing
+
+Everything else is still checked by hand. Whether the scanner reads real receipts right is a
+different question, answered by `tools/scan-eval/` (it costs money to run, so it isn't part of this).
 
 ## No test framework
 
