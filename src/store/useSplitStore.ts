@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ActivityItem, ExtraCharge, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentStatus, Person, ReceiptItem, SettlePayment, SplitRecord, Trip } from '@/types';
 import { applyGifts, calculateSplits, cardChargeName, chargesTotal, fmt, setDisplayCurrency, splitWithGifts } from '@/utils/calculator';
 import { fmtDate } from '@/utils/date';
-import { extrasTotal } from '@/utils/items';
+import { cleanScannedItem, extrasTotal, splitIntoUnits, unitCount } from '@/utils/items';
 import { generateJoinCode } from '@/utils/joinCode';
 import { sameName } from '@/utils/sortPeople';
 import {
@@ -31,6 +31,9 @@ interface SplitState {
   imageUrl: string | null;
   imageBase64: string | null;
   restaurantName: string;
+  scannedName: string;
+  /** Why the last scan couldn't be fully trusted ('' when it could): shown on the bill until an item is changed. Not saved. */
+  scanDoubt: string;
   receiptDate: string;
   items: ReceiptItem[];
   extraCharges: ExtraCharge[];
@@ -72,7 +75,8 @@ interface SplitState {
   markActivitySeen: () => void;
 
   setImage: (uri: string | null, base64: string | null) => void;
-  setReceiptData: (data: ParsedReceipt) => void;
+  /** `doubt` is why the scan couldn't be fully trusted, if it couldn't — see `scanDoubt`. */
+  setReceiptData: (data: ParsedReceipt, doubt?: string) => void;
   updateItem: (id: string, name: string, price: number, quantity: number, category?: string) => void;
   addItemWithDetails: (name: string, price: number, quantity?: number, category?: string, addOns?: { name: string; price: number }[], description?: string) => void;
   // Sets what an item is described as ("medium-well", empty for none) and what's added to it; the price follows the add-ons.
@@ -426,6 +430,9 @@ const initial = {
   imageUrl: null as string | null,
   imageBase64: null as string | null,
   restaurantName: '',
+  /** The name the last scan gave this bill, so the next scan can tell it from one that was typed. Not saved. */
+  scannedName: '',
+  scanDoubt: '',
   receiptDate: fmtDate(new Date()),
   items: [] as ReceiptItem[],
   extraCharges: [] as ExtraCharge[],
@@ -485,18 +492,19 @@ export const useSplitStore = create<SplitState>()(
         if (savedSplitId) updateRecord(savedSplitId, { imageUri: uri ?? undefined, imageUrl: undefined });
       },
 
-      setReceiptData: (data) => {
-        const items: ReceiptItem[] = data.items.map((i) => ({
+      setReceiptData: (data, doubt = '') => {
+        // Cleaned here as well as where the scan is read, so nothing reaches the bill unchecked whichever way it came.
+        const items: ReceiptItem[] = data.items.map(cleanScannedItem).map((i) => ({
           id: uid(),
           name: i.name,
           price: i.price,
-          quantity: i.quantity ?? 1,
+          quantity: i.quantity,
           assignedTo: [],
           // What the receipt printed under it stays as printed (plain, never in quotes: those mark a note the user typed).
           ...(i.modifiers?.length ? { modifiers: i.modifiers } : {}),
           // What was printed with a price of its own ("Extra Egg 2.50") is an add-on: `price` already includes it,
           // and it's shown as the chip under the item's own amount.
-          ...(i.addOns?.length ? { extras: i.addOns.filter((a) => a?.name).map((a) => ({ id: uid(), name: a.name, price: a.price ?? 0, quantity: 1, assignedTo: [] as string[] })) } : {}),
+          ...(i.addOns?.length ? { extras: i.addOns.map((a) => ({ id: uid(), name: a.name, price: a.price, quantity: 1, assignedTo: [] as string[] })) } : {}),
         }));
         const extraCharges: ExtraCharge[] = (data.extraCharges ?? []).map((c) => ({
           id: uid(),
@@ -518,11 +526,17 @@ export const useSplitStore = create<SplitState>()(
             skipped: true,
           });
         }
+        const scannedName = data.restaurantName?.trim() ?? '';
+        const takeName = !!scannedName && (!get().restaurantName.trim() || get().restaurantName === get().scannedName);
         set({
           items,
           extraCharges,
           // The name printed on the receipt becomes the bill's; none printed leaves the bill's own.
-          restaurantName: data.restaurantName?.trim() || get().restaurantName,
+          // …unless the bill has a name someone typed: a rescan mustn't rename it. (A name that itself came off
+          // the last scan is fair to replace.)
+          restaurantName: takeName ? scannedName : get().restaurantName,
+          scannedName: takeName ? scannedName : get().scannedName,
+          scanDoubt: doubt,
           receiptDate: data.receiptDate ? (fmtDate(data.receiptDate) || data.receiptDate) : '',
           subtotal: data.subtotal,
           tax: data.tax,
@@ -533,6 +547,7 @@ export const useSplitStore = create<SplitState>()(
 
       updateItem: (id, name, price, quantity, category) =>
         set((s) => ({
+          scanDoubt: '',
           items: s.items.map((item) =>
             item.id === id ? { ...item, name, price, quantity, ...(category !== undefined ? { category } : {}) } : item,
           ),
@@ -575,7 +590,7 @@ export const useSplitStore = create<SplitState>()(
         syncProfileCategories({ itemCategories: get().itemCategories });
       },
 
-      removeItem: (id) => set((s) => ({ items: s.items.filter((i) => i.id !== id) })),
+      removeItem: (id) => set((s) => ({ scanDoubt: '', items: s.items.filter((i) => i.id !== id) })),
 
       combineItems: (sourceId, targetId) =>
         set((s) => {
@@ -622,30 +637,19 @@ export const useSplitStore = create<SplitState>()(
 
       splitItemQty: (id) =>
         set((s) => {
-          const item = s.items.find((i) => i.id === id);
-          if (!item || item.quantity <= 1) return s;
-          // Added extras stay on the first copy only, so their price is counted exactly once.
-          const added = extrasTotal(item);
-          const unitPrice = (item.price - added) / item.quantity;
-          const copies = Array.from({ length: item.quantity }, (_, i) => ({
-            ...item, id: uid(), quantity: 1, price: unitPrice + (i === 0 ? added : 0), assignedTo: [],
-            extras: i === 0 ? item.extras : undefined,
-          }));
           const idx = s.items.findIndex((i) => i.id === id);
+          const item = s.items[idx];
+          if (!item || unitCount(item) === 1) return s;
+          const copies = splitIntoUnits(item, () => uid());
           return { items: [...s.items.slice(0, idx), ...copies, ...s.items.slice(idx + 1)] };
         }),
 
       splitItemQtyAssigned: (id, assignees) =>
         set((s) => {
-          const item = s.items.find((i) => i.id === id);
-          if (!item || item.quantity <= 1) return s;
-          const added = extrasTotal(item);
-          const unitPrice = (item.price - added) / item.quantity;
-          const copies = Array.from({ length: item.quantity }, (_, i) => ({
-            ...item, id: uid(), quantity: 1, price: unitPrice + (i === 0 ? added : 0), assignedTo: assignees[i] ?? [],
-            extras: i === 0 ? item.extras : undefined,
-          }));
           const idx = s.items.findIndex((i) => i.id === id);
+          const item = s.items[idx];
+          if (!item || unitCount(item) === 1) return s;
+          const copies = splitIntoUnits(item, () => uid()).map((unit, u) => ({ ...unit, assignedTo: assignees[u] ?? [] }));
           return { items: [...s.items.slice(0, idx), ...copies, ...s.items.slice(idx + 1)] };
         }),
 

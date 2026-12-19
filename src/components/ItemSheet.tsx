@@ -73,7 +73,8 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
   const target = targets.find((t) => t.id === targetId) ?? null;
 
   // $0 is valid — receipts print free items (water, refills) that still need to be assignable.
-  const changed = !isEdit || name !== editItem!.name || qty !== String(editItem!.quantity || 1) || unitPrice !== baseUnitPrice(editItem!).toFixed(2);
+  const amountChanged = !isEdit || qty !== String(editItem!.quantity || 1) || unitPrice !== baseUnitPrice(editItem!).toFixed(2);
+  const changed = amountChanged || name !== editItem!.name;
   const canSave = !!name.trim() && parsedUnit >= 0 && (changed || addOnsChanged || !!composer && !!draftText.trim());
   const undoable = (change: () => void) => {
     const before = useSplitStore.getState().items;
@@ -107,7 +108,11 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
     // An add-on typed but not yet added is added with it.
     const finalAddOns = applyComposer(addOns);
     if (isEdit && liveItem) {
-      updateItem(liveItem.id, name.trim(), total + extrasTotal(liveItem), parsedQty);
+      // The line's own total and quantity are only worked out again when one of those two fields was changed:
+      // the unit price shown is rounded (three tacos for 10.00 read 3.33), so saving a rename through
+      // it lost a cent, and a quantity that isn't a whole number (1.5 lb) came back as 1.
+      const own = liveItem.price - extrasTotal(liveItem);
+      updateItem(liveItem.id, name.trim(), (amountChanged ? total : own) + extrasTotal(liveItem), amountChanged ? parsedQty : liveItem.quantity);
       setItemDetails(liveItem.id, '', finalAddOns);
     } else addItemWithDetails(name.trim(), total, parsedQty, undefined, finalAddOns.map((a) => ({ name: a.name, price: a.price })));
     close();
