@@ -25,6 +25,10 @@ export const PROFILE_PHOTO_KEY = 'profile_photo';
 // Distinct from PROFILE_USERNAME_KEY (which despite its name actually holds the display name) —
 // this is the unique @handle set during onboarding, for the future "add friends" lookup.
 export const PROFILE_HANDLE_KEY = 'profile_handle';
+// How you get paid: your handle on each app, and the one you've starred. Kept here and on your account
+// (profiles.pay_handles / default_pay_app); set on the pay preferences (PayPreferences.tsx).
+export const PAYMENT_HANDLES_KEY = 'payment_handles';
+export const DEFAULT_PAY_APP_KEY = 'default_pay_app';
 
 export { CURRENCIES } from '@/constants/currencies';
 

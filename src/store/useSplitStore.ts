@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ActivityItem, ExtraCharge, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentStatus, Person, ReceiptItem, SettlePayment, SplitRecord, Trip } from '@/types';
 import { applyGifts, calculateSplits, cardChargeName, chargesTotal, fmt, setDisplayCurrency, splitWithGifts } from '@/utils/calculator';
 import { fmtDate } from '@/utils/date';
-import { cleanScannedItem, extrasTotal, splitIntoUnits, unitCount } from '@/utils/items';
+import { cleanScannedItem, extrasTotal, joinUnits, splitIntoUnits, unitCount } from '@/utils/items';
 import { generateJoinCode } from '@/utils/joinCode';
 import { sameName } from '@/utils/sortPeople';
 import {
@@ -92,6 +92,8 @@ interface SplitState {
   setItemOrder: (ids: string[]) => void;
   splitItemQty: (id: string) => void;
   splitItemQtyAssigned: (id: string, assignees: string[][]) => void;
+  // Undoes the two above: alike lines (the units of one) back into one line, in the first one's place and with its id.
+  joinItemUnits: (ids: string[]) => void;
   setRestaurantName: (name: string) => void;
   setReceiptDate: (date: string) => void;
   setTax: (tax: number) => void;
@@ -651,6 +653,14 @@ export const useSplitStore = create<SplitState>()(
           if (!item || unitCount(item) === 1) return s;
           const copies = splitIntoUnits(item, () => uid()).map((unit, u) => ({ ...unit, assignedTo: assignees[u] ?? [] }));
           return { items: [...s.items.slice(0, idx), ...copies, ...s.items.slice(idx + 1)] };
+        }),
+
+      joinItemUnits: (ids) =>
+        set((s) => {
+          const lines = s.items.filter((i) => ids.includes(i.id));
+          if (lines.length < 2) return s;
+          const joined = joinUnits(lines);
+          return { items: s.items.flatMap((i) => (i.id === joined.id ? [joined] : ids.includes(i.id) ? [] : [i])) };
         }),
 
       setRestaurantName: (name) => {

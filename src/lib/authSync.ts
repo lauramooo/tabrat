@@ -1,18 +1,37 @@
 import { AppState } from 'react-native';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
-import { getStorageItem, PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/app/settings';
+import { DEFAULT_PAY_APP_KEY, getStorageItem, PAYMENT_HANDLES_KEY, PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/app/settings';
 import { refreshAccountPhotos } from '@/lib/accountPhotos';
 import { flushOutbox, keepPending, markPulled, pendingRows, useSyncStore } from '@/lib/outbox';
 import { uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
 import { pullReminders } from '@/lib/reminders';
 import { supabase } from '@/lib/supabase';
-import { isUploadedUrl, setSyncUserId, setSyncUserName, syncUserId } from '@/lib/sync';
+import { isUploadedUrl, setSyncUserId, setSyncUserName, syncProfilePayMethods, syncUserId } from '@/lib/sync';
 import { useSplitStore } from '@/store/useSplitStore';
 import type { ExtraCharge, Home, Payer, PaymentStatus, Person, ReceiptItem, SettlePayment, SplitRecord, Trip } from '@/types';
 import { fmt } from '@/utils/calculator';
 import { errorMessage } from '@/utils/errors';
 import { sameName } from '@/utils/sortPeople';
+
+/**
+ * How you like to be paid lives on this device and on your account, and others only ever see the account's.
+ * Saved here before it was uploaded (signed out, or before pay methods synced), or with no starred app
+ * (which the account's lookup leaves out), it never reached anyone: the account is caught up now. A new
+ * device with none of its own takes the account's.
+ */
+async function reconcilePayMethods(profile: { pay_handles?: Record<string, string> | null; default_pay_app?: string | null }) {
+  const filled = (h: Record<string, string> | null | undefined) => Object.values(h ?? {}).some((v) => !!v?.trim());
+  let local: Record<string, string> = {};
+  try { local = JSON.parse((await getStorageItem(PAYMENT_HANDLES_KEY)) ?? '{}'); } catch { /* none saved */ }
+  const localDefault = (await getStorageItem(DEFAULT_PAY_APP_KEY)) || null;
+  if (filled(local) && (!filled(profile.pay_handles) || !profile.default_pay_app)) {
+    syncProfilePayMethods(local, localDefault);
+  } else if (!filled(local) && filled(profile.pay_handles)) {
+    await setStorageItem(PAYMENT_HANDLES_KEY, JSON.stringify(profile.pay_handles));
+    if (profile.default_pay_app) await setStorageItem(DEFAULT_PAY_APP_KEY, profile.default_pay_app);
+  }
+}
 
 type PulledState = Pick<ReturnType<typeof useSplitStore.getState>, 'trips' | 'homes' | 'history' | 'tripPayments' | 'homePayments'>;
 
@@ -162,6 +181,7 @@ export async function pullRemoteStateAndReplace(userId: string) {
   if (profileRes.data?.display_name) await setStorageItem(PROFILE_USERNAME_KEY, profileRes.data.display_name);
   if (profileRes.data?.username) await setStorageItem(PROFILE_HANDLE_KEY, profileRes.data.username);
   if (profileRes.data?.photo_url) await setStorageItem(PROFILE_PHOTO_KEY, profileRes.data.photo_url);
+  if (profileRes.data) await reconcilePayMethods(profileRes.data);
 
   await pullReminders();
 

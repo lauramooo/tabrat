@@ -4,6 +4,8 @@
 export const PROFILE_USERNAME_KEY = 'profile_username';
 export const PROFILE_HANDLE_KEY = 'profile_handle';
 export const PROFILE_PHOTO_KEY = 'profile_photo';
+export const PAYMENT_HANDLES_KEY = 'payment_handles';
+export const DEFAULT_PAY_APP_KEY = 'default_pay_app';
 
 const mem = new Map();
 export const getStorageItem = async (k) => mem.get(k) ?? null;

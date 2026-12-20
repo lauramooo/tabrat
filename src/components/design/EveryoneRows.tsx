@@ -61,7 +61,7 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
         <ReceiptFrame fluid>
           {scope ? (
             <PersonReceiptContent
-              person={scope} index={ratIndex} receipt={receipts[scope]} ledger={ledgerOf(scope)} currency={currency}
+              person={scope} index={ratIndex} people={people} receipt={receipts[scope]} ledger={ledgerOf(scope)} currency={currency}
               title={title} subtitle={subtitle}
             />
           ) : (

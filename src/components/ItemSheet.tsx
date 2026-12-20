@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, LayoutAnimation, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressBtn } from '@/components/PressBtn';
 import {
   Button, FieldLabel, useShowToast, Input, KeyboardAwareScrollView, OptionRow,
   ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
-  PriceInput, PlusButton, DottedChip, RemovableChip, useShowToast as useSheetToast,
+  PriceInput, PlusButton, DottedChip, EditableChip, RemovableChip, useShowToast as useSheetToast,
 } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
@@ -63,7 +63,13 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
   // or changes one is `composer`, its fields `draftText` and `draftPrice`.
   const [addOns, setAddOns] = useState<ReceiptItem[]>(() => startAddOns(editItem));
   const [addOnsChanged, setAddOnsChanged] = useState(false);
-  const [composer, setComposer] = useState<null | { id?: string }>(null);
+  const [composer, setComposerNow] = useState<null | { id?: string }>(null);
+  // While an add-on is open the sheet drops down to it: the quantity, price and the sheet's own buttons go,
+  // so the only Cancel / Add showing are the add-on's.
+  const setComposer = (next: null | { id?: string }) => {
+    if (!!next !== !!composer) LayoutAnimation.configureNext(LayoutAnimation.create(220, 'easeInEaseOut', 'opacity'));
+    setComposerNow(next);
+  };
   const [draftText, setDraftText] = useState('');
   const [draftPrice, setDraftPrice] = useState('');
 
@@ -159,6 +165,7 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
                     onAddOns={(list) => { setAddOns(list); setAddOnsChanged(true); }} />
                 )}
               </View>
+              {!composer && <>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <View style={{ flex: 1 }}>
                   <FieldLabel>QTY</FieldLabel>
@@ -171,8 +178,9 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
                 </View>
               </View>
               {parsedQty > 1 && parsedUnit > 0 && <Text style={s.subtotal}>Total: {fmt(total)}</Text>}
+              </>}
 
-              {mode === 'own' ? (
+              {composer ? null : mode === 'own' ? (
                 <>
                   {/* A sub-option sits over the buttons, never in line with them. */}
                   {canJoin && (
@@ -253,29 +261,28 @@ function DetailChips({ addOns, composer, draftText, draftPrice, onDraftText, onD
     clearTimeout(leaveTimer.current);
     leaveTimer.current = setTimeout(() => { if (Date.now() - touchedAt.current > 600) onCancel(); }, 250);
   };
+  const noteTouch = () => { touchedAt.current = Date.now(); return false; };
+  // The add-on being added or changed: typed into in its own chip, where it sits in the row.
+  const editor = composer && (
+    <View key={composer.id ?? 'new'} style={s.editorWrap} onStartShouldSetResponderCapture={noteTouch}>
+      <EditableChip text={draftText} price={draftPrice} onText={onDraftText} onPrice={onDraftPrice} placeholder="e.g. extra egg"
+        onFocus={focusIn} onBlur={focusOut} onSubmit={() => { if (draftText.trim()) onCommit(); }} />
+    </View>
+  );
   return (
     <View style={{ gap: 10 }}>
       <View style={s.chipRow}>
-        {addOns.map((a) => composer?.id === a.id ? null : (
+        {addOns.map((a) => composer?.id === a.id ? editor : (
           <RemovableChip key={a.id} dashed
             label={`${a.quantity > 1 ? `${a.quantity}× ` : ''}${a.name}`}
             badge={a.price > 0.005 ? `+${fmt(a.price)}` : undefined}
             onPress={() => onOpen({ id: a.id })} onRemove={() => removeAddOn(a.id)} />
         ))}
+        {composer && !composer.id && editor}
         {!composer && <DottedChip label="Add on" icon={(pressed) => <PlusButton color={C.textSub} pressed={pressed} />} onPress={() => onOpen({})} />}
       </View>
       {composer && (
-        <View key={composer.id ?? 'new'} style={{ gap: 10, marginTop: 4 }}
-          onStartShouldSetResponderCapture={() => { touchedAt.current = Date.now(); return false; }}>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 2 }}>
-              <Input placeholder="e.g. extra egg" placeholderTextColor={C.textDim} value={draftText} onChangeText={onDraftText} autoFocus
-                onFocus={focusIn} onBlur={focusOut} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <PriceInput value={draftPrice} onChangeText={onDraftPrice} onFocus={focusIn} onBlur={focusOut} />
-            </View>
-          </View>
+        <View style={{ marginTop: 4 }} onStartShouldSetResponderCapture={noteTouch}>
           <View style={s.btns}>
             <Button variant="secondary" size="small" label="Cancel" onPress={onCancel} />
             <Button variant="primary" size="small" label={composer.id ? 'Save' : 'Add'} onPress={onCommit} disabled={!draftText.trim()} />
@@ -294,6 +301,8 @@ const s = StyleSheet.create({
   // The sheet's gap plus the label's own bottom margin is more than a line item's label leaves: take it back to 6.
   tightLabel: { marginBottom: -6 },
 
+  // A definite full width: growing into the rest of a wrapped line made the new chip's row stretch tall.
+  editorWrap: { width: '100%' },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   subtotal: { color: C.textSub, fontSize: 13, textAlign: 'right', fontFamily: 'Poppins_400Regular' },
   btns: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 10 },

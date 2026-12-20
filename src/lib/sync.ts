@@ -226,9 +226,13 @@ export function syncProfileIdentity(patch: Partial<{ displayName: string; photoU
 // -- Profile: how this account likes to be paid --
 
 export function syncProfilePayMethods(payHandles: Record<string, string>, defaultPayApp: string | null) {
+  // Others read these only through account_pay_methods, which leaves out an account with no preferred
+  // app: with none starred, the first app with a handle stands in, as it does on this device (pickMethod).
+  const has = (app?: string | null): app is string => !!app && !!payHandles[app]?.trim();
+  const preferred = has(defaultPayApp) ? defaultPayApp : Object.keys(payHandles).find(has) ?? null;
   queue('update:profiles', null, (user_id) => ({
     kind: 'update', table: 'profiles', match: { id: user_id },
-    patch: { pay_handles: payHandles, default_pay_app: defaultPayApp },
+    patch: { pay_handles: payHandles, default_pay_app: preferred },
   }));
 }
 

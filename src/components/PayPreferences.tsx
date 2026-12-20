@@ -8,7 +8,7 @@ import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { getStorageItem, setStorageItem } from '@/app/settings';
+import { DEFAULT_PAY_APP_KEY, getStorageItem, PAYMENT_HANDLES_KEY, setStorageItem } from '@/app/settings';
 import { lightHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 import { syncProfilePayMethods } from '@/lib/sync';
@@ -16,12 +16,11 @@ import { syncProfilePayMethods } from '@/lib/sync';
 // The pay preferences: asked on the second page of onboarding, and edited later from the Account
 // tab (app/payment-preferences.tsx). Both draw PayPreferencesFields over one usePayPreferences().
 
-// Where the payment apps and the default are kept. Device-only for now — the profile table has no
-// columns for them yet. PAYMENT_HANDLES_KEY / DEFAULT_PAY_APP_KEY are how you get paid (with your
-// handle on each); PAY_SEND_APPS_KEY is the apps you pay others with. One list of apps drives both:
+// Where the payment apps and the default are kept. PAYMENT_HANDLES_KEY / DEFAULT_PAY_APP_KEY are how
+// you get paid (with your handle on each; settings.tsx, also uploaded to your account);
+// PAY_SEND_APPS_KEY is the apps you pay others with, device-only. One list of apps drives both:
 // ticking an app in the dropdown adds it to where you get paid, and swiping its row away unticks it.
-export const PAYMENT_HANDLES_KEY = 'payment_handles';
-export const DEFAULT_PAY_APP_KEY = 'default_pay_app';
+export { DEFAULT_PAY_APP_KEY, PAYMENT_HANDLES_KEY };
 export const PAY_SEND_APPS_KEY = 'pay_send_apps';
 
 /**

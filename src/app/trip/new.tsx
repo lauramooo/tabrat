@@ -1,32 +1,28 @@
-import { PlusButton } from '@/components/design/CircleButtons';
-import { Avatar } from '@/components/Avatar';
 import { TripTypeIcon } from '@/components/FigmaIcons';
 import { Stack, useRouter } from 'expo-router';
-import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useSubmitRat } from '@/components/AccountMatches';
+import { RatsField } from '@/components/GroupEditFields';
 import { ScreenHeaderTitle } from '@/components/FlowSteps';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Chevron, CurrencyField, DateRangeField, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
+import { Button, CurrencyField, DateRangeField, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { CURRENCIES } from '@/constants/currencies';
-import { PersonChip } from '@/components/PersonChip';
 import type { PickedPhoto } from '@/components/PhotoSourceModal';
 import { TripPhotoButton } from '@/components/TripPhotoButton';
 import { saveTripPhoto } from '@/lib/accountPhotos';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { sanitizeNumberInput, parseAmount } from '@/utils/calculator';
-import { sortWithMeFirst } from '@/utils/sortPeople';
-import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
+import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 import { AppInput } from '@/components/design/AppInput';
 
 export default function NewTripScreen() {
   const router = useRouter();
-  const { addTrip, friends, defaultCurrency } = useSplitStore();
+  const { addTrip, defaultCurrency } = useSplitStore();
 
   const [name, setName] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -34,9 +30,6 @@ export default function NewTripScreen() {
   const [photo, setPhoto] = useState<PickedPhoto | null>(null);
   const [currencies, setCurrencies] = useState<string[]>([defaultCurrency ?? 'USD']);
   const [people, setPeople] = useState<string[]>([]);
-  const [myName, setMyName] = useState('');
-  const [friendSearch, setFriendSearch] = useState('');
-  const [friendDropOpen, setFriendDropOpen] = useState(false);
   const [myBudget, setMyBudget] = useState('');
   const [groupBudget, setGroupBudget] = useState('');
 
@@ -46,35 +39,18 @@ export default function NewTripScreen() {
         const stored = Platform.OS === 'web'
           ? localStorage.getItem('profile_username')
           : await AsyncStorage.getItem('profile_username');
-        if (stored) { setMyName(stored); setPeople((prev) => prev.includes(stored) ? prev : [stored, ...prev]); }
+        if (stored) { setPeople((prev) => prev.includes(stored) ? prev : [stored, ...prev]); }
       } catch {}
     };
     load();
   }, []);
   const [error, setError] = useState<string | null>(null);
 
-  const addPerson = (n?: string) => {
-    const trimmed = (n ?? friendSearch).trim();
-    if (!trimmed || people.includes(trimmed)) return;
-    lightHaptic();
-    setPeople((prev) => [...prev, trimmed]);
-    setFriendSearch('');
-    setFriendDropOpen(false);
-  };
-
   const toggleCurrency = (code: string) => {
     selectionHaptic();
     setCurrencies((prev) => prev.includes(code) ? (prev.length > 1 ? prev.filter((c) => c !== code) : prev) : [...prev, code]);
   };
 
-  const q = friendSearch.toLowerCase().trim();
-  const filteredFriends = friends.filter(
-    (f) => !people.includes(f.name) && (q ? f.name.toLowerCase().includes(q) : true),
-  );
-  const accounts = useAccountSearch(friendSearch, people);
-  const guestName = useGuestName(friendSearch, people);
-  const { submit, notFound } = useSubmitRat(addPerson);
-  const showDrop = friendDropOpen && (filteredFriends.length > 0 || accounts.length > 0 || !!guestName);
   const currencySymbol = CURRENCIES.find((c) => c.code === currencies[0])?.symbol ?? '$';
 
   const handleCreate = () => {
@@ -136,54 +112,7 @@ export default function NewTripScreen() {
         {/* -- Rats -- */}
         <FieldLabel>RATS</FieldLabel>
 
-        {people.length > 0 && (
-          <View style={s.peopleChips}>
-            {sortWithMeFirst(people, myName).map((p, i) => {
-              const isMe = myName && p === myName;
-              return (
-                <PersonChip
-                  key={p}
-                  name={isMe ? 'me' : p}
-                  index={i}
-                  selected
-                  removable
-                  onPress={() => { lightHaptic(); setPeople((prev) => prev.filter((x) => x !== p)); }}
-                />
-              );
-            })}
-          </View>
-        )}
-
-        <View style={{ position: 'relative', zIndex: showDrop ? 20 : 0, marginBottom: 20 }}>
-          <SearchInput
-            value={friendSearch}
-            onChangeText={(t) => { setFriendSearch(t); setFriendDropOpen(true); }}
-            onFocus={() => setFriendDropOpen(true)}
-            // Picking a row closes the list but leaves the field focused, so onFocus won't fire on the next tap.
-            onPressIn={() => setFriendDropOpen(true)}
-            onBlur={() => setTimeout(() => setFriendDropOpen(false), 150)}
-            placeholder={RAT_SEARCH_PLACEHOLDER}
-            autoCapitalize={friendSearch.startsWith('@') ? 'none' : 'words'}
-            autoCorrect={false}
-            onSubmitEditing={() => submit(friendSearch)}
-            returnKeyType="done"
-            trailing={friendSearch.trim() ? (
-              <PlusButton color={C.primary} onPress={() => submit(friendSearch)} />
-            ) : (
-              <Chevron open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
-            )}
-          />
-          <Dropdown mode="inline" visible={showDrop} position={{ top: 4 }} onClose={() => setFriendDropOpen(false)}>
-            {filteredFriends.map((f, i) => (
-              <DropdownRow key={f.id} icon={<Avatar name={f.name} index={i} size={24} />} onPress={() => addPerson(f.name)}>
-                <FriendLabel friend={f} />
-              </DropdownRow>
-            ))}
-            <AccountRows accounts={accounts} onPick={addPerson} />
-            <GuestRow name={guestName} onPick={addPerson} />
-          </Dropdown>
-          <RatSearchNote query={friendSearch} notFound={notFound} names={people} />
-        </View>
+        <RatsField names={people} onChange={setPeople} />
 
         {/* -- Currency -- */}
         <FieldLabel>CURRENCY</FieldLabel>
@@ -237,10 +166,6 @@ const s = StyleSheet.create({
 
   moneyPrefix: { ...Type.bodySmall, color: C.textSub },
   moneyField: { marginBottom: 16, gap: 4 },
-
-  peopleChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
-
-  friendDropName: { ...Type.labelMedium, color: C.text },
 
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 8 },
 

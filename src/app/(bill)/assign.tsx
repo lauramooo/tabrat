@@ -45,12 +45,14 @@ export default function AssignScreen() {
   // grouped item, so going back to Items shows it as the receipt printed it. subAssigns[itemId][unitIdx] = personId[]
   const [subAssigns, setSubAssigns] = useState<Record<string, string[][]>>({});
 
-  type Row = { key: string; item: ReceiptItem; unitIdx: number | null; assignedTo: string[] };
+  // `lineId` is the store's line the row belongs to: a unit's own `item.id` is `lineId:unit`, which the store doesn't know.
+  type Row = { key: string; lineId: string; item: ReceiptItem; unitIdx: number | null; assignedTo: string[] };
   const rows: Row[] = items.flatMap((item): Row[] => {
-    if (unitCount(item) === 1) return [{ key: item.id, item, unitIdx: null, assignedTo: item.assignedTo }];
+    if (unitCount(item) === 1) return [{ key: item.id, lineId: item.id, item, unitIdx: null, assignedTo: item.assignedTo }];
     // Each unit carries its even share of the line and of its add-ons — the same units Pay bakes in.
     return splitIntoUnits(item).map((unit, u) => ({
       key: `${item.id}:${u}`,
+      lineId: item.id,
       item: unit,
       unitIdx: u,
       assignedTo: subAssigns[item.id]?.[u] ?? [],
@@ -63,23 +65,23 @@ export default function AssignScreen() {
 
   const toggleRow = (row: Row, personId: string) => {
     selectionHaptic();
-    if (row.unitIdx === null) { toggleAssignment(row.item.id, personId); return; }
+    if (row.unitIdx === null) { toggleAssignment(row.lineId, personId); return; }
     const u = row.unitIdx;
     setSubAssigns((prev) => {
-      const units = unitsOf(row.item.id, prev);
+      const units = unitsOf(row.lineId, prev);
       units[u] = units[u].includes(personId) ? units[u].filter((id) => id !== personId) : [...units[u], personId];
-      return { ...prev, [row.item.id]: units };
+      return { ...prev, [row.lineId]: units };
     });
   };
 
   const setRowAll = (row: Row, personIds: string[]) => {
     selectionHaptic();
-    if (row.unitIdx === null) { setItemAssignees(row.item.id, personIds); return; }
+    if (row.unitIdx === null) { setItemAssignees(row.lineId, personIds); return; }
     const u = row.unitIdx;
     setSubAssigns((prev) => {
-      const units = unitsOf(row.item.id, prev);
+      const units = unitsOf(row.lineId, prev);
       units[u] = personIds;
-      return { ...prev, [row.item.id]: units };
+      return { ...prev, [row.lineId]: units };
     });
   };
 

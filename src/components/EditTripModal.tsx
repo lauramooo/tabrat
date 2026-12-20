@@ -90,7 +90,7 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
         <DateRangeField startDate={startDate} endDate={endDate} onChange={(st, en) => { setStartDate(st); setEndDate(en); }} style={s.field} />
 
         <FieldLabel>RATS</FieldLabel>
-        <RatsField names={people} onChange={setPeople} myName={myName} links={trip?.personLinks} />
+        <RatsField names={people} onChange={setPeople} links={trip?.personLinks} />
 
         <FieldLabel>CURRENCY</FieldLabel>
         <View style={{ marginBottom: 16 }}>

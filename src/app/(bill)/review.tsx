@@ -4,7 +4,7 @@ import { PressBtn } from '@/components/PressBtn';
 import { InfoIcon, MegaphoneIcon, PencilIcon, ReorderIcon, TagIcon, TrashIcon } from '@/components/FigmaIcons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScaleDecorator, NestableDraggableFlatList, NestableScrollContainer } from '@/vendor/draggable-flatlist';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Dimensions, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeyboardOverlap } from '@/utils/keyboard';
@@ -24,13 +24,14 @@ import { resolveReceiptUri } from '@/utils/receiptImage';
 import { useReceiptFlight, type Rect } from '@/utils/receiptFlight';
 import { useSplitStore } from '@/store/useSplitStore';
 import { getCurrencySymbol, getDisplayCurrency, chargeLabel, chargesTotal, fmt, isOnBill, isServiceCharge, rateAndAmount, rateOf, sanitizeNumberInput, serviceCharge, serviceChargeName, parseAmount } from '@/utils/calculator';
-import { extrasTotal, itemNoteLine } from '@/utils/items';
+import { extrasTotal, groupAlike, itemNoteLine } from '@/utils/items';
 import { lightHaptic, mediumHaptic, successHaptic } from '@/utils/haptics';
 import type { ExtraCharge, ReceiptItem } from '@/types';
 import { Text } from '@/components/design/Text';
 import { AppInput } from '@/components/design/AppInput';
 
-type ItemData = ReceiptItem;
+/** A line as the Items tab lists it: alike lines one after another (the units Assign hands out) are one, with `ids` the lines it stands for. */
+type ItemData = ReceiptItem & { ids: string[] };
 
 
 // -- Item row ------------------------------------------------------------------
@@ -79,7 +80,7 @@ function ItemRow({ item, onEdit, drag, isActive, combineTarget, combineArmed, we
             />
             <ActionPill
               progress={progress} iconNode={(c) => <TrashIcon color={c} size={15} />} label="Delete" color={C.error}
-              onPress={() => { lightHaptic(); swipeRef.current?.close(); removeItem(item.id); }}
+              onPress={() => { lightHaptic(); swipeRef.current?.close(); item.ids.forEach(removeItem); }}
             />
           </View>
         )}
@@ -562,8 +563,10 @@ function ReviewContent() {
   const router = useRouter();
   const {
     items, tax, tip, extraCharges, subtotal: printedSubtotal, currency, scanDoubt,
-    setTax, setTip, setItemOrder, setPaymentMethod, combineItems,
+    setTax, setTip, setItemOrder, setPaymentMethod, combineItems, joinItemUnits,
   } = useSplitStore();
+  // Listed as the receipt prints them; Assign still hands out each unit on its own.
+  const rows = useMemo<ItemData[]>(() => groupAlike(items).map(({ item, ids }) => ({ ...item, ids })), [items]);
   const showToast = useShowToast();
 
   // Drag a line over another and hold: the one under it lights up as the thing to combine into.
@@ -585,7 +588,7 @@ function ReviewContent() {
     hovered.current = index;
     clearTimeout(dwell.current);
     setTarget(null);
-    const over = index === null ? undefined : items[index];
+    const over = index === null ? undefined : rows[index];
     if (!over) return;
     dwell.current = setTimeout(() => { mediumHaptic(); setTarget(over.id); }, COMBINE_DWELL_MS);
   };
@@ -595,11 +598,14 @@ function ReviewContent() {
     clearTimeout(dwell.current);
     hovered.current = null;
     // Dropped over the middle of the line it armed on; on the web the list has already decided, so `combineTo` is unset.
-    const target = combineTo === undefined || items[combineTo]?.id === targetRef.current ? targetRef.current : null;
-    const dragged = items[from];
+    const target = combineTo === undefined || rows[combineTo]?.id === targetRef.current ? targetRef.current : null;
+    const dragged = rows[from];
     setTarget(null);
     if (target && dragged && target !== dragged.id) {
       const before = useSplitStore.getState().items;
+      // A line standing for several is made one first, so all of it goes in, and into all of the other.
+      joinItemUnits(dragged.ids);
+      joinItemUnits(rows.find((r) => r.id === target)?.ids ?? []);
       combineItems(dragged.id, target);
       setListKey((k) => k + 1);
       successHaptic();
@@ -608,7 +614,7 @@ function ReviewContent() {
       });
       return;
     }
-    setItemOrder(order.map((i) => i.id));
+    setItemOrder(order.flatMap((i) => i.ids));
   };
 
   // Tax / Tip
@@ -656,7 +662,7 @@ function ReviewContent() {
 
   // Modals
   const [itemModalVisible, setItemModalVisible] = useState(false);
-  const [editItem, setEditItem] = useState<ItemData | null>(null);
+  const [editItem, setEditItem] = useState<ReceiptItem | null>(null);
   // Shut, adding a new charge, or opened on one of the bill's own.
   const [chargeModal, setChargeModal] = useState<{ charge: ExtraCharge | null } | null>(null);
   const [figureModal, setFigureModal] = useState<'tax' | 'tip' | null>(null);
@@ -701,7 +707,25 @@ function ReviewContent() {
     }
   };
 
-  const openEdit = (item: ItemData | null) => { setEditItem(item); setItemModalVisible(true); };
+  // A line standing for several is edited as the one line it reads as: they're joined while it's open, and
+  // closed with nothing changed, put back as they were — so who had each unit on Assign isn't lost by a look.
+  const unjoin = useRef<{ before: ReceiptItem[]; joined: ReceiptItem[] } | null>(null);
+  const openEdit = (item: ItemData | null) => {
+    unjoin.current = null;
+    if (item && item.ids.length > 1) {
+      const before = useSplitStore.getState().items;
+      joinItemUnits(item.ids);
+      unjoin.current = { before, joined: useSplitStore.getState().items };
+    }
+    setEditItem(item && (useSplitStore.getState().items.find((i) => i.id === item.id) ?? item));
+    setItemModalVisible(true);
+  };
+  const closeEdit = () => {
+    const u = unjoin.current;
+    unjoin.current = null;
+    if (u && useSplitStore.getState().items === u.joined) useSplitStore.setState({ items: u.before });
+    setItemModalVisible(false);
+  };
 
   const handleNext = () => {
     if (items.length === 0) { setError('Add at least one item to continue.'); return; }
@@ -819,11 +843,11 @@ function ReviewContent() {
           <Text style={s.sectionLabel}>LINE ITEMS</Text>
           <View style={s.itemList}>
             {IS_WEB ? (
-              <WebItemList items={items} onEdit={openEdit} combineTarget={combineTarget}
+              <WebItemList items={rows} onEdit={openEdit} combineTarget={combineTarget}
                 onDragBegin={onDragBegin} onHover={onHover} onDragEnd={onItemsDragEnd} />
             ) : <NestableDraggableFlatList
               key={listKey}
-              data={items}
+              data={rows}
               keyExtractor={(item) => item.id}
               onDragBegin={onDragBegin}
               onCombineIndexChange={onCombineIndexChange}
@@ -912,7 +936,7 @@ function ReviewContent() {
         <ReceiptFlight from={flight.from} uri={flight.uri} onDone={() => { setFlight(null); setFlying(false); }} />
       )}
 
-      {itemModalVisible && <ItemSheet key={editItem?.id ?? 'new'} editItem={editItem} onClose={() => setItemModalVisible(false)} />}
+      {itemModalVisible && <ItemSheet key={editItem?.id ?? 'new'} editItem={editItem} onClose={closeEdit} />}
       <ChargeModal visible={figureModal !== null} subtotal={figureModal === 'tip' ? tipBase : subtotal}
         tipMath={figureModal === 'tip' ? { subtotal, discounts: discountsTotal } : undefined}
         billNote={figureModal === 'tax' && scanned && parsedTax > 0 ? `Tax of ${rateAndAmount(parsedTax, subtotal, currency)} is already charged on the bill.` : undefined} onClose={() => setFigureModal(null)}
