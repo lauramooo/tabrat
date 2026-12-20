@@ -177,3 +177,19 @@ test('three readings that all add up and all differ are handed over marked for c
   assert.equal(out.ok, false);
   assert.match(out.why, /disagree/);
 });
+
+// The notification for a scan that finished after the app was left.
+import { isPushAddress, scanNotice } from '../supabase/functions/read-receipt/receipt.ts';
+
+test('a notification is only ever sent to an Expo push address', () => {
+  assert.equal(isPushAddress('ExponentPushToken[abc123-DEF_456]'), true);
+  assert.equal(isPushAddress('ExpoPushToken[abc123]'), true);
+  for (const bad of [null, undefined, '', 42, 'https://example.com', 'ExponentPushToken[]', 'ExponentPushToken[a b]', 'xExponentPushToken[abc]', 'ExponentPushToken[abc]\nmore'])
+    assert.equal(isPushAddress(bad), false, String(bad));
+});
+
+test('the notification names the place when the receipt had one, and says so when the read failed', () => {
+  assert.deepEqual(scanNotice({ receipt: { restaurantName: 'Corner Cafe' } }), { title: 'Your receipt is ready', body: 'Corner Cafe has been read. Open Tab Rat to split it.' });
+  assert.deepEqual(scanNotice({ receipt: { restaurantName: null } }), { title: 'Your receipt is ready', body: 'Open Tab Rat to split it.' });
+  assert.deepEqual(scanNotice(null), { title: "Couldn't read that receipt", body: 'Open Tab Rat to try again.' });
+});

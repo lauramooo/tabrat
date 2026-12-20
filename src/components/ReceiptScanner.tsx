@@ -15,6 +15,8 @@ import { FoundList, PinnedRat, ScanStatus, ScanSweep, type FoundItem } from '@/c
 import { useSplitStore } from '@/store/useSplitStore';
 import { getStorageItem, setStorageItem } from '@/app/settings';
 import { supabase } from '@/lib/supabase';
+import { readReceiptRows } from '@/utils/receiptText';
+import { prepareScanNotice, scanBack, scanLeft } from '@/utils/scanNotice';
 import { cancelScan, collectScan, measureReceiptTilt, newScanId, readReceipt, UNREADABLE_RECEIPT, type ScanResult } from '@/utils/receiptParser';
 import { deleteReceiptImage, readReceiptBase64, resolveReceiptUri, saveReceiptImage } from '@/utils/receiptImage';
 import { deleteReceiptPhoto, receiptPhotoUri, uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
@@ -43,6 +45,8 @@ const TILT_EDGE = 1568;
 // measure is not trusted.
 const MIN_STRAIGHTEN_DEG = 3.5;
 const MAX_STRAIGHTEN_DEG = 30;
+// A tilt measured from the print itself (the phone's text reader) is exact, so a far smaller one is worth taking out.
+const MIN_MEASURED_TILT_DEG = 1;
 
 const MIN_DIM = 60;
 
@@ -150,7 +154,14 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
   /** The read under way, so a cancel can tell the server it isn't wanted any more. */
   const scanJobRef = useRef<string | null>(null);
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (st) => { if (st !== 'active') leftDuringScan.current = true; });
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st !== 'active') leftDuringScan.current = true;
+      // Left with a read under way: its answer will be waiting, and a notification says so.
+      const job = scanJobRef.current;
+      if (!job) return;
+      if (st === 'background') scanLeft(job);
+      else if (st === 'active') scanBack(job);
+    });
     return () => sub.remove();
   }, []);
   // A scan belongs to the screen that started it: if that screen goes while it's still reading, the
@@ -468,6 +479,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
     setError(null);
     mediumHaptic();
     setLoading(true);
+    prepareScanNotice();
 
     try {
       // The manipulator's own view of the file, not <Image onLoad>'s — see the crop comment below.
@@ -516,7 +528,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
       // One read of one copy of the photo, seen through to its answer however the connection fares.
       // Leaving the app cuts the connection but not the read: on coming back its answer is collected
       // from the server, and only if there's none to collect is the photo read again.
-      const startRead = (b64: string) => {
+      const startRead = (b64: string, rows?: string) => {
         const own = new AbortController();
         controller.signal.addEventListener('abort', () => own.abort());
         let job = newScanId();
@@ -526,7 +538,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
           for (let attempt = 0; ; attempt++) {
             leftDuringScan.current = false;
             try {
-              return await readReceipt(b64, { supabaseUrl: url, accessToken: token, job, signal: own.signal, onItems: (soFar) => setFound(soFar) });
+              return await readReceipt(b64, { supabaseUrl: url, accessToken: token, job, rows, signal: own.signal, onItems: (soFar) => setFound(soFar) });
             } catch (e) {
               // Only a read cut off by leaving the app is picked up again; anything else is a real failure.
               if (own.signal.aborted || !leftDuringScan.current || attempt >= 2) throw e;
@@ -554,9 +566,36 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
       // The read starts at once, on the photo as it is, while a small copy is checked for tilt. Most
       // photos are level, and their read is then already well under way; a crooked one has its read
       // dropped and is read again turned level — tilted, the amounts drift a row against the names.
-      let reading = startRead(scanB64);
+      //
+      // Where the phone can read the print itself (a build with the text reader), none of that guessing is
+      // needed: the tilt is measured from the print in a fraction of a second, the photo is turned by exactly
+      // that before anything is sent, and the rows it found go with it.
+      const page = await readReceiptRows(result.uri);
+      if (controller.signal.aborted) return;
+      let reading: ReturnType<typeof startRead>;
       let tilt = 0;
-      if (!flattenedRef.current) {
+      if (page) {
+        let sendB64 = scanB64;
+        // The print's slope is the opposite of the turn that levels it. The reader knows which way the print
+        // runs, so a photo taken on its side (or upside down) is turned upright the same way.
+        if (Math.abs(page.tilt) >= MIN_MEASURED_TILT_DEG) {
+          try {
+            const rad = Math.abs(page.tilt) * Math.PI / 180;
+            const turnedW = result.width * Math.cos(rad) + result.height * Math.sin(rad);
+            const turnedH = result.width * Math.sin(rad) + result.height * Math.cos(rad);
+            const turned = await ImageManipulator.manipulate(result.uri)
+              .rotate(-page.tilt)
+              .resize(turnedW >= turnedH ? { width: MAX_SCAN_EDGE } : { height: MAX_SCAN_EDGE })
+              .renderAsync();
+            sendB64 = (await turned.saveAsync({ compress: 0.85, format: SaveFormat.JPEG, base64: true })).base64 ?? scanB64;
+          } catch { /* sent as it was */ }
+        }
+        if (controller.signal.aborted) return;
+        reading = startRead(sendB64, page.text);
+      } else {
+        reading = startRead(scanB64);
+      }
+      if (!page && !flattenedRef.current) {
         let tiltB64 = scanB64;
         try {
           if (Math.max(result.width, result.height) > TILT_EDGE) {

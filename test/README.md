@@ -47,3 +47,5 @@ would type-check the fakes against the real module signatures and fail.
 `stubs/supabase.mjs` records every query built, so a test can assert what would have gone over the
 wire, and `respondWith` decides what comes back — including failing, which is the case the real
 client makes hard to provoke and the case that used to lose data.
+
+`receiptLayout.test.mjs` covers the rows worked out from the phone's own text reading (`src/utils/receiptLayout.ts`), on a made-up receipt turned to several angles: every amount must land on its own line's row, and the tilt reported must be the one to take out.

@@ -86,7 +86,7 @@ export const ROWS_NOTE = (rows: string) => `Parse this receipt.
 
 The phone has already read the printed text and measured where each piece sits. Below is that reading, one printed row per line, top to bottom, after the photo's tilt was taken out. Each piece is given as [left–right] — how far across the receipt it starts and ends, 0 at the left edge and 100 at the right — then its text. Pieces on the same line were printed level with each other, so an amount at the right of a line belongs to the words on that line.
 
-Use these rows for which amount belongs to which line, and the photo for what the reading can't give: handwriting, anything it misread, and how lines are indented under one another. Two cautions. The reading sometimes gets a digit wrong where the print is faint — if a digit differs between the photo and the reading, look again at the photo before choosing. And where the paper is curled the rows can come out a line apart: an amount alone on a row next to an item with none beside it means those two belong together, so pair the column in order there rather than leaving the amount over.
+Use these rows for which amount belongs to which line, and for what sits under what: a line that starts further right than the item lines around it (its first number is a few points larger than theirs) was printed indented under the item above it — a note or an add-on of that item, not an item of its own, even when it carries a large amount. That is only about amounts that add to the bill: an indented line that takes money off (a comp, a discount, a void — a negative amount) is still a discount, handled exactly as it would be without these rows, never an add-on. The rows change where things sit, not what they are: everything you were told about notes and add-ons still holds, so an option printed with its own charge is still an add-on with that price even when the reading shows it inside a longer note ("No pickle, Add bacon ($1.50)" is the note "No pickle" and the add-on Add bacon at 1.50). Use the photo for what the reading can't give: handwriting, and anything it misread. Two cautions. The reading sometimes gets a digit wrong where the print is faint — if a digit differs between the photo and the reading, look again at the photo before choosing. And where the paper is curled the rows can come out a line apart: an amount alone on a row next to an item with none beside it means those two belong together, so pair the column in order there rather than leaving the amount over.
 
 ${rows}`;
 
@@ -418,4 +418,17 @@ export function itemsSoFar(text: string): StreamedItem[] {
     }
   }
   return out;
+}
+
+// THE NOTIFICATION for a scan that finished after the app was left (index.ts sends it; the wording
+// and the check of the address live here so the tests cover them).
+
+/** Only an Expo push address is ever sent to: the column is the caller's to write, and this function won't post to whatever is put there. */
+export const isPushAddress = (v: unknown): v is string => typeof v === 'string' && /^Expo(nent)?PushToken\[[^\]\s]{1,200}\]$/.test(v);
+
+/** What the notification says: the receipt is read (with its place's name when there is one), or it couldn't be. */
+export function scanNotice(outcome: { receipt?: { restaurantName?: unknown } } | null): { title: string; body: string } {
+  if (!outcome) return { title: "Couldn't read that receipt", body: 'Open Tab Rat to try again.' };
+  const name = typeof outcome.receipt?.restaurantName === 'string' ? outcome.receipt.restaurantName.trim().slice(0, 60) : '';
+  return { title: 'Your receipt is ready', body: name ? `${name} has been read. Open Tab Rat to split it.` : 'Open Tab Rat to split it.' };
 }
