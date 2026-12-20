@@ -52,7 +52,7 @@ export type { ShareImageVariant } from './ShareImageModal';
 export { GiftPicker } from './GiftPicker';
 export { TotalsRow, TotalsTotal } from './Totals';
 export type { PayTarget } from './Receipts';
-export { CountBadge, EveryoneReceiptContent, everyoneReceiptText, Marked, PayLogo, PayRows, PersonReceiptContent, personReceiptText, LeaderDots, RatRule, ReceiptLine, ReceiptLines, ReceiptPersonHead, ReceiptSection, ReceiptTotal, SettleReceiptContent, settleReceiptText, SplitWithTabRat, StatusBox, usePayTargets, type ReceiptLineData } from './Receipts';
+export { CountBadge, EveryoneReceiptContent, everyoneReceiptText, Marked, PayChips, PayLogo, PayRows, PersonReceiptContent, personReceiptText, LeaderDots, RatRule, ReceiptLine, ReceiptLines, ReceiptPersonHead, ReceiptSection, ReceiptTotal, SettleReceiptContent, settleReceiptText, SplitWithTabRat, StatusBox, usePayTargets, type ReceiptLineData } from './Receipts';
 export { ExpenseRowText } from './ExpenseRowText';
 export { ChipDropdown, type ChipOption } from './ChipDropdown';
 export { RatDropdown } from './RatDropdown';

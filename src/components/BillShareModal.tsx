@@ -1,28 +1,23 @@
 import { Fragment, useEffect, useMemo } from 'react';
-import * as Clipboard from 'expo-clipboard';
 import { Animated, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/Avatar';
-import { Button, DottedChip, useShowCopied, useShowToast, type PayTarget, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise, Divider, CountBadge, LeaderDots, ReceiptLines, type ReceiptLineData, ReceiptSection, ReceiptTotal, ShareCardHeader, ShareImageModal, shareCardStyles, TotalsRow, TotalsTotal, PayRows, RatRule, ReceiptPersonHead, SplitWithTabRat, StatusBox, usePayTargets } from '@/components/design';
+import { Button, PayChips, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise, Divider, CountBadge, LeaderDots, ReceiptLines, type ReceiptLineData, ReceiptSection, ReceiptTotal, ShareCardHeader, ShareImageModal, shareCardStyles, TotalsRow, TotalsTotal, PayRows, RatRule, ReceiptPersonHead, SplitWithTabRat, StatusBox, usePayTargets } from '@/components/design';
 import { receiptLineStyles } from '@/components/design/Statement';
-import { BellIcon, CopyIcon, SendIcon } from '@/components/FigmaIcons';
+import { SendIcon } from '@/components/FigmaIcons';
 import { QR_CARD_WIDTH, QrCard, TabCodeRow, useSendText } from '@/components/ShareCodeModal';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { requestPayInfo } from '@/lib/reminders';
 import { useSplitStore } from '@/store/useSplitStore';
 import type { ExtraCharge, Person, PersonSplit, ReceiptItem } from '@/types';
 import { effectivePayers } from '@/utils/billPayments';
 import { applyGifts,calculateSplits, chargeLabel, chargesTotal, fmt, isEvenSplit, rateOf, serviceCharge, sharedCharges } from '@/utils/calculator';
 import { fmtDate, fmtMonthDay } from '@/utils/date';
-import { errorMessage } from '@/utils/errors';
 import { groupAlike, itemDetailLabels, personLines, unitCount } from '@/utils/items';
 import { generateJoinCode, joinInviteMessage, joinLink } from '@/utils/joinCode';
-import { mediumHaptic } from '@/utils/haptics';
-import { shareText } from '@/utils/share';
-import { openPayApp, prettyHandle } from '@/utils/payMethods';
+import { prettyHandle } from '@/utils/payMethods';
 import { sameName, useMyName } from '@/utils/sortPeople';
 
 // A person's split with any gift applied: `total` is what they actually pay, `giftDelta` how far
@@ -377,40 +372,9 @@ export function PersonBillReceipt(props: PersonBillProps) {
  */
 export function PersonBillPayChips(props: PersonBillProps) {
   const r = usePersonBill(props);
-  const showCopied = useShowCopied();
-  const showToast = useShowToast();
-  const myName = useMyName();
   const { savedSplitId, restaurantName } = useSplitStore();
-  if (r.stamp !== 'owe' || !r.owesTone || r.payTargets.length === 0) return null;
-  const copy = async (handle: string) => { mediumHaptic(); await Clipboard.setStringAsync(handle); showCopied(); };
-  const request = async (x: PayTarget) => {
-    // On Tab Rat: a notification in the app. Not: a text to send, which can't point them at the app.
-    if (x.userId && savedSplitId && myName) {
-      try {
-        await requestPayInfo({ userId: x.userId, name: x.name, amount: x.amount, itemId: savedSplitId, itemName: restaurantName || 'Receipt' }, myName);
-        showToast({ message: `Asked ${x.name} how to pay`, Icon: BellIcon });
-      } catch (e) {
-        showToast({ message: errorMessage(e, 'Could not send the request'), Icon: BellIcon });
-      }
-      return;
-    }
-    void shareText(`Hey ${x.name}, how would you like to be paid? I owe you ${fmt(x.amount)}.`);
-  };
-  // Those still to be asked first, in black.
-  const groups = [...r.payTargets.filter((x) => !x.method), ...r.payTargets.filter((x) => x.method)];
-  return (
-    <View style={st.chips}>
-      {groups.map((x) => x.method ? (
-        <Fragment key={x.name}>
-          <DottedChip icon={<CopyIcon color={C.text} size={13} />} label={`Copy ${x.name}’s ${x.method.name}`} onPress={() => { void copy(x.method!.handle); }} />
-          {/* Zelle lives inside a bank's app: there's no app of its own to open. */}
-          {x.method.app !== 'zelle' && <DottedChip label={`Open ${x.method.name}`} onPress={() => { void openPayApp(x.method!, x.amount); }} />}
-        </Fragment>
-      ) : (x.userId || x.guest) ? (
-        <DottedChip key={x.name} black icon={<SendIcon color={C.white} size={13} />} label={`Reach out to ${x.name} for payment details`} onPress={() => { void request(x); }} />
-      ) : null)}
-    </View>
-  );
+  if (r.stamp !== 'owe' || !r.owesTone) return null;
+  return <PayChips targets={r.payTargets} about={savedSplitId ? { kind: 'bill', id: savedSplitId, name: restaurantName || 'Receipt' } : undefined} />;
 }
 
 /** Who covered the bill and how much each put in, as the summary page reads them: a lone payer put in the whole bill, whatever amount is stored. */

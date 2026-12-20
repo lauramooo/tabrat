@@ -166,6 +166,7 @@ export default function HomeBalanceScreen() {
           ledger={personLedger(records, myHomePayments, personSheet)}
           receipt={receipts[personSheet] ?? personReceipt(records, myHomePayments, settlement, personSheet)}
           title={home.name}
+          about={{ kind: 'home', id: home.id, name: home.name }}
           subtitle={monthLabel}
           onOpenExpense={(expenseId) => {
             const record = monthExpenses.find((e) => e.id === expenseId);
