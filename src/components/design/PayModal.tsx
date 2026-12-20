@@ -1,16 +1,18 @@
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
+import { ActivityLog, type ActivityEntry } from '@/components/ActivityLog';
 import { SendIcon, TrashIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { InputMetrics } from '@/constants/spacing';
-import { getCurrencySymbol, sanitizeNumberInput, type LedgerLine, type PersonReceipt, type Settlement, parseAmount } from '@/utils/calculator';
+import { useSplitStore } from '@/store/useSplitStore';
+import { fmt, getCurrencySymbol, sanitizeNumberInput, type LedgerLine, type PersonReceipt, type Settlement, parseAmount } from '@/utils/calculator';
+import { fmtMonthDay } from '@/utils/date';
 import { lightHaptic, mediumHaptic } from '@/utils/haptics';
 import { sameName, useMyName } from '@/utils/sortPeople';
 import { Button } from './Button';
 import { CenteredModal } from './CenteredModal';
-import { PersonReceiptContent, personReceiptText } from './Receipts';
+import { PayChips, PersonReceiptContent, personReceiptText, usePayTargets } from './Receipts';
 import { captureView, ReceiptFrame, shareImage } from './ShareImageModal';
 import { Text } from './Text';
 import { AppInput } from './AppInput';
@@ -29,7 +31,7 @@ const TABS: { key: Tab; label: string }[] = [
  * shares exactly that as an image.
  * One canonical version, so every screen that settles up looks and behaves the same.
  */
-export function PayModal({ person, index, people, payments, currency, ledger, receipt, title, subtitle, onOpenExpense, canEditPayment, onEditPayment, onRemovePayment, onClose, onConfirm }: {
+export function PayModal({ person, index, people, payments, currency, ledger, receipt, title, subtitle, about, onOpenExpense, canEditPayment, onEditPayment, onRemovePayment, onClose, onConfirm }: {
   person: string;
   /** Their place in the group's avatar-color order. */
   index: number;
@@ -45,6 +47,8 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
   /** The trip or home's name, and its dates or month — the heading on the shared image. */
   title: string;
   subtitle?: string;
+  /** The trip or home itself, for asking a payee how they like to be paid. */
+  about?: { kind: 'trip' | 'home'; id: string; name: string };
   /** Tapping an expense line opens that expense (by record id). */
   onOpenExpense?: (id: string) => void;
   /** Whether a recorded payment (by id) may be changed here — tapping it then opens an editor. */
@@ -69,6 +73,36 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
   };
   // Payments already made, newest first.
   const paid = ledger.filter((l) => l.payment && !l.pending).reverse();
+  // Who they send money to, for the copy / open chips under the receipt.
+  const payTargets = usePayTargets(receipt.toSend.map((t) => ({ name: t.to, amount: t.amount })), (n) => people.indexOf(n));
+  const activity = useSplitStore((st) => st.activity) ?? [];
+  // The log under the receipt, as a bill's Split tab has: their payments, sent or received, and the nudges
+  // about them — newest first. (The expenses themselves are already the receipt's lines.)
+  const logEntries: ActivityEntry[] = (() => {
+    const isMe = (n: string) => !!myName && sameName(n, myName);
+    const colorIdx = (n: string) => Math.max(people.findIndex((p) => sameName(p, n)), 0);
+    // "You" doing it; anyone else is their name. Names are bold.
+    const subj = (n: string) => ({ t: isMe(n) ? 'You' : n, bold: true });
+    const obj = (n: string) => ({ t: isMe(n) ? 'you' : n, bold: true });
+    const out: (ActivityEntry & { at: number })[] = [];
+    for (const l of ledger) {
+      if (!l.payment || !l.paidTo) continue;
+      out.push({
+        key: `pay-${l.paymentId ?? l.at}`, who: { name: l.paidBy[0], index: colorIdx(l.paidBy[0]) },
+        parts: [subj(l.paidBy[0]), { t: ' paid ' }, obj(l.paidTo), { t: ` ${fmt(Math.abs(l.amount), currency)}${l.pending ? ' · waiting to confirm' : ''}` }],
+        date: fmtMonthDay(l.date), at: l.at,
+      });
+    }
+    // Nudges are logged when sent, as "reminded:<group>:<from>→<to>:<day>".
+    const prefix = about ? `reminded:${about.id}:` : null;
+    for (const a of activity) {
+      const m = prefix && a.id.startsWith(prefix) ? a.id.slice(prefix.length).match(/^(.*)→(.*):[^:]*$/) : null;
+      if (!m || !(sameName(m[1], person) || sameName(m[2], person))) continue;
+      const me = myName ?? m[2];
+      out.push({ key: a.id, who: { name: me, index: colorIdx(me) }, parts: [subj(me), { t: ' nudged ' }, obj(m[1])], date: fmtMonthDay(new Date(a.at)), at: a.at });
+    }
+    return out.sort((x, y) => y.at - x.at).map(({ at: _at, ...e }) => e);
+  })();
   // The height under the tabs.
   const { height: windowH } = useWindowDimensions();
   const bodyH = Math.min(440, Math.round(windowH * 0.55));
@@ -135,6 +169,9 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
                   />
                 </ReceiptFrame>
               </View>
+              {/* Under the receipt, not on it (so not in the shared image): copy where to pay, open the app, or ask for it. */}
+              <PayChips targets={payTargets} currency={currency} about={about} />
+              <ActivityLog entries={logEntries} />
             </ScrollView>
             <Button variant="primary" size="small" label="Share receipt" icon={<SendIcon color={C.text} size={13} />}
               onPress={share} disabled={sharing} style={{ alignSelf: 'flex-end' }} />

@@ -160,6 +160,7 @@ export default function TripBalanceScreen() {
           receipt={receipts[personSheet] ?? personReceipt(records, myTripPayments, settlement, personSheet)}
           title={trip.name}
           subtitle={dates}
+          about={{ kind: 'trip', id: trip.id, name: trip.name }}
           onOpenExpense={(expenseId) => {
             const record = tabs.find((t) => t.id === expenseId);
             if (!record) return;

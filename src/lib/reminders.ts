@@ -21,15 +21,16 @@ export async function sendReminders(debts: MyDebt[], myName: string) {
 }
 
 /** Asks someone on Tab Rat how they like to be paid — a notification on their Activity page — and logs it on yours. Throws if it didn't send. */
-export async function requestPayInfo(to: { userId: string; name: string; amount: number; itemId: string; itemName: string }, myName: string) {
-  const currency = useSplitStore.getState().defaultCurrency;
+export async function requestPayInfo(to: { userId: string; name: string; amount: number; itemId: string; itemName: string; /** What `itemId` is: a bill unless said. */ kind?: MyDebt['kind']; currency?: string }, myName: string) {
+  const kind = to.kind ?? 'bill';
+  const currency = to.currency ?? useSplitStore.getState().defaultCurrency;
   const { error } = await supabase.from('reminders').insert({
-    to_user: to.userId, kind: 'bill', item_id: to.itemId, item_name: to.itemName,
+    to_user: to.userId, kind, item_id: to.itemId, item_name: to.itemName,
     from_name: myName, amount: to.amount, currency, about: 'pay_info',
   });
   if (error) throw error;
   useSplitStore.getState().logActivity({
-    id: `payinfo:${to.itemId}:${to.name}:${new Date().toDateString()}`, kind: 'payment', tier: 'self',
+    id: `payinfo:${to.itemId}:${to.name}:${new Date().toDateString()}`, kind: 'payment', tier: 'self', target: activityTarget(kind, to.itemId),
     text: `You asked ${to.name} how they like to be paid for ${to.itemName}`,
   });
 }

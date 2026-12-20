@@ -7,6 +7,7 @@ import { fmt, type LedgerLine } from '@/utils/calculator';
 import { fmtMonthDay } from '@/utils/date';
 import { selectionHaptic } from '@/utils/haptics';
 import { balanceChipLabel } from './BalanceChip';
+import { Divider } from './Divider';
 import { Text } from './Text';
 
 // One person's statement, bank-statement style — shared by the person pop-up's Expenses tab and
@@ -45,28 +46,30 @@ export function Statement({ ledger, currency, onPressLine, canPressLine, below }
 }) {
   const running = runningBalances(ledger);
   // Set like a bill's lines (`ReceiptLine mono`): DM Mono capitals, dots from the name to the amount,
-  // no rules between lines; the date and who paid under each, with the balance after it at the right.
+  // a rule between lines; the date above each, who paid under it, with the balance after it at the right.
   return (
     <View>
       {ledger.length === 0 && <Text style={[s.sub, s.mono]}>No expenses yet</Text>}
       {ledger.map((l, i) => {
         const body = (
           <>
+            {!!fmtMonthDay(l.date) && <Text style={[s.sub, s.mono]}>{fmtMonthDay(l.date)}</Text>}
             <View style={s.row}>
               <Text style={[s.name, s.mono, { flexShrink: 1 }]} numberOfLines={1}>{l.name}</Text>
               <LeaderDots />
               <Text style={[s.amount, s.mono, l.payment && (l.amount > 0 ? s.received : s.made)]}>{lineAmount(l, currency)}</Text>
             </View>
             <View style={s.row}>
-              <Text style={[s.sub, s.mono, { flex: 1 }]} numberOfLines={1}>{[fmtMonthDay(l.date), lineSub(l, currency)].filter(Boolean).join(' · ')}</Text>
-              <Text style={[s.sub, s.mono]}>Bal {signed(running[i], currency)}</Text>
+              <Text style={[s.sub, s.mono, { flex: 1 }]} numberOfLines={1}>{lineSub(l, currency)}</Text>
+              <Text style={[s.sub, s.mono]}>{signed(running[i], currency)}</Text>
             </View>
             {/* When they paid, the amount above is what they're owed back — show their own part too. */}
-            {!l.payment && l.paid > 0.005 && <Text style={[s.sub, s.mono]}>Share {fmt(l.share, currency)}</Text>}
+            {!l.payment && l.paid > 0.005 && <Text style={[s.sub, s.mono]}>My share {fmt(l.share, currency)}</Text>}
           </>
         );
         return (
           <View key={i}>
+            {i > 0 && <Divider style={s.divider} />}
             {onPressLine && (canPressLine?.(l) ?? true) ? (
               <PressBtn style={s.line} onPress={() => { selectionHaptic(); onPressLine(l); }} activeOpacity={0.6} noShadow>{body}</PressBtn>
             ) : (
@@ -105,12 +108,12 @@ export const receiptLineStyles = StyleSheet.create({
 });
 
 const s = StyleSheet.create({
-  // Tighter than a plain list: the lines run together like a printed receipt, as a bill's do.
-  line: { paddingVertical: 4, gap: 2 },
+  line: { ...receiptLineStyles.line, gap: 2 },
   row: receiptLineStyles.row,
   name: receiptLineStyles.name,
   amount: receiptLineStyles.amount,
   sub: receiptLineStyles.sub,
+  divider: receiptLineStyles.divider,
   mono: { fontFamily: 'DMMono_400Regular', textTransform: 'uppercase' },
   // Leader dots from the name (and its ÷n chip) to the amount.
   leaderBox: { flex: 1, overflow: 'hidden', height: 21 },

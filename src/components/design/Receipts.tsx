@@ -1,19 +1,26 @@
-import { type ComponentProps } from 'react';
+import { Fragment, type ComponentProps } from 'react';
+import * as Clipboard from 'expo-clipboard';
 import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { CHEESE, CHEESE_RATIO } from '@/components/AppTitle';
 import { AvatarStrip } from '@/components/AvatarStrip';
-import { HomeTypeIcon, PayAppLogoIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { BellIcon, CopyIcon, HomeTypeIcon, PayAppLogoIcon, SendIcon, TripTypeIcon } from '@/components/FigmaIcons';
 import { usePersonLinks } from '@/components/PersonLinks';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
+import { requestPayInfo } from '@/lib/reminders';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt, type LedgerLine, type PersonReceipt, type Settlement } from '@/utils/calculator';
 import { fmtDateShort, fmtMonthDay } from '@/utils/date';
-import { prettyHandle, useMyPayMethod, usePayMethods, type PayMethod } from '@/utils/payMethods';
+import { errorMessage } from '@/utils/errors';
+import { mediumHaptic } from '@/utils/haptics';
+import { openPayApp, prettyHandle, useMyPayMethod, usePayMethods, type PayMethod } from '@/utils/payMethods';
+import { shareText } from '@/utils/share';
 import { sameName, useMyName } from '@/utils/sortPeople';
 import type { SettlePayment } from '@/types';
+import { useShowCopied, useShowToast } from './CopiedToast';
 import { Divider } from './Divider';
+import { DottedChip } from './DottedChip';
 import { IconBadge } from './IconBadge';
 import { ShareCardHeader, shareCardStyles } from './ShareImageModal';
 import { LeaderDots, receiptLineStyles, Statement, statementText } from './Statement';
@@ -186,6 +193,50 @@ export function PayRows({ targets, label, amount, currency, titleOf, tagOf = pay
           <Marked bg={bg}>{`${label} ${fmt(amount, currency)}`}</Marked>
         </View>
       )}
+    </View>
+  );
+}
+
+/**
+ * Under a receipt, for what's owed: dotted chips to copy each payee's handle (tag, number or email),
+ * open their app, and — first, in black — ask anyone who hasn't said how they like to be paid. One
+ * set for a bill's receipt and a trip or home's. `about` is what the asking is for: on Tab Rat it's a
+ * notification in the app; without it (or for a guest), a text to send.
+ */
+export function PayChips({ targets, currency, about }: {
+  targets: PayTarget[]; currency?: string;
+  about?: { kind: 'bill' | 'trip' | 'home'; id: string; name: string };
+}) {
+  const showCopied = useShowCopied();
+  const showToast = useShowToast();
+  const myName = useMyName();
+  if (targets.length === 0) return null;
+  const copy = async (handle: string) => { mediumHaptic(); await Clipboard.setStringAsync(handle); showCopied(); };
+  const request = async (x: PayTarget) => {
+    if (x.userId && about && myName) {
+      try {
+        await requestPayInfo({ userId: x.userId, name: x.name, amount: x.amount, itemId: about.id, itemName: about.name, kind: about.kind, currency }, myName);
+        showToast({ message: `Asked ${x.name} how to pay`, Icon: BellIcon });
+      } catch (e) {
+        showToast({ message: errorMessage(e, 'Could not send the request'), Icon: BellIcon });
+      }
+      return;
+    }
+    void shareText(`Hey ${x.name}, how would you like to be paid? I owe you ${fmt(x.amount, currency)}.`);
+  };
+  // Those still to be asked first, in black.
+  const ordered = [...targets.filter((x) => !x.method), ...targets.filter((x) => x.method)];
+  return (
+    <View style={s.payChips}>
+      {ordered.map((x) => x.method ? (
+        <Fragment key={x.name}>
+          <DottedChip icon={<CopyIcon color={C.text} size={13} />} label={`Copy ${x.name}’s ${x.method.name}`} onPress={() => { void copy(x.method!.handle); }} />
+          {/* Zelle lives inside a bank's app: there's no app of its own to open. */}
+          {x.method.app !== 'zelle' && <DottedChip label={`Open ${x.method.name}`} onPress={() => { void openPayApp(x.method!, x.amount); }} />}
+        </Fragment>
+      ) : (x.userId || x.guest) ? (
+        <DottedChip key={x.name} black icon={<SendIcon color={C.white} size={13} />} label={`Reach out to ${x.name} for payment details`} onPress={() => { void request(x); }} />
+      ) : null)}
     </View>
   );
 }
@@ -430,6 +481,7 @@ const s = StyleSheet.create({
   personStamp: { position: 'absolute', right: -4, top: -8 },
   ratRule: { borderTopWidth: 2, borderColor: C.textDim, marginBottom: 20 },
   payRows: { gap: 14, marginTop: 12 },
+  payChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   payBlock: { gap: 8 },
   markedRow: { flexDirection: 'row' },
   markedText: { fontFamily: 'DMMono_500Medium', fontSize: 15, color: C.text, textTransform: 'uppercase' },
