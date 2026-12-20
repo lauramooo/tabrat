@@ -1,19 +1,15 @@
 import { Fragment, useEffect, useMemo } from 'react';
 import * as Clipboard from 'expo-clipboard';
-import { Animated, Image, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/Avatar';
-import { AvatarStrip } from '@/components/AvatarStrip';
-import { Button, DottedChip, useShowCopied, useShowToast, type PayTarget, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise, Divider, DivideBadge, LeaderDots, ReceiptLines, ReceiptSection, ReceiptTotal, ShareCardHeader, ShareImageModal, shareCardStyles, TotalsRow, TotalsTotal } from '@/components/design';
+import { Button, DottedChip, useShowCopied, useShowToast, type PayTarget, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise, Divider, CountBadge, LeaderDots, ReceiptLines, type ReceiptLineData, ReceiptSection, ReceiptTotal, ShareCardHeader, ShareImageModal, shareCardStyles, TotalsRow, TotalsTotal, PayRows, RatRule, ReceiptPersonHead, SplitWithTabRat, StatusBox, usePayTargets } from '@/components/design';
 import { receiptLineStyles } from '@/components/design/Statement';
-import { BellIcon, CopyIcon, PayAppLogoIcon, SendIcon } from '@/components/FigmaIcons';
-import { CHEESE, CHEESE_RATIO } from '@/components/AppTitle';
-import { Stamp } from '@/components/design/Stamp';
-import { usePersonLinks } from '@/components/PersonLinks';
+import { BellIcon, CopyIcon, SendIcon } from '@/components/FigmaIcons';
 import { QR_CARD_WIDTH, QrCard, TabCodeRow, useSendText } from '@/components/ShareCodeModal';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
-import { Radius, Spacing } from '@/constants/spacing';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { requestPayInfo } from '@/lib/reminders';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -22,11 +18,11 @@ import { effectivePayers } from '@/utils/billPayments';
 import { applyGifts,calculateSplits, chargeLabel, chargesTotal, fmt, isEvenSplit, rateOf, serviceCharge, sharedCharges } from '@/utils/calculator';
 import { fmtDate, fmtMonthDay } from '@/utils/date';
 import { errorMessage } from '@/utils/errors';
-import { itemDetailLabels } from '@/utils/items';
+import { groupAlike, itemDetailLabels, personLines, unitCount } from '@/utils/items';
 import { generateJoinCode, joinInviteMessage, joinLink } from '@/utils/joinCode';
 import { mediumHaptic } from '@/utils/haptics';
 import { shareText } from '@/utils/share';
-import { openPayApp, prettyHandle, useMyPayMethod, usePayMethods } from '@/utils/payMethods';
+import { openPayApp, prettyHandle } from '@/utils/payMethods';
 import { sameName, useMyName } from '@/utils/sortPeople';
 
 // A person's split with any gift applied: `total` is what they actually pay, `giftDelta` how far
@@ -157,10 +153,11 @@ function WholeBillLines({ title }: { title?: string }) {
     <>
       {!!title && <ReceiptSection mono label={title} />}
       <ReceiptLines mono
-        lines={items.map((item) => ({
+        lines={groupAlike(items).map(({ item }) => ({
           key: item.id,
           name: item.name,
           sub: itemDetailLabels(item).join(', ') || undefined,
+          qty: unitCount(item),
           amount: item.price,
         }))}
       />
@@ -184,14 +181,21 @@ function evenDivisor(people: Person[], covered: string[], coveredBy: string[]) {
   return { n: byRest ? payers.length : people.length, byRest };
 }
 
-/** The line that does the dividing, under the bill total: the ÷n badge the item lines use, spelled out. */
+/** The line that does the dividing, under the bill total: the ÷n pill the item lines use, spelled out. */
 function DivideLine({ n }: { n: number }) {
   return (
     <View style={st.divideRow}>
-      <DivideBadge n={n} />
+      <CountBadge op="÷" n={n} />
       <Text style={st.divideText}>{n} PEOPLE</Text>
     </View>
   );
+}
+
+/** A rat's items as their receipt lists them: how much of each thing is theirs (see `personLines`). */
+function byLike(shares: BillSplit['itemShares']): ReceiptLineData[] {
+  return personLines(shares).map(({ key, item, qty, divide, amount }) => ({
+    key, name: item.name, sub: itemDetailLabels(item).join(', ') || undefined, qty, divide, amount,
+  }));
 }
 
 /**
@@ -206,13 +210,7 @@ function ItemisedShare({ split }: { split: BillSplit }) {
     <>
       <ReceiptLines mono
         lines={[
-          ...split.itemShares.map(({ item, share }) => ({
-            key: item.id,
-            name: item.name,
-            sub: itemDetailLabels(item).join(', ') || undefined,
-            divide: item.assignedTo.length,
-            amount: share,
-          })),
+          ...byLike(split.itemShares),
           ...(split.itemShares.length === 0 ? [{ key: 'none', name: 'No items', muted: true }] : []),
         ]}
       />
@@ -256,9 +254,7 @@ function usePersonBill({ split, index, restaurantName, date, payers = [], billTo
   paidSoFar?: number;
 }) {
   const { items, people, extraCharges } = useSplitStore();
-  const { coveredPeople, coveredBy, friends } = useSplitStore();
-  const links = usePersonLinks();
-  const myName = useMyName();
+  const { coveredPeople, coveredBy } = useSplitStore();
   const name = split.person.name;
   const paidIn = payers.find((p) => sameName(p.name, name))?.amount ?? 0;
   const isPayer = paidIn > 0;
@@ -298,17 +294,7 @@ function usePersonBill({ split, index, restaurantName, date, payers = [], billTo
   const others = payers.filter((p) => !sameName(p.name, name));
   const othersSum = others.reduce((sum, p) => sum + p.amount, 0);
   const owedTo = (p: { amount: number }) => (isPayer ? (othersSum > 0 ? (Math.max(-net, 0) * p.amount) / othersSum : 0) : paidSum > 0 ? (owesNow * p.amount) / paidSum : 0);
-  // The first match that is linked to an account: a bill's own copy of the rat can be unlinked while the friend is linked.
-  const idOf = (n: string) => [...people, ...friends].find((p) => p.userId && sameName(p.name, n))?.userId ?? links?.[n];
-  const payeeIsMe = (n: string) => !!myName && sameName(n, myName);
-  const theirMethods = usePayMethods(others.map((p) => (payeeIsMe(p.name) ? undefined : idOf(p.name))));
-  const myMethod = useMyPayMethod(others.some((p) => payeeIsMe(p.name)));
-  const payTargets: PayTarget[] = others.map((p, i) => ({
-    name: p.name, amount: owedTo(p), method: payeeIsMe(p.name) ? myMethod : theirMethods[i],
-    index: Math.max(people.findIndex((x) => sameName(x.name, p.name)), 0),
-    userId: payeeIsMe(p.name) ? undefined : idOf(p.name),
-    guest: !payeeIsMe(p.name) && !idOf(p.name),
-  }));
+  const payTargets = usePayTargets(others.map((p) => ({ name: p.name, amount: owedTo(p) })), (n) => people.findIndex((x) => sameName(x.name, n)), people);
   const owesTone = payers.length > 0 && paidSum > 0 ? !isPayer || net < -0.005 : true;
   // Tax, charges and a gift are the one run of lines on the receipt that isn't itemised: they are
   // the bill's totals block, set here exactly as it's set on the Items tab.
@@ -331,70 +317,6 @@ function usePersonBill({ split, index, restaurantName, date, payers = [], billTo
 
 type PersonBillProps = Parameters<typeof usePersonBill>[0];
 
-/** A payee's logo: their app's, or a dashed "?" when they haven't said how they like to be paid. */
-function PayLogo({ x }: { x: PayTarget }) {
-  return x.method
-    ? <View style={st.payeeLogo}><PayAppLogoIcon app={x.method.app} size={18} /></View>
-    : <View style={[st.payeeLogo, st.payeeLogoUnknown]}><Text style={st.payeeUnknown}>?</Text></View>;
-}
-
-const payeeTag = (x: PayTarget) => (x.method ? `${x.method.name} ${prettyHandle(x.method.handle)}` : `Reach out to ${x.name} for payment details`);
-
-/** A receipt heading with the state's colour marked behind it, like a highlighter: pink for what's owed, green for is owed, purple for treated. */
-function Marked({ children, bg }: { children: string; bg?: string }) {
-  return (
-    <View style={st.markedRow}>
-      <Text style={[st.markedText, bg ? { backgroundColor: bg } : null]}>{children}</Text>
-    </View>
-  );
-}
-
-/** What a rat owes: per person to pay, a pink "Pay lei to Sam" line, and under it their app's logo, app and handle, with how much at the right. All set as receipt text, no card. */
-function PayRows({ targets, label, amount }: { targets: PayTarget[]; label: string; amount: number }) {
-  // Owing, but with nobody known to send it to: just the figure.
-  return (
-    <View style={st.payRows}>
-      <Divider style={receiptLineStyles.divider} />
-      {targets.length ? targets.map((x) => (
-        <View key={x.name} style={st.payBlock}>
-          <Marked bg={C.oweSoft}>{`Pay ${fmt(x.amount)} to ${x.name}`}</Marked>
-          <View style={st.payRow}>
-            {!!x.method && <PayLogo x={x} />}
-            <Text style={[st.payRowTag, { flex: 1 }]} numberOfLines={2}>{payeeTag(x)}</Text>
-          </View>
-        </View>
-      )) : (
-        <View style={st.payBlock}>
-          <Marked bg={C.oweSoft}>{`${label} ${fmt(amount)}`}</Marked>
-        </View>
-      )}
-    </View>
-  );
-}
-
-const CARD_TONES = {
-  owed: C.successSoft,
-  treated: C.purpleSoft,
-  settled: C.blueSoft,
-} as const;
-
-/** The owes block's shape for every other state — owed (pale green), treated (pale purple), settled or nothing (pale blue): a marked title, then small print at the left and the figure at the right. */
-function StatusBox({ tone, title, tag, bubbles }: { tone: keyof typeof CARD_TONES; title: string; tag?: string; amount?: string; bubbles?: { names: string[]; colorOrder: string[] } }) {
-  const bg = CARD_TONES[tone];
-  return (
-    <View style={st.payRows}>
-      <Divider style={receiptLineStyles.divider} />
-      <View style={st.payBlock}>
-        <Marked bg={bg}>{title}</Marked>
-        <View style={st.payRow}>
-          {!!bubbles?.names.length && <AvatarStrip names={bubbles.names} colorOrder={bubbles.colorOrder} size={28} align="left" max={3} ringColor={C.white} />}
-          <Text style={[st.payRowTag, { flex: 1 }]} numberOfLines={2}>{tag ?? ''}</Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
 /**
  * One rat's own receipt for a bill — their bubble with the stamp for where they stand at the right of it,
  * their name, the bill and its date, the lines they're on, their total, then under it what's been paid,
@@ -405,10 +327,7 @@ export function PersonBillReceipt(props: PersonBillProps) {
   const { split } = r;
   return (
     <>
-      <View style={st.personHead}>
-        <Avatar name={r.name} index={r.index} size={52} twoLetter />
-        <View style={st.personStamp}><Stamp side={r.stamp} size={STAMP_HEAD} /></View>
-      </View>
+      <ReceiptPersonHead name={r.name} index={r.index} stamp={r.stamp} />
       <ShareCardHeader mono spaced title={r.name} subtitle={r.restaurantName} date={r.date} code={r.joinCode} />
       {r.afterHeader}
 
@@ -504,43 +423,14 @@ function useBillPayers(billTotal: number) {
 
 /** The all-rats receipt's closing pay info: who covered the bill and how they like to be paid, set as the rat's own receipt sets where to send it. */
 function BillPayInfo({ total }: { total: number }) {
-  const { people, friends } = useSplitStore();
-  const links = usePersonLinks();
-  const myName = useMyName();
+  const people = useSplitStore((x) => x.people);
   const payers = useBillPayers(total);
-  const idOf = (n: string) => [...people, ...friends].find((p) => p.userId && sameName(p.name, n))?.userId ?? links?.[n];
-  const isMe = (n: string) => !!myName && sameName(n, myName);
-  const theirMethods = usePayMethods(payers.map((p) => (isMe(p.name) ? undefined : idOf(p.name))));
-  const myMethod = useMyPayMethod(payers.some((p) => isMe(p.name)));
+  const targets = usePayTargets(payers, (n) => people.findIndex((x) => sameName(x.name, n)), people);
   if (payers.length === 0) return null;
   return (
-    <View style={st.payRows}>
-      <Divider style={receiptLineStyles.divider} />
-      {payers.map((p, i) => {
-        const method = isMe(p.name) ? myMethod : theirMethods[i];
-        return (
-          <View key={p.name} style={st.payBlock}>
-            <Marked bg={C.successSoft}>{`${p.name} paid ${fmt(p.amount)}`}</Marked>
-            <View style={st.payRow}>
-              {!!method && <PayLogo x={{ name: p.name, amount: p.amount, method, index: 0 }} />}
-              <Text style={[st.payRowTag, { flex: 1 }]} numberOfLines={2}>
-                {method ? `${method.name} ${prettyHandle(method.handle)}` : 'No payment details yet'}
-              </Text>
-            </View>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-/** The receipt's last line: "Split with Tabrat" and the cheese. */
-function SplitWithTabRat() {
-  return (
-    <View style={st.splitWith}>
-      <Text style={st.splitWithText}>Split with Tab Rat</Text>
-      <Image source={CHEESE} resizeMode="contain" style={st.splitWithCheese} accessibilityIgnoresInvertColors />
-    </View>
+    <PayRows targets={targets} label="" amount={0} bg={C.successSoft}
+      titleOf={(x) => `${x.name} paid ${fmt(x.amount)}`}
+      tagOf={(x) => (x.method ? `${x.method.name} ${prettyHandle(x.method.handle)}` : 'No payment details yet')} />
   );
 }
 
@@ -564,7 +454,7 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
         <View key={s.person.id} style={{ marginTop: i === 0 ? 16 : mode === 'full' && !even ? 10 : 4 }}>
           {/* Between one rat's section and the next on the full receipt: a solid rule, heavier than the
               hairlines inside a section, so where one rat ends and the next begins is plain. */}
-          {i > 0 && mode === 'full' && !even && <View style={st.ratRule} />}
+          {i > 0 && mode === 'full' && !even && <RatRule />}
           <View style={shareCardStyles.row}>
             <Avatar name={s.person.name} index={colorOf(s.person.id)} size={32} twoLetter />
             <Text style={[st.monoName, st.personName, !(mode === 'short' || even || noItems(s)) && { flex: 1 }]} numberOfLines={1}>{s.person.name}</Text>
@@ -597,7 +487,7 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
       ) : splits.length > 1 && (
         <>
           {mode === 'full'
-            ? <View style={[st.ratRule, { marginTop: 10, marginBottom: 0 }]} />
+            ? <RatRule style={{ marginTop: 10, marginBottom: 0 }} />
             : <Divider style={[receiptLineStyles.divider, { marginTop: 12 }]} />}
           <TotalsTotal mono label={mode === 'full' ? 'Bill total' : 'Total'} amount={total} />
         </>
@@ -746,31 +636,11 @@ export function BillInviteSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-const STAMP_HEAD = 76;
-// The receipt's closing text is DM Mono capitals; the cheese at the end of "split with tab rat" is the text's own height.
-const END_FONT = 11;
 const st = StyleSheet.create({
-  // The bubble centred, the stamp at the receipt's right: pressed a little over the corner, as if by hand.
-  personHead: { alignItems: 'center', justifyContent: 'center', height: 60, marginBottom: 8 },
-  personStamp: { position: 'absolute', right: -4, top: -8 },
   // Darker than the card's own fill, whatever its colour.
   // 10 under the receipt above it.
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  payRows: { gap: 14, marginTop: 12 },
-  payBlock: { gap: 8 },
-  markedRow: { flexDirection: 'row' },
-  markedText: { fontFamily: 'DMMono_500Medium', fontSize: 15, color: C.text, textTransform: 'uppercase' },
-  payRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  payRowName: { fontFamily: 'DMMono_500Medium', fontSize: 15, color: C.text, textTransform: 'uppercase' },
-  payRowTag: { fontFamily: 'DMMono_400Regular', fontSize: 12, color: C.textSub, textTransform: 'uppercase' },
-  payRowAmount: { fontFamily: 'DMMono_500Medium', fontSize: 20, color: C.text },
-  payeeLogo: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: C.border, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
-  payeeLogoUnknown: { borderStyle: 'dashed', borderColor: C.textSub },
   paidLine: { fontFamily: 'DMMono_400Regular', fontSize: 12, color: C.textSub, textTransform: 'uppercase', paddingTop: 8 },
-  payeeUnknown: { ...Type.caption, color: C.textSub },
-  splitWith: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginTop: 20 },
-  splitWithText: { fontFamily: 'DMMono_400Regular', fontSize: END_FONT, lineHeight: END_FONT + 4, color: C.textSub, textTransform: 'uppercase' },
-  splitWithCheese: { height: END_FONT + 2, width: (END_FONT + 2) * CHEESE_RATIO },
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },
   dim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   others: { gap: Spacing.md, paddingTop: Spacing.md },
@@ -783,7 +653,6 @@ const st = StyleSheet.create({
   divider: { backgroundColor: C.border, marginVertical: 8 },
   monoName: { ...Type.cardDesc, color: '#1a1a1a', fontFamily: 'DMMono_400Regular', textTransform: 'uppercase' },
   personName: { flexShrink: 1 },
-  ratRule: { borderTopWidth: 2, borderColor: C.textDim, marginBottom: 20 },
   // Sits under the bill total, in the figures' own column, since that's the number it divides.
   divideRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, marginTop: 4 },
   divideText: { color: C.textSub, ...Type.cardDesc, fontFamily: 'DMMono_400Regular' },

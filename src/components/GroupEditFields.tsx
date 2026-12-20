@@ -1,102 +1,30 @@
 import { PlusButton, XMark } from '@/components/design/CircleButtons';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Avatar } from '@/components/Avatar';
-import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useIsGuest, useSubmitRat } from '@/components/AccountMatches';
-import { PersonChip } from '@/components/PersonChip';
+import { RatBubblesField } from '@/components/AddRats';
 import { PressBtn } from '@/components/PressBtn';
-import { Card, Divider, Dropdown, DropdownRow, Input, SearchInput, Chevron } from '@/components/design';
-import { Text, type TextInput } from '@/components/design/Text';
+import { Card, Divider, Input } from '@/components/design';
+import { Text } from '@/components/design/Text';
 import { AppInput } from '@/components/design/AppInput';
 import { C } from '@/constants/colors';
-import { InputMetrics } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { useSplitStore } from '@/store/useSplitStore';
 import { lightHaptic } from '@/utils/haptics';
 
-// A trip or home's edit form: its rats (chips over a search) and its categories (a list you edit in place).
+// A trip or home's edit form: its rats (bubbles, as on a bill) and its categories (a list you edit in place).
 
-/** The rats: chips (tap one to take them off; guests say so) over a search for friends, accounts or a guest. */
-export function RatsField({ names, onChange, myName, links }: {
+/** The rats: the same bubbles as a bill's (`RatBubblesField`) — Invite, the rats on it ticked, suggestions faded. */
+export function RatsField({ names, onChange, links }: {
   names: string[];
   onChange: (names: string[]) => void;
-  /** Shown as "me". */
-  myName?: string;
   /** The trip or home's name → account links. */
   links?: Record<string, string>;
 }) {
-  const friends = useSplitStore((s) => s.friends);
-  const isGuest = useIsGuest(links);
-  const inputRef = useRef<TextInput>(null);
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
-
-  const add = (n: string) => {
-    const t = n.trim();
-    if (t && !names.includes(t)) { lightHaptic(); onChange([...names, t]); }
-    setQuery(''); setOpen(false);
-  };
-  const accounts = useAccountSearch(query, names);
-  const guestName = useGuestName(query, names);
-  const { submit, notFound } = useSubmitRat(add);
-  const q = query.trim().toLowerCase();
-  const filteredFriends = friends.filter((f) => !names.includes(f.name) && (!q || f.name.toLowerCase().includes(q)));
-  const showDrop = open && (filteredFriends.length > 0 || accounts.length > 0 || !!guestName);
-
   return (
-    <>
-      {names.length > 0 && (
-        <View style={s.chips}>
-          {names.map((n, i) => {
-            const isMe = !!myName && n === myName;
-            return (
-              <PersonChip
-                key={n}
-                name={isMe ? 'me' : n}
-                index={i}
-                selected
-                removable
-                guest={!isMe && isGuest(n)}
-                onPress={() => { lightHaptic(); onChange(names.filter((x) => x !== n)); }}
-              />
-            );
-          })}
-        </View>
-      )}
-      <View style={[s.searchWrap, showDrop && { zIndex: 20 }]}>
-        <Pressable onPress={() => inputRef.current?.focus()}>
-          <SearchInput
-            ref={inputRef}
-            value={query}
-            onChangeText={(t) => { setQuery(t); setOpen(true); }}
-            onFocus={() => setOpen(true)}
-            // Picking a row closes the list but leaves the field focused, so onFocus won't fire on the next tap.
-            onPressIn={() => setOpen(true)}
-            onBlur={() => setTimeout(() => setOpen(false), 150)}
-            placeholder={RAT_SEARCH_PLACEHOLDER}
-            autoCapitalize={query.startsWith('@') ? 'none' : 'words'}
-            autoCorrect={false}
-            onSubmitEditing={() => submit(query)}
-            returnKeyType="done"
-            trailing={query.trim() ? (
-              <PlusButton color={C.primary} onPress={() => submit(query)} />
-            ) : (
-              <Chevron open={open} onPress={() => setOpen((o) => !o)} />
-            )}
-          />
-        </Pressable>
-        <Dropdown mode="inline" visible={showDrop} position={{ top: 4 }} onClose={() => setOpen(false)}>
-          {filteredFriends.map((f, i) => (
-            <DropdownRow key={f.id} icon={<Avatar name={f.name} index={i} size={24} />} onPress={() => add(f.name)}>
-              <FriendLabel friend={f} />
-            </DropdownRow>
-          ))}
-          <AccountRows accounts={accounts} onPick={add} />
-          <GuestRow name={guestName} onPick={add} />
-        </Dropdown>
-        <RatSearchNote query={query} notFound={notFound} />
-      </View>
-    </>
+    <View style={s.rats}>
+      <RatBubblesField names={names} links={links}
+        onAdd={(n) => onChange([...names, n])}
+        onRemove={(n) => onChange(names.filter((x) => x !== n))} />
+    </View>
   );
 }
 
@@ -178,8 +106,7 @@ export function CategoriesField({ categories, onAdd, onRename, onRemove, countUs
 }
 
 const s = StyleSheet.create({
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
-  searchWrap: { position: 'relative', marginBottom: 16 },
+  rats: { marginBottom: 16 },
   catRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 11, gap: 8 },
   catText: { ...Type.bodySmall, color: C.text },
   addField: { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 },

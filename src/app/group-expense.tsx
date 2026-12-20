@@ -14,7 +14,6 @@ import { useSplitStore } from '@/store/useSplitStore';
 import type { SplitRecord } from '@/types';
 import { convertToBase, getExchangeRates } from '@/utils/currency';
 import { lightHaptic, mediumHaptic } from '@/utils/haptics';
-import { billFitsGroup } from '@/utils/sortPeople';
 import { useMyBalances } from '@/utils/useMyBalances';
 
 // A trip or home expense as a full pop-up over the group's page: editing one (`expenseId`), or
@@ -40,10 +39,11 @@ export default function GroupExpenseScreen() {
   });
   const form = useExpenseForm({ tripId, homeId, expenseId, onDone: goBack });
 
-  // Standalone bills that can be linked in. For a trip, only those where everyone on the bill is on
-  // it — anyone else would show up in who owes who as a stranger to the trip.
+  // Standalone bills that can be linked in, whoever is on them. A rat on the bill but not in the group
+  // shows in who owes who for what they owe on it, and isn't added to the group: they're never offered
+  // for anything new in it.
   const linkable = history
-    .filter((r) => (home ? !r.homeId && !r.tripId : billFitsGroup(r, trip?.people ?? [])))
+    .filter((r) => !r.homeId && !r.tripId && r.people.length > 0)
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   const link = async (bill: SplitRecord) => {
     lightHaptic();
@@ -62,12 +62,12 @@ export default function GroupExpenseScreen() {
       <FullModal title="From my bills" enter={sheet.enter} onClose={goBack}>
         <ScrollView style={s.scroll} contentContainerStyle={s.linkList} showsVerticalScrollIndicator={false}>
           <Text style={s.linkHint}>
-            {home ? 'Bills you have already split.' : 'Bills where all rats are on this trip. Anyone already marked settled stays settled.'}
+            {home ? 'Bills you have already split.' : 'Bills you have already split. Anyone already marked settled stays settled.'}
           </Text>
           {linkable.length === 0 && (
             <View style={s.linkEmpty}>
               <ReceiptIcon size={40} color={C.textDim} />
-              <Text style={s.linkMeta}>{home ? 'No standalone bills to link' : 'No bills with only this trip’s rats'}</Text>
+              <Text style={s.linkMeta}>No standalone bills to link</Text>
             </View>
           )}
           {linkable.map((bill) => (

@@ -11,6 +11,7 @@ import { enqueue, flushOutbox, retryFailed, useSyncStore } from '@/lib/outbox';
 import { setSyncUserId } from '@/lib/syncSession';
 import { useSplitStore } from '@/store/useSplitStore';
 import { syncUpsertSplitRecord } from '@/lib/sync';
+import { getStorageItem, setStorageItem } from '@/app/settings';
 
 const UID = 'user-1';
 const offline = () => respondWith(() => ({ error: { message: 'network request failed' } }));
@@ -168,5 +169,42 @@ describe('when pulls happen', () => {
     await refreshFromServer({ force: true });
     assert.equal(useSyncStore.getState().lastPulledAt, null);
     assert.equal(supabase.channels.length, 0);
+  });
+});
+
+describe('how you like to be paid', () => {
+  const profileWrites = () => calls.filter((c) => c.table === 'profiles' && c.op === 'update');
+  const me = (extra = {}) => ({ id: UID, display_name: 'Lei', pay_handles: {}, default_pay_app: null, ...extra });
+
+  it('uploads preferences saved on this phone that never reached the account, starring one if none is', async () => {
+    await setStorageItem('payment_handles', JSON.stringify({ venmo: '@lei' }));
+    await setStorageItem('default_pay_app', '');
+    seedTables({ profiles: [me()] });
+
+    await pullRemoteStateAndReplace(UID);
+    await flushOutbox();
+
+    const write = profileWrites().at(-1);
+    assert.ok(write, 'the account is caught up');
+    assert.deepEqual(write.payload.pay_handles, { venmo: '@lei' });
+    // Others only see an account with a preferred app, so the one handle stands in as it.
+    assert.equal(write.payload.default_pay_app, 'venmo');
+  });
+
+  it('leaves an account that already has them alone', async () => {
+    await setStorageItem('payment_handles', JSON.stringify({ venmo: '@lei' }));
+    seedTables({ profiles: [me({ pay_handles: { venmo: '@lei' }, default_pay_app: 'venmo' })] });
+    await pullRemoteStateAndReplace(UID);
+    await flushOutbox();
+    assert.equal(profileWrites().length, 0);
+  });
+
+  it('gives a new phone with none of its own the account\'s', async () => {
+    await setStorageItem('payment_handles', '{}');
+    await setStorageItem('default_pay_app', '');
+    seedTables({ profiles: [me({ pay_handles: { zelle: 'sam@example.com' }, default_pay_app: 'zelle' })] });
+    await pullRemoteStateAndReplace(UID);
+    assert.deepEqual(JSON.parse(await getStorageItem('payment_handles')), { zelle: 'sam@example.com' });
+    assert.equal(await getStorageItem('default_pay_app'), 'zelle');
   });
 });

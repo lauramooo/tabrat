@@ -11,7 +11,9 @@ import { Text } from './Text';
 // Each word about 0.72 of the stamp wide (measured in Poppins Black), out to the dotted ring.
 const FONT = { owe: 0.2, owed: 0.162, settled: 0.154, treated: 0.149, nothing: 0.149 } as const;
 
-export function Stamp({ side, size = 100 }: { side: 'owe' | 'owed' | 'settled' | 'treated' | 'nothing'; size?: number }) {
+export type StampSide = 'owe' | 'owed' | 'settled' | 'treated' | 'nothing';
+
+export function Stamp({ side, size = 100 }: { side: StampSide; size?: number }) {
   const ink = side === 'owe' ? C.stampOwe : side === 'settled' ? C.homeFg : side === 'treated' ? C.purpleFg : side === 'nothing' ? C.textSub : C.billFg;
   const word = side === 'owe' ? 'OWES' : side === 'settled' ? 'SETTLED' : side === 'treated' ? 'TREATED' : side === 'nothing' ? 'NOTHING' : 'IS OWED';
   const ring = size * 0.045;

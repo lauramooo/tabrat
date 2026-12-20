@@ -51,7 +51,7 @@ export function TotalsTotal({ label = 'Total', amount, currency, style, mono }: 
   return (
     <View style={[s.totalRow, mono && { marginTop: 16 }, style]}>
       <Text style={[s.totalLabel, mono && s.monoTotal]}>{label}</Text>
-      <Text style={[s.totalValue, mono && s.monoTotal]}>{fmt(amount, currency)}</Text>
+      <Text style={[s.totalValue, mono && s.monoTotal]}>{amount < -0.005 ? `−${fmt(-amount, currency)}` : fmt(amount, currency)}</Text>
     </View>
   );
 }

@@ -110,7 +110,7 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
               <View ref={receiptRef} collapsable={false} style={{ backgroundColor: C.bg }}>
                 <ReceiptFrame fluid>
                   <PersonReceiptContent
-                    person={person} index={index} receipt={receipt} ledger={ledger} currency={currency} title={title} subtitle={subtitle}
+                    person={person} index={index} people={people} receipt={receipt} ledger={ledger} currency={currency} title={title} subtitle={subtitle}
                     canPressLine={(l) => !!(l.id && onOpenExpense) || (!!l.paymentId && !!canEditPayment?.(l.paymentId))}
                     onPressLine={(l) => {
                       if (l.id && onOpenExpense) onOpenExpense(l.id);

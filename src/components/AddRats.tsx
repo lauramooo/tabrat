@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { AccountRows, FriendLabel, GuestRow, RatSearchNote, useAccountSearch, useGuestName, useIsGuest, useSubmitRat } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
 import { RatBubble } from '@/components/RatBubble';
@@ -8,7 +8,7 @@ import { Dropdown, DropdownRow, FieldLabel } from '@/components/design';
 import { Text, type TextInput } from '@/components/design/Text';
 import { AppInput } from '@/components/design/AppInput';
 import { C } from '@/constants/colors';
-import { InputMetrics, Spacing } from '@/constants/spacing';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import type { Person } from '@/types';
@@ -31,16 +31,8 @@ export function AddRats({ colorIndex, onChange }: {
   /** After a rat is added or taken off. */
   onChange?: () => void;
 }) {
-  const { people, friends, addPerson, removePerson, paidBy, setPaidBy, history, trips } = useSplitStore();
+  const { people, addPerson, removePerson, paidBy, setPaidBy } = useSplitStore();
   const myName = useMyName();
-  const [search, setSearch] = useState('');
-  const [dropOpen, setDropOpen] = useState(false);
-  // The Add chip, turned into the field that adds a rat.
-  const [adding, setAdding] = useState(false);
-  const inputRef = useRef<TextInput>(null);
-  const [dupError, setDupError] = useState<string | null>(null);
-  // Rats taken off this bill, back in the faded pool (first in it) so a slip is one tap to undo.
-  const [removed, setRemoved] = useState<string[]>([]);
 
   // The device user starts on every bill they split (once their name is known), and can untick themselves
   // after: only a bill with no one on it yet gets them.
@@ -50,35 +42,79 @@ export function AddRats({ colorIndex, onChange }: {
     if (now.length === 0) add(myName);
   }, [myName]);
 
+  const names = people.map((p) => p.name);
+  const links = useMemo(() => Object.fromEntries(people.flatMap((p) => (p.userId ? [[p.name, p.userId]] : []))), [people]);
+  return (
+    <View style={s.wrap}>
+      <FieldLabel>{people.length > 0 ? `SPLITTING WITH  (${people.length})` : 'SPLITTING WITH'}</FieldLabel>
+      <RatBubblesField
+        names={names}
+        links={links}
+        colorIndex={colorIndex ? (_, i) => colorIndex(people[i], i) : undefined}
+        onAdd={(name) => { addPerson(name); onChange?.(); }}
+        onRemove={(name) => {
+          const gone = people.find((p) => p.name === name);
+          if (!gone) return;
+          // Taking off whoever was down as the payer leaves no one pointing at a rat who isn't there.
+          if (paidBy === gone.id) setPaidBy(null);
+          removePerson(gone.id);
+          onChange?.();
+        }}
+      />
+    </View>
+  );
+}
+
+/**
+ * The rats as bubbles, for anything that has a list of them — a bill (`AddRats`), a new trip or home, a
+ * group's edit form — so who's on it looks and works the same everywhere: the dashed Invite bubble,
+ * the rats on it ticked (tap to take one off), and faded suggestions from your recent bills and groups.
+ * Under its own label, which the screen gives it.
+ */
+export function RatBubblesField({ names, onAdd, onRemove, links, colorIndex }: {
+  names: string[];
+  onAdd: (name: string) => void;
+  onRemove: (name: string) => void;
+  /** Name → account links, for which of them are guests. */
+  links?: Record<string, string>;
+  /** Each bubble's colour; its place in `names` when left out. */
+  colorIndex?: (name: string, i: number) => number;
+}) {
+  const { friends, history, trips } = useSplitStore();
+  const myName = useMyName();
+  const [search, setSearch] = useState('');
+  const [dropOpen, setDropOpen] = useState(false);
+  // The Invite bubble, turned into the field that adds a rat.
+  const [adding, setAdding] = useState(false);
+  const inputRef = useRef<TextInput>(null);
+  const [dupError, setDupError] = useState<string | null>(null);
+  // Rats taken off, back in the faded pool (first in it) so a slip is one tap to undo.
+  const [removed, setRemoved] = useState<string[]>([]);
+
   const handleAdd = (nameToAdd?: string) => {
     const trimmed = (nameToAdd ?? search).trim();
     if (!trimmed) return;
-    if (people.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
+    if (names.some((n) => sameName(n, trimmed))) {
       setDupError(`${trimmed} is already added.`);
       return;
     }
     setDupError(null);
     lightHaptic();
-    addPerson(trimmed);
+    onAdd(trimmed);
     setSearch('');
     setDropOpen(false);
     setAdding(false);
-    onChange?.();
   };
 
   // You first, then the order they were added; a rat's color stays with their place in that order.
-  const sortedPeople = meFirst(people.map((p, i) => ({ p, i })), (x) => x.p.name, myName);
-  const take = (id: string) => {
-    // Taking off whoever was down as the payer leaves no one pointing at a rat who isn't there.
-    if (paidBy === id) setPaidBy(null);
-    const gone = people.find((p) => p.id === id);
-    if (gone) setRemoved((r) => [gone.name, ...r.filter((n) => !sameName(n, gone.name))]);
-    removePerson(id);
+  const sorted = meFirst(names.map((name, i) => ({ name, i })), (x) => x.name, myName);
+  const take = (name: string) => {
+    setRemoved((r) => [name, ...r.filter((n) => !sameName(n, name))]);
+    onRemove(name);
   };
   // Guests: not you, and not linked to a Tab Rat account.
-  const isGuest = useIsGuest(Object.fromEntries(people.flatMap((p) => (p.userId ? [[p.name, p.userId]] : []))));
+  const isGuest = useIsGuest(links);
   const q = search.toLowerCase().trim();
-  const names = people.map((p) => p.name);
   const selectedNames = names.map((n) => n.toLowerCase());
   const filteredFriends = friends.filter(
     (f) => !selectedNames.includes(f.name.toLowerCase()) && (q ? f.name.toLowerCase().includes(q) : true),
@@ -114,22 +150,21 @@ export function AddRats({ colorIndex, onChange }: {
   return (
     <View style={s.wrap}>
       <View style={s.chipsSection}>
-        <FieldLabel>{people.length > 0 ? `SPLITTING WITH  (${people.length})` : 'SPLITTING WITH'}</FieldLabel>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={s.scroll} contentContainerStyle={s.row}>
           {/* Dashed and first: there's no rat there yet. */}
           <RatBubble kind="invite" label="Invite" reserveCaption onPress={() => { selectionHaptic(); setAdding(true); setDropOpen(true); }} />
-          {sortedPeople.map(({ p: person, i }) => {
-            const isMe = !!myName && sameName(person.name, myName);
-            const guest = !isMe && isGuest(person.name);
+          {sorted.map(({ name, i }) => {
+            const isMe = !!myName && sameName(name, myName);
+            const guest = !isMe && isGuest(name);
             return (
-              <RatBubble key={person.id} reserveCaption name={person.name} index={colorIndex ? colorIndex(person, i) : i} checked emphasis="on"
-                caption={isMe ? 'you' : guest ? 'guest' : undefined} accessibilityLabel={`Take ${person.name} off`}
-                onPress={() => { selectionHaptic(); take(person.id); setDupError(null); onChange?.(); }} />
+              <RatBubble key={name} reserveCaption name={name} index={colorIndex ? colorIndex(name, i) : i} checked emphasis="on"
+                caption={isMe ? 'you' : guest ? 'guest' : undefined} accessibilityLabel={`Take ${name} off`}
+                onPress={() => { selectionHaptic(); take(name); setDupError(null); }} />
             );
           })}
-          {/* Faded: not on this bill yet. One tap adds them, with the tick. */}
+          {/* Faded: not on it yet. One tap adds them, with the tick. */}
           {suggestions.map((name, i) => (
-            <RatBubble key={`r-${name}`} reserveCaption name={name} index={people.length + i} faded emphasis="off"
+            <RatBubble key={`r-${name}`} reserveCaption name={name} index={names.length + i} faded emphasis="off"
               accessibilityLabel={`Add ${name}`} onPress={() => handleAdd(name)} />
           ))}
         </ScrollView>

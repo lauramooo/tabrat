@@ -46,6 +46,21 @@ export function useMyPhoto(): string | null {
   return useProfileValue('profile_photo');
 }
 
+/**
+ * A group's rats, then anyone on its expenses who isn't one of them (a bill linked in that had more rats
+ * than the group) — so who owes who can give each their own colour. Never for choosing who's on
+ * something new: that's the group's own rats.
+ */
+export function withOutsiders(members: string[], records: { people: string[]; paidByName?: string }[]): string[] {
+  const all = [...members];
+  for (const r of records) {
+    for (const name of [...r.people, ...(r.paidByName ? [r.paidByName] : [])]) {
+      if (!all.some((m) => sameName(m, name))) all.push(name);
+    }
+  }
+  return all;
+}
+
 // You first, everyone else in the order they were added. One order everywhere (tabs, trips and homes), so a rat
 // keeps its place and its colour whichever screen it's on. Works for string[] and { name: string }[].
 export function sortWithMeFirst(items: string[], myName?: string | null): string[];
@@ -76,10 +91,4 @@ export function personShare(exp: { total: number; people: string[]; personAmount
     return exp.personAmounts.filter((p) => sameName(p.name, name)).reduce((sum, p) => sum + p.amount, 0);
   }
   return exp.people.some((p) => sameName(p, name)) ? exp.total / exp.people.length : 0;
-}
-
-/** True when everyone on a standalone bill is also in this group, so it can be linked in. */
-export function billFitsGroup(bill: { people: string[]; tripId?: string; homeId?: string }, members: string[]): boolean {
-  if (bill.tripId || bill.homeId || bill.people.length === 0) return false;
-  return bill.people.every((p) => members.some((m) => sameName(m, p)));
 }

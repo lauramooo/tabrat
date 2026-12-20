@@ -17,7 +17,7 @@ import { useSplitStore } from '@/store/useSplitStore';
 import { personLedger, personReceipt, type PersonReceipt } from '@/utils/calculator';
 import { expenseISODate, fmtDateRange } from '@/utils/date';
 import { canUndoPayment, useTripSettleUp } from '@/utils/useSettleUp';
-import { sortWithMeFirst, useMyName } from '@/utils/sortPeople';
+import { sortWithMeFirst, useMyName, withOutsiders } from '@/utils/sortPeople';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
@@ -66,6 +66,8 @@ export default function TripBalanceScreen() {
   }
 
   const tripPeople = sortWithMeFirst(trip.people ?? [], myName);
+  // Who owes who and a rat's sheet can be about someone on a linked bill who isn't in the group.
+  const debtPeople = withOutsiders(tripPeople, records);
   const dates = trip.startDate ? fmtDateRange(trip.startDate, trip.endDate) : undefined;
 
   const receipts: Record<string, PersonReceipt> = {};
@@ -110,7 +112,7 @@ export default function TripBalanceScreen() {
               heading={heading}
               title={trip.name}
               subtitle={dates}
-              people={tripPeople} myName={myName} currency={tripCurrency} scopePerson=""
+              people={debtPeople} myName={myName} currency={tripCurrency} scopePerson=""
               settlement={settlement} payments={myTripPayments}
               onPay={(debt, amount) => { mediumHaptic(); addTripPayment(id!, debt.from, debt.to, toOwn(amount), myName); }}
               onConfirm={(pid) => { mediumHaptic(); confirmTripPayment(pid); }}
@@ -150,8 +152,8 @@ export default function TripBalanceScreen() {
       {personSheet && (
         <PayModal
           person={personSheet}
-          index={Math.max(0, tripPeople.indexOf(personSheet))}
-          people={tripPeople}
+          index={Math.max(0, debtPeople.indexOf(personSheet))}
+          people={debtPeople}
           payments={sheetPayments}
           currency={tripCurrency}
           ledger={personLedger(records, myTripPayments, personSheet)}

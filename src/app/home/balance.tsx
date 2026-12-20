@@ -19,7 +19,7 @@ import { useSplitStore } from '@/store/useSplitStore';
 import { personLedger, personReceipt, type PersonReceipt } from '@/utils/calculator';
 import { expenseISODate } from '@/utils/date';
 import { canUndoPayment, useHomeSettleUp } from '@/utils/useSettleUp';
-import { sortWithMeFirst, useMyName } from '@/utils/sortPeople';
+import { sortWithMeFirst, useMyName, withOutsiders } from '@/utils/sortPeople';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
@@ -74,6 +74,8 @@ export default function HomeBalanceScreen() {
   }
 
   const homePeople = sortWithMeFirst(home.members, myName);
+  // Who owes who and a rat's sheet can be about someone on a linked bill who isn't in the group.
+  const debtPeople = withOutsiders(homePeople, records);
   const currency = home.currency ?? 'USD';
   const monthLabel = `${MONTH_NAMES[viewMonth]} ${viewYear}`;
 
@@ -118,7 +120,7 @@ export default function HomeBalanceScreen() {
             <WhoOwesWho
               heading={heading}
               title={home.name} subtitle={monthLabel}
-              people={homePeople} myName={myName} currency={currency} scopePerson=""
+              people={debtPeople} myName={myName} currency={currency} scopePerson=""
               settlement={settlement} payments={myHomePayments}
               onPay={(debt, amount) => { mediumHaptic(); addHomePayment(home.id, debt.from, debt.to, amount, myName); }}
               onConfirm={(pid) => { mediumHaptic(); confirmHomePayment(pid); }}
@@ -157,8 +159,8 @@ export default function HomeBalanceScreen() {
       {personSheet && (
         <PayModal
           person={personSheet}
-          index={Math.max(0, homePeople.indexOf(personSheet))}
-          people={homePeople}
+          index={Math.max(0, debtPeople.indexOf(personSheet))}
+          people={debtPeople}
           payments={sheetPayments}
           currency={currency}
           ledger={personLedger(records, myHomePayments, personSheet)}

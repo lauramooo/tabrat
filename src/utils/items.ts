@@ -78,6 +78,77 @@ export function splitIntoUnits(item: ReceiptItem, newId: (unit: number, extra?: 
   });
 }
 
+/** Lines that are the same thing: one name, the same notes and add-ons, and a whole number of each, a unit within a cent of the other's. */
+function alike(a: ReceiptItem, b: ReceiptItem): boolean {
+  const whole = (i: ReceiptItem) => Number.isInteger(i.quantity) && i.quantity >= 1;
+  const words = (i: ReceiptItem) => JSON.stringify([i.name.trim().toLowerCase(), itemNotes(i), (i.extras ?? []).map((e) => extraName(e).toLowerCase())]);
+  const unit = (i: ReceiptItem) => i.price / unitCount(i);
+  return whole(a) && whole(b) && words(a) === words(b) && Math.abs(unit(a) - unit(b)) <= 0.011;
+}
+
+/**
+ * Lines that are the same thing, one after another, as one line — what `splitIntoUnits` took apart, put
+ * back: "2 Burger 28.00, add bacon 4.00" from two burgers at 14.00 with 2.00 of bacon each. It keeps the
+ * first line's id. Who had it carries over only when every unit was had by the same people.
+ */
+export function joinUnits(lines: ReceiptItem[]): ReceiptItem {
+  const [first] = lines;
+  if (lines.length < 2) return first;
+  const sameExtras = lines.every((l) => (l.extras ?? []).length === (first.extras ?? []).length);
+  const extras = sameExtras
+    ? (first.extras ?? []).map((e, k) => ({ ...e, price: money(lines.reduce((sum, l) => sum + (l.extras![k].price || 0), 0)) }))
+    : lines.flatMap((l) => l.extras ?? []);
+  const who = JSON.stringify([...first.assignedTo].sort());
+  return {
+    ...first,
+    quantity: lines.reduce((sum, l) => sum + unitCount(l), 0),
+    price: money(lines.reduce((sum, l) => sum + l.price, 0)),
+    assignedTo: lines.every((l) => JSON.stringify([...l.assignedTo].sort()) === who) ? first.assignedTo : [],
+    extras: extras.length ? extras : undefined,
+  };
+}
+
+/**
+ * A bill's lines as the receipt prints them: the same thing had several times, one after another, is one
+ * line with how many — however the bill holds them (Assign hands a line out a unit at a time and stores a
+ * line per unit). Each comes with the ids of the lines it stands for.
+ */
+export function groupAlike(items: ReceiptItem[]): { item: ReceiptItem; ids: string[] }[] {
+  const runs: ReceiptItem[][] = [];
+  for (const item of items) {
+    const run = runs[runs.length - 1];
+    if (run && alike(run[0], item)) run.push(item);
+    else runs.push([item]);
+  }
+  return runs.map((run) => ({ item: joinUnits(run), ids: run.map((i) => i.id) }));
+}
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+/**
+ * A rat's items as their receipt lists them. Units of the same thing shared by the same rats are one
+ * line, and what's shown is how much of it is theirs: three chickens shared three ways is one chicken
+ * (no ×3, no ÷3), two margaritas had alone is ×2, a dessert shared three ways is ÷3, and two of
+ * something shared four ways is ÷2. The ÷n only shows when a single thing was shared.
+ * Alike goes by the words, not the add-ons' prices: a line split into units hands its odd cents to
+ * the first units, so one unit's "+$1.34" and the next's "+$1.33" are still the same add-on.
+ */
+export function personLines(shares: { item: ReceiptItem; share: number }[]): { key: string; item: ReceiptItem; qty: number; divide: number; amount: number }[] {
+  const groups = new Map<string, { item: ReceiptItem; share: number }[]>();
+  for (const s of shares) {
+    const i = s.item;
+    const like = JSON.stringify([i.name.trim().toLowerCase(), itemNotes(i), (i.extras ?? []).map((e) => extraName(e).toLowerCase()), [...i.assignedTo].sort()]);
+    groups.set(like, [...(groups.get(like) ?? []), s]);
+  }
+  return [...groups.values()].map((group) => {
+    const item = joinUnits(group.map((g) => g.item));
+    const units = group.reduce((sum, g) => sum + unitCount(g.item), 0);
+    const ways = Math.max(group[0].item.assignedTo.length, 1);
+    const g = gcd(units, ways);
+    return { key: group[0].item.id, item, qty: units / g, divide: ways / g, amount: money(group.reduce((sum, x) => sum + x.share, 0)) };
+  });
+}
+
 type ScannedItem = ParsedReceipt['items'][number];
 
 /** A number however it was sent: 2.5, "2.50", "$2.50", "1,234.50". Not a number at all comes back as 0. */

@@ -1,31 +1,24 @@
-import { PlusButton } from '@/components/design/CircleButtons';
-import { Avatar } from '@/components/Avatar';
 import { HomeTypeIcon } from '@/components/FigmaIcons';
 import { Stack, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Chevron, modalTitleStyle, Dropdown, DropdownRow, FieldLabel, Input, SearchInput, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
+import { Button, modalTitleStyle, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { AccountRows, FriendLabel, GuestRow, RAT_SEARCH_PLACEHOLDER, RatSearchNote, useAccountSearch, useGuestName, useSubmitRat } from '@/components/AccountMatches';
-import { PersonChip } from '@/components/PersonChip';
+import { RatsField } from '@/components/GroupEditFields';
 import { useSplitStore } from '@/store/useSplitStore';
-import { sortWithMeFirst } from '@/utils/sortPeople';
-import { lightHaptic, mediumHaptic } from '@/utils/haptics';
+import { mediumHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 
 export default function NewHomeScreen() {
   const router = useRouter();
-  const { addHome, friends, defaultCurrency } = useSplitStore();
+  const { addHome, defaultCurrency } = useSplitStore();
 
   const [name, setName] = useState('');
   const [members, setMembers] = useState<string[]>([]);
-  const [myName, setMyName] = useState('');
-  const [friendSearch, setFriendSearch] = useState('');
-  const [friendDropOpen, setFriendDropOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,29 +27,11 @@ export default function NewHomeScreen() {
         const stored = Platform.OS === 'web'
           ? localStorage.getItem('profile_username')
           : await AsyncStorage.getItem('profile_username');
-        if (stored) { setMyName(stored); setMembers([stored]); }
+        if (stored) setMembers([stored]);
       } catch {}
     };
     load();
   }, []);
-
-  const addMember = (n?: string) => {
-    const trimmed = (n ?? friendSearch).trim();
-    if (!trimmed || members.includes(trimmed)) return;
-    lightHaptic();
-    setMembers((prev) => [...prev, trimmed]);
-    setFriendSearch('');
-    setFriendDropOpen(false);
-  };
-
-  const q = friendSearch.toLowerCase().trim();
-  const filteredFriends = friends.filter(
-    (f) => !members.includes(f.name) && (q ? f.name.toLowerCase().includes(q) : true),
-  );
-  const accounts = useAccountSearch(friendSearch, members);
-  const guestName = useGuestName(friendSearch, members);
-  const { submit, notFound } = useSubmitRat(addMember);
-  const showDrop = friendDropOpen && (filteredFriends.length > 0 || accounts.length > 0 || !!guestName);
 
   const handleCreate = () => {
     if (!name.trim()) { setError('Home name is required'); return; }
@@ -95,54 +70,7 @@ export default function NewHomeScreen() {
         {/* -- Members -- */}
         <FieldLabel>HOUSEMATES</FieldLabel>
 
-        {members.length > 0 && (
-          <View style={s.peopleChips}>
-            {sortWithMeFirst(members, myName).map((m, i) => {
-              const isMe = myName && m === myName;
-              return (
-                <PersonChip
-                  key={m}
-                  name={isMe ? 'me' : m}
-                  index={i}
-                  selected
-                  removable
-                  onPress={() => { lightHaptic(); setMembers((prev) => prev.filter((x) => x !== m)); }}
-                />
-              );
-            })}
-          </View>
-        )}
-
-        <View style={{ position: 'relative', zIndex: showDrop ? 20 : 0, marginBottom: 12 }}>
-          <SearchInput
-            value={friendSearch}
-            onChangeText={(t) => { setFriendSearch(t); setFriendDropOpen(true); }}
-            onFocus={() => setFriendDropOpen(true)}
-            // Picking a row closes the list but leaves the field focused, so onFocus won't fire on the next tap.
-            onPressIn={() => setFriendDropOpen(true)}
-            onBlur={() => setTimeout(() => setFriendDropOpen(false), 150)}
-            placeholder={RAT_SEARCH_PLACEHOLDER}
-            autoCapitalize={friendSearch.startsWith('@') ? 'none' : 'words'}
-            autoCorrect={false}
-            onSubmitEditing={() => submit(friendSearch)}
-            returnKeyType="done"
-            trailing={friendSearch.trim() ? (
-              <PlusButton color={C.primary} onPress={() => submit(friendSearch)} />
-            ) : (
-              <Chevron open={friendDropOpen} onPress={() => setFriendDropOpen((o) => !o)} />
-            )}
-          />
-          <Dropdown mode="inline" visible={showDrop} position={{ top: 4 }} onClose={() => setFriendDropOpen(false)}>
-            {filteredFriends.map((f, i) => (
-              <DropdownRow key={f.id} icon={<Avatar name={f.name} index={i} size={24} />} onPress={() => addMember(f.name)}>
-                <FriendLabel friend={f} />
-              </DropdownRow>
-            ))}
-            <AccountRows accounts={accounts} onPick={addMember} />
-            <GuestRow name={guestName} onPick={addMember} />
-          </Dropdown>
-          <RatSearchNote query={friendSearch} notFound={notFound} names={members} />
-        </View>
+        <RatsField names={members} onChange={setMembers} />
 
         {error && <Text style={s.errorText}>{error}</Text>}
       </KeyboardAwareScrollView>
@@ -166,10 +94,6 @@ const s = StyleSheet.create({
   content: { paddingHorizontal: Spacing.screen, paddingVertical: 20, paddingTop: 16 },
 
   input: { marginBottom: 16 },
-
-  peopleChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
-
-  friendDropName: { ...Type.labelMedium, color: C.text },
 
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 8 },
 

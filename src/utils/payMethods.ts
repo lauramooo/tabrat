@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Linking } from 'react-native';
 import type { PayAppLogoId } from '@/components/FigmaIcons';
-import { getStorageItem } from '@/app/settings';
-import { DEFAULT_PAY_APP_KEY, PAYMENT_HANDLES_KEY } from '@/components/PayPreferences';
+import { DEFAULT_PAY_APP_KEY, getStorageItem, PAYMENT_HANDLES_KEY } from '@/app/settings';
 import { supabase } from '@/lib/supabase';
-import { syncUserId } from '@/lib/syncSession';
+import { onSyncUserIdChange, syncUserId } from '@/lib/syncSession';
 
 // Where someone likes to be paid, as the owes card on a bill shows it: their preferred app and their
 // handle on it. Each account uploads these with its profile (supabase/migrations/0020_pay_methods.sql);
@@ -59,11 +58,15 @@ function pickMethod(handles: Record<string, string> | null | undefined, preferre
   return app ? { app, name: NAMES[app], handle: handles![app] } : null;
 }
 
+/** The signed-in account, re-rendering when it changes: a receipt drawn before the session is restored (a web reload on a bill) looks up its rats once it is. */
+const useSignedInId = () => useSyncExternalStore(onSyncUserIdChange, () => syncUserId);
+
 /** The preferred way the linked account `userId` likes to be paid, or null (not linked, none set, or still loading). */
 export function usePayMethod(userId?: string | null): PayMethod | null {
   const [, bump] = useState(0);
+  const me = useSignedInId();
   useEffect(() => {
-    if (!userId || !syncUserId || fresh(userId)) return;
+    if (!userId || !me || fresh(userId)) return;
     let live = true;
     supabase.rpc('account_pay_methods', { ids: [userId] }).then(({ data, error }) => {
       if (error) return;
@@ -72,7 +75,7 @@ export function usePayMethod(userId?: string | null): PayMethod | null {
       if (live) bump((n) => n + 1);
     });
     return () => { live = false; };
-  }, [userId]);
+  }, [userId, me]);
   return userId ? cache.get(userId)?.method ?? null : null;
 }
 
@@ -96,10 +99,11 @@ export function useMyPayMethod(enabled: boolean): PayMethod | null {
 /** `usePayMethod` for several accounts at once (one lookup for the ones not cached), in the order given; null where there's no way to pay them. */
 export function usePayMethods(userIds: (string | null | undefined)[]): (PayMethod | null)[] {
   const [, bump] = useState(0);
+  const me = useSignedInId();
   const key = userIds.join('|');
   useEffect(() => {
     const need = [...new Set(userIds.filter((id): id is string => !!id && !fresh(id)))];
-    if (!need.length || !syncUserId) return;
+    if (!need.length || !me) return;
     let live = true;
     supabase.rpc('account_pay_methods', { ids: need }).then(({ data, error }) => {
       if (error) return;
@@ -112,6 +116,6 @@ export function usePayMethods(userIds: (string | null | undefined)[]): (PayMetho
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, me]);
   return userIds.map((id) => (id ? cache.get(id)?.method ?? null : null));
 }

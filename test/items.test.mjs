@@ -1,7 +1,7 @@
 // Add-ons: what a scan sends is made safe once, and a line bought several times splits into units that add back up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanScannedItem, extrasTotal, itemNoteLine, shareOut, splitIntoUnits, unitCount } from '@/utils/items';
+import { cleanScannedItem, extrasTotal, groupAlike, itemNoteLine, joinUnits, personLines, shareOut, splitIntoUnits, unitCount } from '@/utils/items';
 import { useSplitStore } from '@/store/useSplitStore';
 
 const sum = (list) => Math.round(list.reduce((s, n) => s + n, 0) * 100) / 100;
@@ -111,4 +111,60 @@ test('a rescan takes the receipt name only when the bill has none of its own', (
   useSplitStore.getState().setRestaurantName("Mia's birthday");
   scan([{ name: 'Soup', price: 5, quantity: 1 }], { restaurantName: 'Corner Cafe' });
   assert.equal(useSplitStore.getState().restaurantName, "Mia's birthday");
+});
+
+test('units split apart join back into the line they came from, to the cent', () => {
+  const line = { id: 'b', name: 'Burger', price: 28.01, quantity: 3, assignedTo: [], modifiers: ['medium'], extras: [{ id: 'x', name: 'add bacon', price: 4, quantity: 1, assignedTo: [] }] };
+  const units = splitIntoUnits(line).map((u, i) => ({ ...u, assignedTo: [`p${i}`] }));
+  const joined = joinUnits(units);
+  assert.equal(joined.quantity, 3);
+  assert.equal(joined.price, 28.01);
+  assert.equal(extrasTotal(joined), 4);
+  assert.equal(joined.id, units[0].id);
+  // Had by different people, the joined line is had by nobody in particular.
+  assert.deepEqual(joined.assignedTo, []);
+});
+
+test('the Items tab lists alike lines one after another as one, and keeps different ones apart', () => {
+  const item = (id, name, price, rest = {}) => ({ id, name, price, quantity: 1, assignedTo: [], ...rest });
+  const groups = groupAlike([
+    item('a', 'Taco', 3.34), item('b', 'taco ', 3.33), item('c', 'Taco', 3.33),
+    item('d', 'Taco', 3.33, { modifiers: ['no onion'] }),
+    item('e', 'Coke', 2), item('f', 'Taco', 3.33),
+    item('g', 'Rice', 1.5, { quantity: 1.5 }), item('h', 'Rice', 1.5, { quantity: 1.5 }),
+  ]);
+  assert.deepEqual(groups.map((g) => g.ids), [['a', 'b', 'c'], ['d'], ['e'], ['f'], ['g'], ['h']]);
+  assert.equal(groups[0].item.quantity, 3);
+  assert.equal(groups[0].item.price, 10);
+});
+
+test('joining lines on the bill keeps the total and the place', () => {
+  scan([{ name: 'Fries', price: 4, quantity: 1 }, { name: 'Burger', price: 30, quantity: 2 }, { name: 'Soda', price: 2, quantity: 1 }]);
+  const before = sum(billItems().map((i) => i.price));
+  const burger = billItems()[1];
+  useSplitStore.getState().splitItemQtyAssigned(burger.id, [['p1'], ['p2']]);
+  const ids = billItems().filter((i) => i.name === 'Burger').map((i) => i.id);
+  assert.equal(ids.length, 2);
+  useSplitStore.getState().joinItemUnits(ids);
+  assert.deepEqual(billItems().map((i) => `${i.name}×${i.quantity}`), ['Fries×1', 'Burger×2', 'Soda×1']);
+  assert.equal(sum(billItems().map((i) => i.price)), before);
+});
+
+test("a rat's receipt shows how much of each thing is theirs: ÷n only for one thing shared", () => {
+  const line = (name, price, quantity, extras) => ({ id: name, name, price, quantity, assignedTo: [], ...(extras ? { extras } : {}) });
+  const units = (item, who) => splitIntoUnits(item).map((u, i) => ({ ...u, assignedTo: who(i) }));
+  const shareOf = (item) => ({ item, share: Math.round((item.price / item.assignedTo.length) * 100) / 100 });
+  const mine = (items, me) => personLines(items.filter((i) => i.assignedTo.includes(me)).map(shareOf));
+  const show = (lines) => lines.map((l) => `${l.item.name} ×${l.qty} ÷${l.divide} ${l.amount}`);
+
+  // Three chickens, every one shared by all three: each rat had one chicken.
+  const chicken = units(line('Chicken', 36, 3), () => ['a', 'b', 'c']);
+  assert.deepEqual(show(mine(chicken, 'a')), ['Chicken ×1 ÷1 12']);
+  // Two margaritas one rat had alone, add-ons split to the odd cent: one line, ×2.
+  const marg = units(line('Margarita', 24.01, 2, [{ id: 'x', name: 'salt rim', price: 1.01, quantity: 1, assignedTo: [] }]), () => ['a']);
+  assert.deepEqual(show(mine(marg, 'a')), ['Margarita ×2 ÷1 24.01']);
+  // A dessert three shared.
+  assert.deepEqual(show(mine([{ ...line('Flan', 9, 1), assignedTo: ['a', 'b', 'c'] }], 'b')), ['Flan ×1 ÷3 3']);
+  // Two fries shared four ways is half of one.
+  assert.deepEqual(show(mine(units(line('Fries', 8, 2), () => ['a', 'b', 'c', 'd']), 'd')), ['Fries ×1 ÷2 2']);
 });
