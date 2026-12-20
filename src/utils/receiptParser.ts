@@ -123,7 +123,8 @@ export type StreamedItem = { name: string; price: number };
  */
 export async function readReceipt(
   base64Image: string,
-  o: { supabaseUrl: string; accessToken: string; job?: string; signal?: AbortSignal; onItems?: (items: StreamedItem[]) => void },
+  o: { supabaseUrl: string; accessToken: string; job?: string; signal?: AbortSignal; onItems?: (items: StreamedItem[]) => void;
+    /** The receipt's rows as read on the phone (`readReceiptRows`), sent with the photo when there are any. */ rows?: string },
 ): Promise<ScanResult> {
   // A long receipt that needs the stronger model can take half a minute or more, so this is only a
   // backstop against a hung request — generous enough never to cut off a real read.
@@ -142,7 +143,7 @@ export async function readReceipt(
       signal: controller.signal,
       method: 'POST',
       headers: { 'content-type': 'application/json', 'Authorization': `Bearer ${o.accessToken}` },
-      body: JSON.stringify({ image: base64Image, stream: true, ...(o.job ? { job: o.job } : {}) }),
+      body: JSON.stringify({ image: base64Image, stream: true, ...(o.job ? { job: o.job } : {}), ...(o.rows ? { rows: o.rows } : {}) }),
     }).catch(fail);
 
     if (!response.ok) {

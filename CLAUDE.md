@@ -31,8 +31,9 @@ an update; it must match the runtime of the builds you're updating (`eas update:
 
 `./test/run.sh` covers the places where a bug quietly leaves someone with the wrong number: the sync
 layer (`src/lib/outbox.ts` and the pull in `src/lib/authSync.ts`), a scanned line's add-ons and how a
-line splits into units (`src/utils/items.ts`), and the scan function's own reading rules
-(`supabase/functions/read-receipt/receipt.ts`). It runs on Node's own test runner with no extra
+line splits into units (`src/utils/items.ts`), the scan function's own reading rules
+(`supabase/functions/read-receipt/receipt.ts`), and how the phone's text reading becomes a receipt's
+rows (`src/utils/receiptLayout.ts`). It runs on Node's own test runner with no extra
 dependencies; `test/resolve-hooks.mjs` resolves the `@/` alias and stubs the React-Native-only
 modules, so what's under test is the real code. See `test/README.md`. Everything else is still
 checked by hand.
@@ -44,7 +45,7 @@ npx eas-cli build --platform ios --profile production --auto-submit   # new buil
 npx eas-cli update --channel production --environment production --message "…"  # JS-only fix → installed builds, no review
 ```
 
-`runtimeVersion` uses the `fingerprint` policy, so an update only reaches builds whose native code matches; anything touching native config (app.json ios/android settings, new native packages) needs a build. External TestFlight testers ("family and friends") only get a new build after it's added to that group in App Store Connect.
+`modules/` holds the app's own native code (autolinked; a change there is a native change). `runtimeVersion` uses the `fingerprint` policy, so an update only reaches builds whose native code matches; anything touching native config (app.json ios/android settings, new native packages) needs a build. External TestFlight testers ("family and friends") only get a new build after it's added to that group in App Store Connect.
 
 ## Architecture
 
@@ -79,6 +80,8 @@ The pull (`pullRemoteStateAndReplace` in `src/lib/authSync.ts`) flushes the outb
 - Every photo is read **twice at once** on `claude-haiku-5-5` (`readTwice`). Two reads that both add up and agree about the money are the answer. Anything else goes to `claude-sonnet-5-5`; a read that still can't be settled is handed over with `ok: false`, and the bill says to check it (`scanDoubt`).
 - The app starts the read at once and asks for the photo's tilt alongside it; a photo measured 3.5° or more off is read again turned level (`MIN_STRAIGHTEN_DEG`). Photos from the document scanner are already flat and skip this.
 - Each scan has an id (`scan_jobs`, migration 0022): the read finishes on the server even if the app is left, and coming back collects the answer (`collectScan`) rather than reading again.
+- In a build that has it, the phone reads the print itself first (`modules/receipt-text`, Apple's Vision, iOS only; `readReceiptRows`): `src/utils/receiptLayout.ts` turns the pieces into the receipt's rows and its exact tilt, the photo is turned level by that before it's sent, and the rows go with it (`rows` → `ROWS_NOTE`). The tilt question above is then skipped. Everything that uses the reader has a path without it (Expo Go, web, Android, older builds).
+- Leaving the app mid-scan writes the phone's push address onto the scan's row and coming back clears it (`src/utils/scanNotice.ts`, migration 0023); if it's there when the read finishes, the function sends one "Your receipt is ready" notification. iOS only until Android push is set up.
 - `receipt.ts` has no Deno or network code on purpose: `./test/run.sh` and the scan test set import that very file.
 
 **Before changing the prompt or the checks, run the scan test set** (`tools/scan-eval/`, see its README): real receipts with their right answers written down, scored per receipt. A prompt change that fixes one receipt and breaks another is the usual outcome of editing it by feel. `scan-receipt` is the previous function, still deployed for app versions that call it; don't edit it.

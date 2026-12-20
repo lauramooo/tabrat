@@ -18,10 +18,12 @@
 //   stream → server-sent events: {type:'items', items}, {type:'retry'}, {type:'result', receipt, ok, why}, {type:'error', message}
 //   else   → { receipt, ok, why }
 //
+// A streamed read whose app was left before it finished sends one notification when it's done — see `whereToTell`.
+//
 // Deploy: supabase functions deploy read-receipt
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import {
-  extractJson, FIRST_MODEL, itemsSoFar, MAX_TOKENS, readTwice, ROWS_NOTE, SYSTEM_PROMPT, TILT_PROMPT,
+  extractJson, FIRST_MODEL, isPushAddress, itemsSoFar, MAX_TOKENS, readTwice, ROWS_NOTE, scanNotice, SYSTEM_PROMPT, TILT_PROMPT,
   type ReadOutcome, type StreamedItem,
 } from './receipt.ts';
 
@@ -189,6 +191,31 @@ Deno.serve(async (req) => {
       return false;
     }
   };
+  // Where to send word that the read is done: the app writes its push address onto the row when it's
+  // left mid-scan and clears it on coming back (migration 0023). Looked up before the outcome is saved,
+  // while the row still says whether the scan was cancelled.
+  const whereToTell = async (): Promise<string | null> => {
+    if (!job) return null;
+    try {
+      const { data } = await jobs().select('status, push_token').eq('id', job).maybeSingle();
+      return data && data.status !== 'cancelled' && isPushAddress(data.push_token) ? data.push_token : null;
+    } catch {
+      return null;
+    }
+  };
+  const tell = async (to: string | null, outcome: ReadOutcome | null) => {
+    if (!to) return;
+    try {
+      const res = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ to, sound: 'default', ...scanNotice(outcome) }),
+      });
+      if (!res.ok) console.error('scan notice not sent', res.status);
+    } catch (e) {
+      console.error('scan notice not sent', e instanceof Error ? e.message : e);
+    }
+  };
   // Yesterday's answers are no use to anyone; clearing them here saves running a schedule for it.
   const tidy = async () => {
     if (!job) return;
@@ -217,11 +244,15 @@ Deno.serve(async (req) => {
           stopped,
         });
         console.log('read', settled.path, settled.ok ? 'ok' : settled.why);
+        const to = await whereToTell();
         await saveJob({ status: 'done', result: settled });
         send({ type: 'result', ...settled });
+        await tell(to, settled);
       } catch (e) {
+        const to = await whereToTell();
         await saveJob({ status: 'failed', error: failure(e) });
         send({ type: 'error', message: failure(e) });
+        await tell(to, null);
       } finally {
         await writer.close().catch(() => {});
         await tidy();
