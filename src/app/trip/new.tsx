@@ -13,7 +13,7 @@ import { CURRENCIES } from '@/constants/currencies';
 import type { PickedPhoto } from '@/components/PhotoSourceModal';
 import { TripPhotoButton } from '@/components/TripPhotoButton';
 import { saveTripPhoto } from '@/lib/accountPhotos';
-import { InputMetrics, Spacing } from '@/constants/spacing';
+import { InputMetrics, Spacing, Footer } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { sanitizeNumberInput, parseAmount } from '@/utils/calculator';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
@@ -169,5 +169,5 @@ const s = StyleSheet.create({
 
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 8 },
 
-  footer: { paddingHorizontal: Spacing.screen, paddingBottom: 8, paddingTop: 8 },
+  footer: { ...Footer },
 });

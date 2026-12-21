@@ -61,7 +61,9 @@ export async function pullReminders() {
     const joined = (r.kind === 'trip' ? trips : r.kind === 'home' ? homes : []).some((g) => g.id === r.item_id);
     logActivity({
       id: `rem:${r.id}`, kind: 'payment', tier: 'involves', target: joined ? activityTarget(r.kind, r.item_id) : undefined,
-      text: r.about === 'pay_info'
+      text: r.about === 'invite'
+        ? `${r.from_name} added you to ${r.item_name}`
+        : r.about === 'pay_info'
         ? `${r.from_name} asked how you like to be paid for ${r.item_name} (${fmt(r.amount, r.currency)}) — add it under Account → pay preferences`
         : `${r.from_name} reminded you to settle ${fmt(r.amount, r.currency)} for ${r.item_name}`,
     });

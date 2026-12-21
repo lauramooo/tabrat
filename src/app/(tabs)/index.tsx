@@ -11,9 +11,10 @@ import { BalanceCard, PREVIEW_BALANCE_SIDES, useBalancePreview } from '@/compone
 import { PressBtn } from '@/components/PressBtn';
 import { BillCard } from '@/components/BillCard';
 import { BellButton } from '@/components/BellButton';
+import { InvitePreview } from '@/components/InvitePreview';
 import { RemindModal } from '@/components/RemindModal';
 import { SettleDebtsModal } from '@/components/SettleDebtsModal';
-import { EmptyStateIcon, EyeIcon, HomePartyRatArt, HomeTypeIcon, PinIcon, SortIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { EmptyStateIcon, EnvelopeIcon, EyeIcon, HomePartyRatArt, HomeTypeIcon, PinIcon, SortIcon, TripTypeIcon } from '@/components/FigmaIcons';
 import { Card, SectionLabel } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
@@ -192,6 +193,7 @@ export default function HomeTab() {
   const { trips, bills, homes, total } = balances;
   const { owedToMe, iOwe } = useMyDebts(balances);
   const [sheet, setSheet] = useState<'remind' | 'settle' | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
   // Reminders other people sent show up on the bell without waiting for a restart.
   useFocusEffect(useCallback(() => { pullReminders(); }, []));
   const myName = useMyName();
@@ -224,6 +226,10 @@ export default function HomeTab() {
             {/* TEMPORARY: replays sign in and the two profile set-up pages (see utils/onboardingPreview.ts). */}
             <PressBtn onPress={() => { selectionHaptic(); openOnboardingPreview(); }} noShadow hitSlop={8} accessibilityLabel="Preview onboarding">
               <EyeIcon size={24} />
+            </PressBtn>
+            {/* TEMPORARY: walks through inviting a rat, notification included (see components/InvitePreview.tsx). */}
+            <PressBtn onPress={() => { selectionHaptic(); setInviteOpen(true); }} noShadow hitSlop={8} accessibilityLabel="Preview inviting a rat">
+              <EnvelopeIcon size={24} />
             </PressBtn>
             <BellButton count={badge} dot={dot} onPress={() => { selectionHaptic(); router.push('/activity' as any); }} />
           </View>
@@ -280,6 +286,7 @@ export default function HomeTab() {
 
       {sheet === 'remind' && <RemindModal debts={owedToMe} onClose={() => setSheet(null)} />}
       {sheet === 'settle' && <SettleDebtsModal debts={iOwe} onClose={() => setSheet(null)} />}
+      <InvitePreview visible={inviteOpen} onClose={() => setInviteOpen(false)} />
     </SafeAreaView>
   );
 }

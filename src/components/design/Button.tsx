@@ -110,6 +110,8 @@ export function Button({
       hitSlop={size === 'small' ? 6 : undefined}
       style={[
         container, sizeStyle,
+        // No label = an icon-only button: a circle, as tall as the pill.
+        !label ? { paddingHorizontal: 0, alignSelf: 'auto', width: size === 'small' ? SMALL_HEIGHT : BIG_HEIGHT } : null,
         borderWidth ? { borderWidth, borderColor } : null,
         { backgroundColor: bg },
         style,
@@ -118,14 +120,14 @@ export function Button({
       {!iconRight && iconEl}
       {/* The pill has a fixed height, so a label can't wrap or grow unbounded with the system text
           size — side-by-side buttons on a small screen spilled their labels outside the pill. */}
-      <Text
+      {!!label && <Text
         style={[baseTextStyle, { color: textColor, flexShrink: 1 }, bold && { fontFamily: 'Poppins_700Bold' }]}
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.7}
       >
         {toSentenceCase(label)}
-      </Text>
+      </Text>}
       {iconRight && iconEl}
     </PressBtn>
   );

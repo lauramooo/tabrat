@@ -8,7 +8,7 @@ import { ScissorIcon } from '@/components/FigmaIcons';
 import { useBillSplits } from '@/components/BillShareModal';
 import { BillHeader, BillSheet, BillSwipe, FlowSteps } from '@/components/FlowSteps';
 import { C } from '@/constants/colors';
-import { Spacing } from '@/constants/spacing';
+import { Spacing, Footer } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { chargesTotal, fmt } from '@/utils/calculator';
 import { lightHaptic, mediumHaptic } from '@/utils/haptics';
@@ -102,7 +102,7 @@ export default function PayScreen() {
       </KeyboardAwareScrollView>
 
       <View style={[st.footer, { flexDirection: 'row', gap: 10 }]}>
-        <Button variant="primary" size="big" label="Split" icon={<ScissorIcon color={C.text} size={ChevronSize.medium} />}
+        <Button variant="primary" size="big" label="Split" icon={<ScissorIcon color={C.text} />}
           onPress={() => { mediumHaptic(); router.replace('/summary'); }} disabled={!hasPayer} style={{ flex: 1 }} />
       </View>
       </BillSwipe>
@@ -126,5 +126,5 @@ export default function PayScreen() {
 const st = StyleSheet.create({
   scroll: { flex: 1 },
   content: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.xl, paddingBottom: 16 },
-  footer: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8, gap: 8 },
+  footer: { ...Footer, gap: 8 },
 });

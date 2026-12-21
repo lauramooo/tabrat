@@ -24,8 +24,10 @@ import { OnboardingScreen } from '@/components/OnboardingScreen';
 import { WelcomeScreen } from '@/components/WelcomeScreen';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { bootstrapAuthSync } from '@/lib/authSync';
+import { bootstrapAuthSync, refreshFromServer } from '@/lib/authSync';
+import { listenForNotifications, registerPush } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
+import { useSplitStore } from '@/store/useSplitStore';
 import { getStorageItem, setStorageItem } from '@/app/settings';
 import { setOnboardingPreviewListener } from '@/utils/onboardingPreview';
 
@@ -205,6 +207,29 @@ export default function RootLayout() {
       else router.replace('/');
     }
   }, [session, needsOnboarding, router]);
+
+  // Into the app proper: this phone is where your invites go (asked for permission here, not during
+  // sign-up), and a tapped invite opens what you were added to — read from the server first, since
+  // it's only just yours.
+  const inApp = introDone && !!session && needsOnboarding === false;
+  const userId = session?.user.id;
+  useEffect(() => {
+    if (!inApp) return;
+    registerPush();
+    return listenForNotifications(
+      () => { void refreshFromServer({ force: true }); },
+      async ({ kind, id }) => {
+        await refreshFromServer({ force: true });
+        if (kind === 'trip') router.push({ pathname: '/trip/[id]', params: { id } });
+        else if (kind === 'home') router.push({ pathname: '/home/[id]', params: { id } });
+        else {
+          const { history, loadSplit } = useSplitStore.getState();
+          const bill = history.find((r) => r.id === id);
+          if (bill) { loadSplit(bill, true); router.push('/summary'); }
+        }
+      },
+    );
+  }, [inApp, userId, router]);
 
   if (!fontsLoaded) return null;
   // The opening animation runs while the session is still being read, so nothing waits on it

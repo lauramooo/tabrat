@@ -8,7 +8,7 @@ import { WalletPaidIcon } from '@/components/FigmaIcons';
 import { PersonChip } from '@/components/PersonChip';
 import { RATS_HEAD, RATS_HEAD_GAP } from '@/components/RatBubbles';
 import { C } from '@/constants/colors';
-import { Spacing } from '@/constants/spacing';
+import { Spacing, Footer } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 
@@ -261,9 +261,9 @@ export default function AssignScreen() {
           <ScanReceiptButton />
           <View style={{ flex: 1 }}>
             {message ? (
-              <Button variant="primary" size="big" label="Pay anyway" icon={<WalletPaidIcon color={C.text} size={ChevronSize.medium} />} onPress={handleSplitForce} />
+              <Button variant="primary" size="big" label="Pay anyway" icon={<WalletPaidIcon color={C.text} byHeight />} onPress={handleSplitForce} />
             ) : (
-              <Button variant="primary" size="big" label="Pay" icon={<WalletPaidIcon color={C.text} size={ChevronSize.medium} />} onPress={handleSplit} />
+              <Button variant="primary" size="big" label="Pay" icon={<WalletPaidIcon color={C.text} byHeight />} onPress={handleSplit} />
             )}
           </View>
         </View>
@@ -297,7 +297,7 @@ const styles = StyleSheet.create({
   chipSep: { width: 1, alignSelf: 'stretch', backgroundColor: 'rgba(0,0,0,0.12)', marginHorizontal: 2 },
   splitNote: { ...Type.cardDesc, color: C.textSub, marginTop: HELPER_GAP - 10 },
 
-  footer: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8, gap: 8 },
+  footer: { ...Footer, gap: 8 },
   footerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
   errorText: { color: C.error, ...Type.cardDesc, textAlign: 'left', alignSelf: 'stretch' },
 });

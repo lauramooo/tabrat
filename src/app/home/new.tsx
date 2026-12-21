@@ -6,7 +6,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, modalTitleStyle, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
 import { C } from '@/constants/colors';
-import { Spacing } from '@/constants/spacing';
+import { Spacing, Footer } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { RatsField } from '@/components/GroupEditFields';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -97,5 +97,5 @@ const s = StyleSheet.create({
 
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 8 },
 
-  footer: { paddingHorizontal: Spacing.screen, paddingBottom: 8, paddingTop: 8 },
+  footer: { ...Footer },
 });
