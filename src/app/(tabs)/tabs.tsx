@@ -8,12 +8,12 @@ import {
   StyleSheet, View,
 } from 'react-native';
 import { ActionPill } from '@/components/ActionPill';
-import { AvatarStrip } from '@/components/AvatarStrip';
 import { BillCard } from '@/components/BillCard';
+import { GroupCard, homeMonthTotal, tripDates } from '@/components/GroupCard';
 import { Avatar } from '@/components/Avatar';
-import { BillTypeIcon, CalendarIcon, EmptyStateIcon, HomeTypeIcon, PinIcon, ReopenIcon, TrashIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { BillTypeIcon, CalendarIcon, EmptyStateIcon, PinIcon, ReopenIcon, TrashIcon } from '@/components/FigmaIcons';
 import { CheckMark } from '@/components/design/CircleButtons';
-import { Button, CloseButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditableTitle, FieldLabel, IconBadge, ItemBalanceCell, ItemCard, SearchInput, SectionLabel, ModalBackdrop } from '@/components/design';
+import { Button, CloseButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditableTitle, FieldLabel, IconBadge, SearchInput, SectionLabel, ModalBackdrop } from '@/components/design';
 import { JoinCodeModal } from '@/components/JoinCodeModal';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -361,9 +361,6 @@ function GroupRow({
 }) {
   const swipeRef = useRef<Swipeable>(null);
   const { swipeProps, guard } = useSwipeGuard(swipeRef);
-  const [bg, fg] = kind === 'trip' ? [C.tripBg, C.tripFg] : [C.homeBg, C.homeFg];
-  const Icon = kind === 'trip' ? TripTypeIcon : HomeTypeIcon;
-
   return (
     <Swipeable ref={swipeRef} {...swipeProps} overshootLeft={false} overshootRight={false}
       renderRightActions={(p) => (
@@ -384,14 +381,9 @@ function GroupRow({
         </View>
       )}
     >
-      <ItemCard
-        closed={isClosed}
-        badge={<IconBadge bg={bg} photoUri={photoUri}><Icon color={fg} size={16} /></IconBadge>}
-        meta={dates}
-        title={title}
-        sub={<AvatarStrip names={people} size={22} align="left" ringColor={C.card} />}
-        right={<ItemBalanceCell balance={balance} total={total} closed={isClosed} currency={balance?.currency} />}
-        pressBorderColor={bg}
+      <GroupCard
+        kind={kind} title={title} dates={dates} people={people} photoUri={photoUri}
+        balance={balance} total={total} closed={isClosed}
         onPress={guard(() => { selectionHaptic(); onPress(); })}
         onLongPress={onLongPress && (() => { lightHaptic(); onLongPress(); })}
       />
@@ -399,7 +391,6 @@ function GroupRow({
   );
 }
 
-const tripDates = (t: Trip) => (t.startDate ? fmtDateRange(t.startDate, t.endDate) : '');
 const dateMs = (s: string) => { const d = parseLocalDate(s); return isNaN(d.getTime()) ? 0 : d.getTime(); };
 
 // -- Main screen ---------------------------------------------------------------
@@ -458,13 +449,7 @@ export default function TabsScreen() {
   const openBills = wantBills ? standalone.filter((r) => r.status !== 'closed').map(billEntry) : [];
   const closedBills = wantBills ? standalone.filter((r) => r.status === 'closed').map(billEntry) : [];
 
-  const monthTotal = (homeId: string) => {
-    const now = new Date();
-    const key = `${now.getFullYear()}-${now.getMonth()}`;
-    return history
-      .filter((r) => r.homeId === homeId && `${new Date(r.date).getFullYear()}-${new Date(r.date).getMonth()}` === key)
-      .reduce((sum, r) => sum + r.total, 0);
-  };
+  const monthTotal = (homeId: string) => homeMonthTotal(history, homeId);
 
   // Groups: trips and homes together.
   const openGroups = !wantGroups ? [] : [

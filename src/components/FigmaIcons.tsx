@@ -374,11 +374,13 @@ export function TagIcon({ color = '#141B34', size = 21, weight }: { color?: stri
   );
 }
 
-export function ScissorIcon({ color = '#141B34', size = 19, weight }: { color?: string; size?: number; weight?: number }) {
+export function ScissorIcon({ color = '#141B34', size = 19, weight, filled = false, fillColor = '#FFFFFF' }: { color?: string; size?: number; weight?: number; filled?: boolean; fillColor?: string }) {
   const { width, height } = sizeFor(14, 14, size);
   const sw = lineWidth(weight, 14, size);
   return (
     <Svg width={width} height={height} viewBox="0 0 14 14" fill="none">
+      {/* The two finger holes, filled under every stroke. */}
+      {filled && <Path d="M0.649902 2.65393C0.649902 3.76065 1.54708 4.65783 2.65381 4.65783C3.76053 4.65783 4.65771 3.76065 4.65771 2.65393C4.65771 1.54721 3.76053 0.650024 2.65381 0.650024C1.54708 0.650024 0.649902 1.54721 0.649902 2.65393ZM0.649902 10.6696C0.649902 11.7763 1.54708 12.6735 2.65381 12.6735C3.76053 12.6735 4.65771 11.7763 4.65771 10.6696C4.65771 9.5628 3.76053 8.66565 2.65381 8.66565C1.54708 8.66565 0.649902 9.5628 0.649902 10.6696Z" fill={fillColor} />}
       <Path d="M0.649902 2.65393C0.649902 3.76065 1.54708 4.65783 2.65381 4.65783C3.76053 4.65783 4.65771 3.76065 4.65771 2.65393C4.65771 1.54721 3.76053 0.650024 2.65381 0.650024C1.54708 0.650024 0.649902 1.54721 0.649902 2.65393Z" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
       <Path d="M4.65796 3.98987L12.6736 11.3375" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
       <Path d="M4.65754 9.33362L7.32959 6.66174M0.649902 10.6696C0.649902 11.7763 1.54708 12.6735 2.65381 12.6735C3.76053 12.6735 4.65771 11.7763 4.65771 10.6696C4.65771 9.5628 3.76053 8.66565 2.65381 8.66565C1.54708 8.66565 0.649902 9.5628 0.649902 10.6696Z" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
@@ -715,6 +717,17 @@ export function EyeIcon({ color = '#141B34', size = 17 }: { color?: string; size
   );
 }
 
+/** PLACEHOLDER, drawn by hand to sit with the others until the real one is exported from Figma: swap the paths here and every use follows. */
+export function EnvelopeIcon({ color = '#141B34', size = 17 }: { color?: string; size?: number }) {
+  const { width, height, sw } = sizeFor(16, 12, size);
+  return (
+    <Svg width={width} height={height} viewBox="0 0 16 12" fill="none">
+      <Path d="M3.2 0.65H12.8C14.0 0.65 15.35 1.3 15.35 3.1V8.9C15.35 10.7 14.0 11.35 12.8 11.35H3.2C2.0 11.35 0.65 10.7 0.65 8.9V3.1C0.65 1.3 2.0 0.65 3.2 0.65Z" stroke={color} strokeWidth={sw} strokeLinejoin="round" />
+      <Path d="M1.2 2.6L6.9 6.7C7.55 7.15 8.45 7.15 9.1 6.7L14.8 2.6" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
 export function GoogleLogoIcon({ color = '#141B34', size = 15 }: { color?: string; size?: number }) {
   const { width, height, sw } = sizeFor(15, 15, size);
   return (
@@ -736,11 +749,11 @@ export function AppleLogoIcon({ color = '#141B34', size = 16 }: { color?: string
 }
 
 // Empty-state sticker face — replaces plain "??" text across every "nothing here yet" screen.
-export function EmptyStateIcon({ color = '#141B34', size = 52 }: { color?: string; size?: number }) {
+export function EmptyStateIcon({ color = '#141B34', size = 52, fill }: { color?: string; size?: number; fill?: string }) {
   const { width, height, sw } = sizeFor(15, 15, size);
   return (
     <Svg width={width} height={height} viewBox="0 0 15 15" fill="none">
-      <Path d="M0.649902 7.87225V6.4278C0.649902 3.70413 0.649902 2.3423 1.49604 1.49616C2.34218 0.650024 3.70401 0.650024 6.42768 0.650024H7.64556C8.8264 0.650024 9.41681 0.650024 9.94772 0.869934C10.4786 1.08984 10.8961 1.50733 11.7311 2.34232L11.9577 2.56887C12.7926 3.40384 13.2101 3.82133 13.43 4.35222C13.6499 4.88311 13.6499 5.47352 13.6499 6.65436V7.87225C13.6499 10.5959 13.6499 11.9578 12.8037 12.8039C11.9577 13.65 10.5958 13.65 7.87212 13.65H6.42768C3.70401 13.65 2.34218 13.65 1.49604 12.8039C0.649902 11.9578 0.649902 10.5959 0.649902 7.87225Z" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+      <Path fill={fill} d="M0.649902 7.87225V6.4278C0.649902 3.70413 0.649902 2.3423 1.49604 1.49616C2.34218 0.650024 3.70401 0.650024 6.42768 0.650024H7.64556C8.8264 0.650024 9.41681 0.650024 9.94772 0.869934C10.4786 1.08984 10.8961 1.50733 11.7311 2.34232L11.9577 2.56887C12.7926 3.40384 13.2101 3.82133 13.43 4.35222C13.6499 4.88311 13.6499 5.47352 13.6499 6.65436V7.87225C13.6499 10.5959 13.6499 11.9578 12.8037 12.8039C11.9577 13.65 10.5958 13.65 7.87212 13.65H6.42768C3.70401 13.65 2.34218 13.65 1.49604 12.8039C0.649902 11.9578 0.649902 10.5959 0.649902 7.87225Z" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
       <Path d="M9.31665 1.01123C9.31665 2.70526 9.31665 3.55227 9.76436 4.13577C9.87962 4.28599 10.0141 4.42045 10.1643 4.53572C10.7478 4.98345 11.5948 4.98345 13.2889 4.98345" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
       <Path d="M8.95543 10.0389C8.46085 10.4908 7.83303 10.7611 7.14988 10.7611C6.46673 10.7611 5.8389 10.4908 5.34432 10.0389M4.44154 7.2403V7.33058M9.85821 7.24081V7.33109M4.6221 7.33058C4.6221 7.43032 4.54126 7.51114 4.44154 7.51114C4.34182 7.51114 4.26099 7.43032 4.26099 7.33058C4.26099 7.23084 4.34182 7.15002 4.44154 7.15002C4.54126 7.15002 4.6221 7.23084 4.6221 7.33058ZM10.0388 7.33109C10.0388 7.43075 9.95795 7.51164 9.85821 7.51164C9.75847 7.51164 9.67765 7.43075 9.67765 7.33109C9.67765 7.23135 9.75847 7.15053 9.85821 7.15053C9.95795 7.15053 10.0388 7.23135 10.0388 7.33109Z" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
@@ -775,9 +788,10 @@ const WALLET_CARD_PATH = 'M3.16455 6.0981V9.86984C3.16455 11.4503 3.16455 12.240
 
 /** `filled` fills the card in the hand with `fillColor`, leaving the outline in `color`. */
 export function WalletPaidIcon({
-  color = '#141B34', size = 20, filled = false, fillColor = '#B6CAEE',
-}: { color?: string; size?: number; filled?: boolean; fillColor?: string }) {
-  const { width, height, sw } = sizeFor(19, 14, size);
+  color = '#141B34', size = 20, filled = false, fillColor = '#B6CAEE', byHeight = false,
+}: { color?: string; size?: number; filled?: boolean; fillColor?: string; /** `size` is the icon's height, not its width: sits level with square icons beside it (in a button). */ byHeight?: boolean }) {
+  const scale = byHeight ? size / 14 : size / 19;
+  const { width, height, sw } = { width: 19 * scale, height: 14 * scale, sw: STROKE / scale };
   return (
     <Svg width={width} height={height} viewBox="0 0 19 14" fill="none">
       {/* The fill goes under every stroke: filled in place — fourth of five — it covered the

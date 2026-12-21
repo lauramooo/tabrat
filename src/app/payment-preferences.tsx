@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, DROPDOWN_REVEAL, KeyboardAwareScrollView } from '@/components/design';
 import { PayPreferencesFields, usePayPreferences } from '@/components/PayPreferences';
 import { C } from '@/constants/colors';
-import { Spacing } from '@/constants/spacing';
+import { Spacing, Footer } from '@/constants/spacing';
 import { mediumHaptic } from '@/utils/haptics';
 
 // Payment preferences, from the Account tab: the same fields as onboarding's second page, laid out
@@ -47,5 +47,5 @@ export default function PaymentPreferencesScreen() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
   content: { paddingHorizontal: Spacing.screen, paddingVertical: 20, paddingTop: 16 },
-  footer: { paddingHorizontal: Spacing.screen, paddingBottom: 8, paddingTop: 8 },
+  footer: { ...Footer },
 });

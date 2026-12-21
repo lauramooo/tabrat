@@ -6,6 +6,7 @@ import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { errorMessage } from '@/utils/errors';
 import { mediumHaptic } from '@/utils/haptics';
+import { previewByCode, type JoinPreview } from '@/lib/sync';
 import { useRedeemJoinCode } from '@/utils/useRedeemJoinCode';
 import { Text } from '@/components/design/Text';
 
@@ -13,33 +14,62 @@ export const JOIN_CODE_LENGTH = 6;
 
 /**
  * A tab code being typed and redeemed: it jumps straight to what was joined, then calls `onDone`.
- * The + menu's Join a tab card and the Tabs page's pop-up below both use it, so there's one join flow.
+ * The + menu's Join a tab pill and the Tabs page's pop-up below both use it, so there's one join flow.
+ * `clearOnError`: a code that doesn't work is wiped from the field, ready for another.
+ * `confirm`: a code that works doesn't join at once — `found` says what it opens, and `accept` joins or
+ * `cancel` backs out (the caller shows the question).
  */
-export function useJoinCode(onDone: () => void) {
+export function useJoinCode(onDone: () => void, { clearOnError = false, confirm = false } = {}) {
   const redeem = useRedeemJoinCode();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [found, setFound] = useState<(JoinPreview & { code: string }) | null>(null);
+
+  // Only a code the server says is wrong is "Invalid code"; a request that never got an answer (offline, the
+  // lookup missing on the server) says so instead of blaming a code that may be fine.
+  const fail = (e: unknown) => {
+    setError(/invalid/i.test(errorMessage(e, '')) ? 'Invalid code' : "Couldn't check the code");
+    if (clearOnError) setCode('');
+  };
+  const redeemNow = async (value: string) => {
+    await redeem(value);
+    mediumHaptic();
+    setCode('');
+    setFound(null);
+    onDone();
+  };
 
   const join = async (value = code) => {
     if (!value.trim() || loading) return;
     setError(null);
     setLoading(true);
     try {
-      await redeem(value);
-      mediumHaptic();
-      setCode('');
-      onDone();
+      if (confirm) setFound({ ...(await previewByCode(value.trim())), code: value.trim() });
+      else await redeemNow(value);
     } catch (e) {
-      setError(errorMessage(e, 'Invalid tab code'));
+      fail(e);
     } finally {
       setLoading(false);
     }
   };
+  const accept = async () => {
+    if (!found || loading) return;
+    setLoading(true);
+    try {
+      await redeemNow(found.code);
+    } catch (e) {
+      setFound(null);
+      fail(e);
+    } finally {
+      setLoading(false);
+    }
+  };
+  const cancel = () => { setFound(null); setCode(''); };
   // Digits only; a mistyped code's error clears as soon as it's changed.
   const onChangeText = (t: string) => { setCode(t.replace(/\D/g, '')); setError(null); };
 
-  return { code, onChangeText, error, loading, join };
+  return { code, onChangeText, error, loading, join, found, accept, cancel };
 }
 
 export function JoinCodeForm({ onDone }: { onDone: () => void }) {

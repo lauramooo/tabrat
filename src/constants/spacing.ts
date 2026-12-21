@@ -28,3 +28,6 @@ export const InputMetrics = {
   // The widest a stack of fields gets (sign in/up, profile set-up), centred on the page.
   formWidth: 340,
 } as const;
+
+/** The strip under a page's content that holds its big buttons: one inset and one distance from the bottom, so they sit at the same height on every page. */
+export const Footer = { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: Spacing.sm } as const;

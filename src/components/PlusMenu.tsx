@@ -1,21 +1,22 @@
 import { useRouter } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Image, Keyboard, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, Image, Keyboard, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CHEESE, CHEESE_RATIO } from '@/components/AppTitle';
 import { BillTypeIcon, EmptyStateIcon, PlusIcon, ScanIcon } from '@/components/FigmaIcons';
+import { FoundTabCard, JoinPreviewCard } from '@/components/FoundTabCard';
 import { JOIN_CODE_LENGTH, useJoinCode } from '@/components/JoinCodeModal';
 import { PressBtn } from '@/components/PressBtn';
 import {
-  Button, IconBadge, Input, ItemCaption, ItemCard, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
+  Button, Card, CenteredModal, CheckMark, ConfirmModal, Input, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
 } from '@/components/design';
-import { Text } from '@/components/design/Text';
+import { Text, TextInput } from '@/components/design/Text';
 import { C } from '@/constants/colors';
-import { InputMetrics, Radius, Spacing } from '@/constants/spacing';
+import { Radius, SMALL_HEIGHT, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
-import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
+import { errorHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { parseJoinCode } from '@/utils/joinCode';
 import { useKeyboardOverlap } from '@/utils/keyboard';
 
@@ -32,17 +33,22 @@ export const fabCircleStyle = {
 } as const;
 const ICON_SIZE = 18;
 
-const ROLL_MS = 420;
-// How far along (eased) the rolling button swaps its icon: just before it lands, while it's still turning.
-const SWAP_AT = 0.95;
+// The pills' widest, and how far they sit above the + button.
+const PILL_WIDTH = 300;
+const PILL_GAP = Spacing.md;
+// Every pill's height: the scan button (the tallest thing in one, the height of the app's small buttons) and a little room round it.
+const PILL_HEIGHT = SMALL_HEIGHT + Spacing.xs * 2;
+const PILL_ICON = 16;
+// How long the pills take to go: the last one's start (2 × 60) and its own 90 + 200.
+const DROP_MS = 120 + 290;
 
-type Roll = { from: Point; to: Point; opening: boolean };
+type Mode = 'menu' | 'scan';
 
 /**
- * The + button's menu: the page dims and a sheet rises from the bottom (like a group's Add expense) with
- * Split a bill, Start a group and Join a tab. As it rises, the black + rolls from the tab bar into the
- * join card's scan button, turning into the scan icon just before it lands; closing rolls it back.
- * `from` is the + button's centre on screen.
+ * The + button's menu: the page dims and three pills float up above the button — Split a bill, Create a
+ * group and Join a tab (purple, with the cheese and the code field in it). The + turns into an X where it
+ * is, which closes the menu. The scan button in the join pill turns a sheet into a QR scanner. `from` is
+ * the + button's centre on screen.
  */
 export function PlusMenu({ from, onClose }: { from: Point; onClose: () => void }) {
   const router = useRouter();
@@ -50,149 +56,190 @@ export function PlusMenu({ from, onClose }: { from: Point; onClose: () => void }
   const win = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const overlap = useKeyboardOverlap();
-  const { enter, close: drop } = useSheetRise();
+  const [mode, setMode] = useState<Mode>('menu');
+  const { enter, close: drop } = useSheetRise(mode !== 'menu');
   const rise = enter.interpolate({ inputRange: [0, 1], outputRange: [win.height, 0] });
 
-  // Where the scan button sits once the sheet is up: the last thing in the last card, at its right end,
-  // inside the sheet's and the card's padding. This is the estimate the roll heads for if the real spot
-  // can't be measured; once the button is laid out (with the sheet still below the screen) its true
-  // spot — its place in the sheet plus where the sheet will come to rest — replaces it, so the ball
-  // lands exactly on the button, with nothing to jump.
-  const slot: Point = {
-    x: win.width - Spacing.xl - Spacing.md - R,
-    y: win.height - insets.bottom - Spacing.xl - Spacing.md - InputMetrics.height / 2,
-  };
-  const [roll] = useState(() => new Animated.Value(0));
-  // Set while the button is rolling; the scan button itself is hidden till it lands.
-  const [rolling, setRolling] = useState<Roll | null>(() => ({ from, to: slot, opening: true }));
-  const runRoll = (then: () => void) => {
-    roll.setValue(0);
-    Animated.timing(roll, { toValue: 1, duration: ROLL_MS, easing: Easing.inOut(Easing.quad), useNativeDriver: true })
-      .start(then);
-  };
-  const startRoll = (r: Roll, then: () => void) => { fixX.setValue(0); fixY.setValue(0); setRolling(r); runRoll(then); };
-  // Rolling in from the start (`rolling` begins set), so the scan button never shows before it lands.
-  // It sets off at once, toward the estimate, so nothing waits on a measurement; the real spot, once
-  // measured, quietly replaces the estimate while it's under way.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => runRoll(() => setRolling(null)), []);
-  const sheetRef = useRef<View>(null);
-  const [fixX] = useState(() => new Animated.Value(0));
-  const [fixY] = useState(() => new Animated.Value(0));
-  const measureSlot = () => {
-    const sheet = sheetRef.current, scan = scanRef.current;
-    if (!sheet || !scan) return;
-    // Measured against the sheet, not the screen, so the sheet's rise (still under way) doesn't matter.
-    scan.measureLayout(sheet as any, (x, y, w, h) => {
-      sheet.measure((_x, _y, _w, sheetH) => {
-        // How far the real spot is from the estimate; the ball takes it up in step with its progress.
-        // Set on a native-driven value, so nothing re-renders (or re-wires the animation) mid-roll.
-        if (closing.current) return;
-        fixX.setValue(x + w / 2 - slot.x);
-        fixY.setValue(win.height - sheetH + y + h / 2 - slot.y);
-      });
-    }, () => {});
-  };
+  // 0 → 1: the page dims and the pills appear; it stays up while a sheet is over it.
+  const [fade] = useState(() => new Animated.Value(0));
+  const fadeTo = (toValue: number, duration: number) =>
+    Animated.timing(fade, { toValue, duration, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
 
-  const scanRef = useRef<View>(null);
+  // 0 → 1: the + turns a quarter turn into an X as the menu opens, and back as it closes.
+  const [turn] = useState(() => new Animated.Value(0));
+  const turnTo = (toValue: number, duration: number) =>
+    Animated.timing(turn, { toValue, duration, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  // The pills rise one after another, the Join a tab pill (nearest the +) first, each springing a little past
+  // its place and settling back.
+  const [pop] = useState(() => [0, 1, 2].map(() => new Animated.Value(0)));
+  useEffect(() => { fadeTo(1, 200); turnTo(1, 260); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // They come up whenever the menu is showing: on opening, and again on coming back from the scanner.
+  useEffect(() => {
+    if (mode !== 'menu') return;
+    const rise = Animated.stagger(60, pop.map((v) => Animated.spring(v, { toValue: 1, speed: 14, bounciness: 14, useNativeDriver: true })));
+    rise.start();
+    return () => rise.stop();
+  }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The way they came up, backwards: the top pill first, each pulled up a touch (where the spring overshot) and then
+  // dropping away to below the screen.
+  const dropPills = (then: () => void) =>
+    Animated.stagger(60, [...pop].reverse().map((v) => Animated.sequence([
+      Animated.timing(v, { toValue: 1.1, duration: 90, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(v, { toValue: 0, duration: 200, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
+    ]))).start(then);
+
   const closing = useRef(false);
-  // The sheet drops and the button rolls back from wherever it is now (lifted by the keyboard or not).
+  const codeRef = useRef<TextInput>(null);
+  // The menu fades as the X turns back into the +; a sheet drops.
   const close = () => {
     if (closing.current) return;
     closing.current = true;
     Keyboard.dismiss();
-    const back = (at: Point) => { drop(() => {}); startRoll({ from: at, to: from, opening: false }, onClose); };
-    if (scanRef.current) scanRef.current.measureInWindow((x, y, w, h) => back({ x: x + w / 2, y: y + h / 2 }));
-    else back(slot);
+    fadeTo(0, DROP_MS);
+    if (mode === 'menu') {
+      // Top pill first: the way they came up, backwards.
+      turnTo(0, DROP_MS);
+      dropPills(onClose);
+    } else drop(onClose);
   };
-  // Off to another screen, which covers the tab bar: no need to roll back.
+  // Off to another screen, which covers the tab bar: no need to animate out.
   const leave = (go: () => void) => { closing.current = true; onClose(); go(); };
 
-  const join = useJoinCode(() => leave(() => {}));
-  // The scan button turns the sheet into a QR scanner in place; Type a code instead turns it back.
-  const [scanning, setScanning] = useState(false);
+  // With the code field's keyboard up, the pills ride above it. Taken straight from the keyboard's own frame and
+  // moved with a plain transform (no layout change), so they sit exactly PILL_GAP above it however it arrives.
+  const [lift] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const to = (y: number, duration: number) =>
+      Animated.timing(lift, { toValue: y, duration, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    const show = Keyboard.addListener('keyboardWillChangeFrame', (e) => {
+      if (closing.current) return;
+      const kb = Math.max(0, win.height - e.endCoordinates.screenY);
+      to(-Math.max(0, kb + PILL_GAP - (win.height - from.y + R + PILL_GAP)), e.duration || 250);
+    });
+    const hide = Keyboard.addListener('keyboardWillHide', (e) => { if (!closing.current) to(0, e.duration || 250); });
+    return () => { show.remove(); hide.remove(); };
+  }, [win.height, from.y]); // eslint-disable-line react-hooks/exhaustive-deps
+  const join = useJoinCode(() => leave(() => {}), { clearOnError: true, confirm: true });
+  // A wrong code shakes the pill side to side, the way a wrong passcode does.
+  const [shake] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (!join.error) return;
+    errorHaptic();
+    Animated.sequence([10, -10, 8, -8, 4, -4, 0].map((x) =>
+      Animated.timing(shake, { toValue: x, duration: 55, easing: Easing.linear, useNativeDriver: true }))).start();
+  }, [join.error]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Back from the scanner: the pills again, and the sheet rises from the bottom next time.
+  const backToMenu = () => { selectionHaptic(); enter.setValue(0); pop.forEach((v) => v.setValue(0)); setMode('menu'); };
+  // Off to the scanner: the pills leave the way they do on closing, then its sheet rises.
+  const openScanner = () => { selectionHaptic(); Keyboard.dismiss(); dropPills(() => setMode('scan')); };
 
-  const ball = rolling && (() => {
-    const dx = rolling.to.x - rolling.from.x, dy = rolling.to.y - rolling.from.y;
-    // Rolling without slipping: it turns its travel over its radius, rounded to a quarter turn so the +
-    // (the same every quarter turn) is level at the tab bar end and the scan icon upright at the other.
-    const quarters = Math.max(1, Math.round(Math.hypot(dx, dy) / R / (Math.PI / 2)));
-    const turn = quarters * (Math.PI / 2) * (dx >= 0 ? 1 : -1);
-    const [r0, r1] = rolling.opening ? [-turn, 0] : [0, turn];
-    const first = roll.interpolate({ inputRange: [SWAP_AT - 0.001, SWAP_AT], outputRange: [1, 0], extrapolate: 'clamp' });
-    const second = roll.interpolate({ inputRange: [SWAP_AT - 0.001, SWAP_AT], outputRange: [0, 1], extrapolate: 'clamp' });
-    const plus = <PlusIcon color={C.white} size={ICON_SIZE} />;
-    const scan = <ScanIcon color={C.white} size={ICON_SIZE} />;
-    return (
-      <Animated.View pointerEvents="none" style={[fabCircleStyle, s.ball, {
-        left: rolling.from.x - R, top: rolling.from.y - R,
-        transform: [
-          { translateX: Animated.add(roll.interpolate({ inputRange: [0, 1], outputRange: [0, dx] }), Animated.multiply(roll, fixX)) },
-          { translateY: Animated.add(roll.interpolate({ inputRange: [0, 1], outputRange: [0, dy] }), Animated.multiply(roll, fixY)) },
-          { rotate: roll.interpolate({ inputRange: [0, 1], outputRange: [`${r0}rad`, `${r1}rad`] }) },
-        ],
-      }]}>
-        <Animated.View style={[s.icon, { opacity: first }]}>{rolling.opening ? plus : scan}</Animated.View>
-        <Animated.View style={[s.icon, { opacity: second }]}>{rolling.opening ? scan : plus}</Animated.View>
-      </Animated.View>
-    );
-  })();
+  // What a code opens, as a sentence: "Maple St is a home from Sam."
+  const joinBody = join.found
+    ? `${join.found.name || 'It'} is a ${join.found.kind}${join.found.ownerName ? ` from ${join.found.ownerName}` : ''}.`
+    : '';
+  const pillWidth = Math.min(PILL_WIDTH, win.width - Spacing.screen * 2);
+  const pillBottom = win.height - from.y + R + PILL_GAP;
 
   return (
-    <Modal visible transparent animationType="none" onRequestClose={scanning ? () => setScanning(false) : close}>
+    <Modal visible transparent animationType="none" onRequestClose={mode === 'scan' ? backToMenu : close}>
       <View style={s.fill}>
         <ModalBackdrop style={s.backdrop} onPress={() => {}} lift={false}>
-          {/* Closing is the dim layer's job, a sibling behind the sheet, so a tap inside the sheet doesn't close it. */}
+          {/* Closing is the dim layer's job, a sibling behind the pills and the sheet, so a tap on them doesn't close it. */}
           <Pressable style={StyleSheet.absoluteFill} onPress={close}>
-            <Animated.View style={[StyleSheet.absoluteFill, s.dim, { opacity: enter }]} />
+            <Animated.View style={[StyleSheet.absoluteFill, s.dim, { opacity: fade }]} />
           </Pressable>
-          <Animated.View ref={sheetRef as any} collapsable={false} style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom), transform: [{ translateY: rise }] }]}>
-            <ModalHeaderRow title={<Text style={modalTitleStyle}>{scanning ? 'Join a tab' : 'What do you want to do?'}</Text>} onClose={close} />
-            {scanning ? (
-              <JoinScanner join={join} onTypeCode={() => { selectionHaptic(); setScanning(false); }} />
-            ) : (
-            <View style={s.cards}>
-              <ItemCard title="Split a bill" sub={<ItemCaption>Scan or type a receipt</ItemCaption>}
-                badge={<IconBadge bg={C.billBg}><BillTypeIcon color={C.billFg} size={16} /></IconBadge>}
-                pressBorderColor={C.billBg}
-                onPress={() => leave(() => { mediumHaptic(); reset(); router.push('/review'); })} />
-              <ItemCard title="Start a group" sub={<ItemCaption>Trips, homes, anything shared</ItemCaption>}
-                badge={<IconBadge bg={C.tripBg}><EmptyStateIcon color={C.tripFg} size={16} /></IconBadge>}
-                pressBorderColor={C.tripBg}
-                onPress={() => leave(() => { selectionHaptic(); router.push('/trip/new' as any); })} />
-              <ItemCard title="Join a tab" style={s.joinCard} pressBorderColor={C.purpleBg}
-                sub={<ItemCaption lines={2}>{join.loading ? 'Joining…' : 'Got invited? Enter the code or scan it'}</ItemCaption>}
-                badge={<IconBadge bg={C.purpleBg}><Image source={CHEESE} resizeMode="contain" style={s.cheese} /></IconBadge>}
-                below={<>
-                  {!!join.error && <Text style={s.error}>{join.error}</Text>}
-                  <View style={s.codeRow}>
-                    <View style={s.fill}>
-                      <Input outlined value={join.code} placeholder="6-digit code" keyboardType="number-pad"
-                        autoCorrect={false} maxLength={JOIN_CODE_LENGTH} editable={!join.loading}
-                        onChangeText={(t) => {
-                          join.onChangeText(t);
-                          // Joins as soon as the whole code is in: there's no Join button, the scan button sits there.
-                          const digits = t.replace(/\D/g, '');
-                          if (digits.length === JOIN_CODE_LENGTH) join.join(digits);
-                        }}
-                        onSubmitEditing={() => join.join()} />
-                    </View>
-                    {/* Hidden while the + is rolling in or out: the rolling one stands in for it. */}
-                    <View ref={scanRef} collapsable={false} style={rolling && s.hidden} onLayout={measureSlot}>
-                      <PressBtn style={fabCircleStyle} activeOpacity={0.85} accessibilityLabel="Scan a tab's code"
-                        onPress={() => { selectionHaptic(); Keyboard.dismiss(); setScanning(true); }}>
-                        <ScanIcon color={C.white} size={ICON_SIZE} />
-                      </PressBtn>
-                    </View>
-                  </View>
-                </>} />
-            </View>
-            )}
-          </Animated.View>
+          {mode === 'menu' ? (
+            <Animated.View style={[s.pills, { right: Spacing.screen, width: pillWidth, bottom: pillBottom, transform: [{ translateY: lift }] }]}>
+              <Rise v={pop[2]} style={s.riseEnd}><Pill label="Split a bill" pressBorderColor={C.billBg}
+                icon={<BillTypeIcon color={C.text} fill={C.billBg} size={PILL_ICON} />}
+                onPress={() => leave(() => { mediumHaptic(); reset(); router.push('/review'); })} /></Rise>
+              <Rise v={pop[1]} style={s.riseEnd}><Pill label="Create a group" pressBorderColor={C.tripBg}
+                icon={<EmptyStateIcon color={C.text} fill={C.tripBg} size={PILL_ICON} />}
+                onPress={() => leave(() => { selectionHaptic(); router.push('/trip/new' as any); })} /></Rise>
+              {/* The code field is in the pill, with the scan button at its end. */}
+              <Rise v={pop[0]} style={s.riseFull}><Animated.View style={{ transform: [{ translateX: shake }] }}><Card padding={Spacing.xs} radius={Radius.pill} style={[s.pill, s.joinPill]}>
+                <Image source={CHEESE} resizeMode="contain" style={s.cheese} />
+                <Text style={s.pillTitle} numberOfLines={1}>Join a tab</Text>
+                {/* A wrong code is wiped and says so here, in the field's own place. */}
+                <Input ref={codeRef} value={join.code} placeholder={join.loading ? 'Joining…' : join.error ?? 'enter code'}
+                  placeholderTextColor={join.error ? C.error : undefined} keyboardType="number-pad"
+                  autoCorrect={false} maxLength={JOIN_CODE_LENGTH} editable={!join.loading}
+                  style={s.codeInput}
+                  // Back into the field after a wrong code: the "Invalid code" goes.
+                  onFocus={() => { if (join.error) join.onChangeText(''); }}
+                  onChangeText={(t) => {
+                    join.onChangeText(t);
+                    // Joins as soon as the whole code is in: there's no Join button, the scan button sits there.
+                    const digits = t.replace(/\D/g, '');
+                    if (digits.length === JOIN_CODE_LENGTH) join.join(digits);
+                  }}
+                  onSubmitEditing={() => join.join()} />
+                {/* Scan until there's something typed, then the yellow check that joins with it. */}
+                {join.code.length > 0 ? (
+                  <PressBtn style={s.checkBtn} noShadow activeOpacity={0.85} accessibilityLabel="Join" onPress={() => join.join()}>
+                    <CheckMark />
+                  </PressBtn>
+                ) : (
+                  <PressBtn style={s.scanBtn} activeOpacity={0.85} accessibilityLabel="Scan a tab's code" onPress={openScanner}>
+                    <ScanIcon color={C.white} size={PILL_ICON} />
+                  </PressBtn>
+                )}
+              </Card></Animated.View></Rise>
+            </Animated.View>
+          ) : (
+            <Animated.View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom), transform: [{ translateY: rise }] }]}>
+              <ModalHeaderRow title={<Text style={modalTitleStyle}>Join a tab</Text>} onClose={close} />
+              <JoinScanner join={join} onTypeCode={backToMenu} />
+            </Animated.View>
+          )}
         </ModalBackdrop>
-        {ball}
+        {/* A code that works asks first: what it opens, and who made it. A tab you're already on just says so. */}
+        <ConfirmModal visible={!!join.found && !join.found.alreadyMember} onClose={join.cancel} onConfirm={join.accept}
+          title="Join this tab?" confirmLabel="Join" icon={join.found && <JoinPreviewCard preview={join.found} />}
+          body={join.found?.ownerName ? `Shared by ${join.found.ownerName}.` : 'Join it to add it to your tabs.'} />
+        <CenteredModal visible={!!join.found?.alreadyMember} onClose={join.cancel}
+          title={<Text style={modalTitleStyle}>{"You're already on this tab"}</Text>}>
+          {/* The tab itself, as the Tabs page shows it; in words when this phone hasn't got it yet. */}
+          {join.found && <FoundTabCard code={join.found.code} onOpen={(open) => { join.cancel(); leave(open); }} fallback={<Text style={s.foundBody}>{joinBody}</Text>} />}
+          <Button variant="primary" size="small" label="Close" onPress={join.cancel} style={s.foundBtn} />
+        </CenteredModal>
+        {/* The tab bar's + (hidden while this is open), in its place, turned into the X that closes the menu. */}
+        {mode === 'menu' && (
+          <Animated.View style={[s.fab, { left: from.x - R, top: from.y - R }]}>
+            <PressBtn style={fabCircleStyle} activeOpacity={0.85} accessibilityLabel="Close menu" onPress={close}>
+              <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '45deg'] }) }] }}>
+                <PlusIcon color={C.white} size={ICON_SIZE} />
+              </Animated.View>
+            </PressBtn>
+          </Animated.View>
+        )}
       </View>
     </Modal>
+  );
+}
+
+/** A pill coming up from below as `v` goes 0 → 1; a spring's overshoot past 1 is the bounce at the top. */
+function Rise({ v, style, children }: { v: Animated.Value; style: any; children: React.ReactNode }) {
+  return (
+    <Animated.View style={[style, {
+      opacity: v.interpolate({ inputRange: [0, 0.5], outputRange: [0, 1], extrapolate: 'clamp' }),
+      transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [90, 0] }) }],
+    }]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+/** One of the menu's pills: an icon and a plain label, as wide as its text. */
+function Pill({ label, icon, pressBorderColor, onPress }: {
+  label: string; icon: React.ReactNode; pressBorderColor: string; onPress: () => void;
+}) {
+  return (
+    <Card padding={Spacing.xs} radius={Radius.pill} style={[s.pill, s.pillFit]} onPress={onPress} pressBorderColor={pressBorderColor}>
+      {icon}
+      <Text style={s.pillTitle} numberOfLines={1}>{label}</Text>
+    </Card>
   );
 }
 
@@ -255,14 +302,22 @@ const s = StyleSheet.create({
   fill: { flex: 1 },
   backdrop: { flex: 1, justifyContent: 'flex-end' },
   dim: { backgroundColor: C.scrim },
-  // A group's Itemize / Link a bill cards.
-  cards: { gap: Spacing.sm },
-  joinCard: { backgroundColor: C.purpleSoft },
-  cheese: { height: 16, width: 16 * CHEESE_RATIO },
-  codeRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  error: { ...Type.cardDesc, color: C.error },
+  // The pills stacked above the + button, each as wide as it needs to be.
+  pills: { position: 'absolute', gap: Spacing.sm, alignItems: 'flex-end' },
+  riseEnd: { alignSelf: 'flex-end' },
+  riseFull: { alignSelf: 'stretch' },
+  pill: { borderRadius: Radius.pill },
+  pillFit: { alignSelf: 'flex-end', minHeight: PILL_HEIGHT, paddingHorizontal: Spacing.lg },
+  joinPill: { alignSelf: 'stretch', paddingLeft: Spacing.lg, backgroundColor: C.purpleSoft },
+  scanBtn: { ...fabCircleStyle, width: SMALL_HEIGHT, height: SMALL_HEIGHT, borderRadius: SMALL_HEIGHT / 2, boxShadow: 'none', elevation: 0 },
+  foundBody: { ...Type.body, color: C.textSub },
+  foundBtn: { alignSelf: 'flex-end' },
+  checkBtn: { width: SMALL_HEIGHT, height: SMALL_HEIGHT, justifyContent: 'center', alignItems: 'center' },
+  codeInput: { ...Type.cardDesc, flex: 1, height: SMALL_HEIGHT, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 0 },
+  pillTitle: { ...Type.cardDesc, color: C.text, flexShrink: 1 },
+  cheese: { height: PILL_ICON, width: PILL_ICON * CHEESE_RATIO },
   hidden: { opacity: 0 },
-  ball: { position: 'absolute' },
+  fab: { position: 'absolute' },
   scanWrap: { gap: Spacing.md },
   scanBox: {
     backgroundColor: C.text, borderRadius: Radius.xl, alignItems: 'center',
@@ -277,5 +332,4 @@ const s = StyleSheet.create({
   scanCaption: { ...Type.cardDesc, color: C.white, textAlign: 'center', paddingHorizontal: Spacing.lg },
   scanError: { color: C.error },
   typeCode: { alignSelf: 'center' },
-  icon: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center', alignItems: 'center' },
 });

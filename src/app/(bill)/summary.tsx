@@ -13,7 +13,7 @@ import { PersonBillPayChips, PersonBillReceipt, ShareCardContent, useBillSplits,
 import { ReceiptFrame, captureView, shareImage } from '@/components/design/ShareImageModal';
 import { BillHeader, BillSheet, BillSwipe, FlowSteps } from '@/components/FlowSteps';
 import { C } from '@/constants/colors';
-import { Spacing } from '@/constants/spacing';
+import { Spacing, Footer } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { chargesTotal, fmt } from '@/utils/calculator';
@@ -99,26 +99,34 @@ export default function SummaryScreen() {
   // The balance card's Settle: a rat who owes is marked settled; the payer's card settles everyone still owing them.
   // Hands back what puts each one back as it was, for the Undo chip.
   const owing = splits.filter((sp) => remainingOf(sp) > 0.005);
-  const settleFromCard = () => {
+  const settleFromCard = (amounts: Record<string, number>, from: typeof splits = settleWho) => {
     mediumHaptic();
-    const who = selected && remainingOf(selected) > 0.005 ? [selected] : selected && payerIds.includes(selected.person.id) ? owingOthers : [];
-    const before = who.map((sp) => ({ id: sp.person.id, paid: statusOf(sp.person.id)?.amountPaid ?? 0 }));
-    who.forEach((sp) => setPersonPaid(savedSplitId!, sp.person.id, true, debtOf(sp)));
-    return () => before.forEach((b) => setPersonPaid(savedSplitId!, b.id, false, b.paid));
+    const who = from.filter((sp) => (amounts[sp.person.id] ?? 0) > 0.005);
+    const before = who.map((sp) => ({ id: sp.person.id, paid: statusOf(sp.person.id)?.amountPaid ?? 0, was: statusOf(sp.person.id)?.paid ?? false, sofar: paidSoFar(statusOf(sp.person.id), debtOf(sp)) }));
+    // What's typed is added to what they'd already handed over; the full debt marks them settled.
+    who.forEach((sp, i) => {
+      const now = Math.min(Math.round((before[i].sofar + amounts[sp.person.id]) * 100) / 100, debtOf(sp));
+      setPersonPaid(savedSplitId!, sp.person.id, now >= debtOf(sp) - 0.005, now);
+    });
+    const undo = () => before.forEach((b) => setPersonPaid(savedSplitId!, b.id, b.was, b.paid));
+    return undo;
+  };
+  // One line's own Settle in the sheet: that rat is counted as paid at once (and so logged in the activity); hands back its undo.
+  const settleOne = (id: string, amount: number) => {
+    const sp = splits.find((x) => x.person.id === id);
+    if (!sp) return () => {};
+    return settleFromCard({ [id]: amount }, [sp]);
   };
   // The settled card's Reopen: the rat (or, on the payer's card, everyone who'd settled) goes back to owing.
   const reopenFromCard = () => {
     lightHaptic();
-    const who = selected && payerIds.includes(selected.person.id)
-      ? splits.filter((sp) => sp.person.id !== selected.person.id && isPersonPaid(sp))
-      : splits.filter((sp) => sp.person.id === selected?.person.id);
-    who.forEach((sp) => setPersonPaid(savedSplitId!, sp.person.id, false, 0));
+    reopenWho.forEach((sp) => setPersonPaid(savedSplitId!, sp.person.id, false, 0));
   };
   // Nudge: the reminders for who owes the user on this bill — the rat shown, or on the user's own card everyone still owing them.
   const { owedToMe } = useMyDebts(useMyBalances());
-  const selectedIsMe = !!selected && !!myName && sameName(selected.person.name, myName);
-  const nudgeDebts = selected && savedSplitId
-    ? owedToMe.filter((d) => d.itemId === savedSplitId && (selectedIsMe ? true : sameName(d.debt.from, selected.person.name))) : [];
+  // On All rats, everyone on this bill who owes the user.
+  const nudgeDebts = savedSplitId
+    ? owedToMe.filter((d) => d.itemId === savedSplitId && true) : [];
   const [sheet, setSheet] = useState<'nudge' | 'settle' | null>(null);
   // Those who still owe, for the bubbles on a payer's card, in the colours they have everywhere else.
   const owingOthers = owing.filter((sp) => sp.person.id !== selected?.person.id);
@@ -167,7 +175,11 @@ export default function SummaryScreen() {
   );
 
   // Settled already (a rat who's paid up, or a payer everyone has paid): the footer button reopens instead.
-  const canReopen = !!selected && (payerIds.includes(selected.person.id) ? settledAmount > 0.005 && owedToSelected < 0.005 : selectedPaid);
+  // On All rats it reopens once no one is left owing and someone has paid.
+  // Global to the bill: whichever rat is shown, the sheet lists everyone.
+  const settleWho = owing;
+  const reopenWho = splits.filter(isPersonPaid);
+  const canReopen = owing.length === 0 && reopenWho.length > 0;
   // The log under the receipt: the split, what's been paid on it (to or from the rat shown), and the settling — newest first.
   const logEntries: ActivityEntry[] = (() => {
     if (!selected) return [];
@@ -176,13 +188,13 @@ export default function SummaryScreen() {
     const colorIdx = (n: string) => Math.max(people.findIndex((p) => sameName(p.name, n)), 0);
     // "You" doing it; anyone else is their name. Names are bold.
     const subj = (n: string) => ({ t: isMe(n) ? 'You' : n, bold: true });
-    const selectedPays = payerIds.includes(selected.person.id);
     const splitter = myName ?? nameOf(payerIds[0]) ?? selected.person.name;
     // What counts is that it was marked settled, and who nudged whom: not each payment.
     const out: (ActivityEntry & { at: number })[] = [
       { key: 'split', who: { name: splitter, index: colorIdx(splitter) }, parts: [subj(splitter), { t: ' split the bill' }], date: day(receiptDate), at: 0 },
     ];
-    const rats = selectedPays ? splits.filter((sp) => sp.person.id !== selected.person.id) : [selected];
+    // Global to the bill: anyone's settling shows, whichever rat is open.
+    const rats = splits.filter((sp) => !payerIds.includes(sp.person.id));
     for (const sp of rats) {
       if (!isPersonPaid(sp)) continue;
       const paidAt = statusOf(sp.person.id)?.paidAt;
@@ -191,7 +203,7 @@ export default function SummaryScreen() {
     // Nudges are logged when sent, as "reminded:<bill>:<from>→<to>:<day>".
     for (const a of activity) {
       const m = savedSplitId && a.id.startsWith(`reminded:${savedSplitId}:`) ? a.id.slice(`reminded:${savedSplitId}:`.length).match(/^(.*)→/) : null;
-      if (!m || !(selectedPays || sameName(m[1], selected.person.name))) continue;
+      if (!m) continue;
       const me = myName ?? splitter;
       out.push({ key: a.id, who: { name: me, index: colorIdx(me) }, parts: [subj(me), { t: ' nudged ' }, { t: m[1], bold: true }], date: day(new Date(a.at).toISOString()), at: a.at });
     }
@@ -200,19 +212,20 @@ export default function SummaryScreen() {
 
   // What the Mark settled / Reopen sheet lists: who is counted as paid, or put back to owing, and how much.
   const colorOrder = people.map((p) => p.name);
-  const settleRows: SheetRow[] = !selected ? [] : (remainingOf(selected) > 0.005 ? [selected] : payerIds.includes(selected.person.id) ? owingOthers : []).map((sp) => ({
+  const payersOf = (id: string) => payerIds.filter((p) => p !== id).map(nameOf).join(' & ') || 'the payer';
+  const settleRows: SheetRow[] = settleWho.map((sp) => ({
     key: sp.person.id, name: sp.person.name, index: colorOf(sp.person.id),
-    sub: payerIds.includes(sp.person.id) ? 'Owed to others' : `Pays ${payerIds.filter((id) => id !== sp.person.id).map(nameOf).join(' & ') || 'the payer'}`, amount: remainingOf(sp),
+    sub: `${sp.person.name} owes ${payersOf(sp.person.id)}`, amount: remainingOf(sp),
   }));
-  const reopenRows: SheetRow[] = !selected ? [] : (payerIds.includes(selected.person.id) ? splits.filter((sp) => sp.person.id !== selected.person.id && isPersonPaid(sp)) : [selected]).map((sp) => ({
+  const reopenRows: SheetRow[] = reopenWho.map((sp) => ({
     key: sp.person.id, name: sp.person.name, index: colorOf(sp.person.id),
-    sub: statusOf(sp.person.id)?.paidAt ? `Paid ${fmtMonthDay(statusOf(sp.person.id)!.paidAt!)}` : 'Paid', amount: paidSoFar(statusOf(sp.person.id), debtOf(sp)),
+    sub: `${sp.person.name} paid ${payersOf(sp.person.id)}`, amount: paidSoFar(statusOf(sp.person.id), debtOf(sp)),
   }));
-  const settleDisabled = !savedSplitId || !selected || (!canReopen && !(remainingOf(selected) > 0.005 || (payerIds.includes(selected.person.id) && owedToSelected > 0.005)));
+  const settleDisabled = !savedSplitId || (canReopen ? !reopenWho.length : !settleWho.length);
   // Settling hands back what undoes it, for the Undo chip.
-  const confirmSettle = () => {
+  const confirmSettle = (amounts: Record<string, number>) => {
     if (canReopen) { reopenFromCard(); return; }
-    return settleFromCard();
+    return settleFromCard(amounts);
   };
 
   // The one rat's receipt and the balance card under it are drawn from the same figures.
@@ -324,16 +337,16 @@ export default function SummaryScreen() {
       </View>
 
       <View style={[st.footer, { flexDirection: 'row', gap: 10 }]}>
-        <Button variant="secondary" size="big" label="Nudge" icon={<BellIcon color={C.text} />} disabled={!nudgeDebts.length} onPress={() => { mediumHaptic(); setSheet('nudge'); }} style={{ flex: 1 }} />
-        {/* Nothing to send while nobody is on anything — the receipt would be a list of zeroes. */}
-        <Button variant="secondary" size="big" label="Share" icon={<SendIcon color={C.text} />} onPress={shareReceipt} disabled={!anyAssigned || sharing} style={{ flex: 1 }} />
         <Button variant={canReopen ? 'secondary' : 'primary'} size="big" label={canReopen ? 'Reopen' : 'Mark settled'} icon={canReopen ? <ReopenIcon color={C.text} /> : <CheckCircleIcon color={C.text} />}
           disabled={settleDisabled} onPress={() => { mediumHaptic(); setSheet('settle'); }} style={{ flex: 1 }} />
+        <Button variant="secondary" size="big" label="" icon={<BellIcon color={C.text} />} disabled={!nudgeDebts.length} onPress={() => { mediumHaptic(); setSheet('nudge'); }} />
+        {/* Nothing to send while nobody is on anything — the receipt would be a list of zeroes. */}
+        <Button variant="secondary" size="big" label="" icon={<SendIcon color={C.text} />} onPress={shareReceipt} disabled={!anyAssigned || sharing} />
       </View>
       </BillSwipe>
 
       {sheet === 'nudge' && <NudgeSheet debts={nudgeDebts} colorOrder={colorOrder} billName={restaurantName} onClose={() => setSheet(null)} />}
-      {sheet === 'settle' && <SettleSheet reopen={canReopen} rows={canReopen ? reopenRows : settleRows} onConfirm={confirmSettle} onClose={() => setSheet(null)} />}
+      {sheet === 'settle' && <SettleSheet reopen={canReopen} settledRows={canReopen ? [] : reopenRows} onReopenRow={(id) => { lightHaptic(); setPersonPaid(savedSplitId!, id, false, 0); }} onSettleRow={settleOne} rows={canReopen ? reopenRows : settleRows} onConfirm={confirmSettle} onClose={() => setSheet(null)} />}
 
       <Portal>
         <Snackbar
@@ -384,7 +397,7 @@ const st = StyleSheet.create({
   // The item lines, tax/tip rows and total that used to be hand-drawn here are gone: a person's
   // pop-up now shows the shared receipt card instead, the same one a rat gets in a trip or home.
 
-  footer: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8, gap: 8 },
+  footer: { ...Footer, gap: 8 },
   snackbar: { backgroundColor: C.card, marginBottom: 8 },
 
   modalPersonName: { ...Type.h3, color: C.text, lineHeight: 26 },

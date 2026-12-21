@@ -1,5 +1,4 @@
-import { useId } from 'react';
-import { InputAccessoryView, Platform, TextInput as RNTextInput, View, type TextInputProps } from 'react-native';
+import { Platform, TextInput as RNTextInput, type TextInputProps } from 'react-native';
 import { Text as PaperText } from 'react-native-paper';
 
 // How far text may grow with the system text-size setting. Layouts are fixed-height pills, tab
@@ -17,19 +16,15 @@ export const Text = function Text(props: any) {
 
 const NUMBER_PADS = ['number-pad', 'decimal-pad', 'numeric', 'phone-pad'];
 
-// On iPhone a number pad has no return key, so React Native hangs a bar with a lone Done on it —
-// which, in a pop-up that rises above the keyboard, sits as a strip between the two. Each number field
-// gets an empty accessory of its own in its place (the pop-ups reach down behind the keyboard instead).
-export const TextInput = function TextInput({ style, ...rest }: TextInputProps) {
-  const id = useId();
-  const props: TextInputProps = { ...rest, style };
-  const numeric = Platform.OS === 'ios' && !!props.keyboardType && NUMBER_PADS.includes(props.keyboardType) && !props.inputAccessoryViewID;
-  if (!numeric) return <RNTextInput maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} />;
-  return (
-    <>
-      <RNTextInput maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} inputAccessoryViewID={id} />
-      <InputAccessoryView nativeID={id}><View style={{ height: 0 }} /></InputAccessoryView>
-    </>
-  );
+// A number pad has no return key. React Native hangs a bar with a lone Done on it whenever the field has a
+// return key type (this app's `Input` gives every field "done"), and that bar is a strip of its own between a
+// pop-up and the keyboard. The fix for it that was here before — an empty `InputAccessoryView` per field — only
+// swapped the Done bar for a second strip: that view lays its content out inside a SafeAreaView, so on a phone
+// with a home indicator the "empty" accessory still took up room, and the keyboard's frame included it until the
+// first keystroke made it settle. So a number pad is simply given no return key type: nothing is hung on it,
+// and the keyboard is exactly the keyboard. (A number pad can't submit anyway, so `onSubmitEditing` never fired.)
+export const TextInput = function TextInput(props: TextInputProps) {
+  const numberPad = Platform.OS === 'ios' && !!props.keyboardType && NUMBER_PADS.includes(props.keyboardType);
+  return <RNTextInput maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} {...(numberPad ? { returnKeyType: undefined, inputAccessoryViewID: undefined } : null)} />;
 } as unknown as typeof RNTextInput;
 export type TextInput = RNTextInput;

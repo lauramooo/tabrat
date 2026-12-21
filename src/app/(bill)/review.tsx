@@ -12,7 +12,7 @@ import { Swipeable } from 'react-native-gesture-handler';
 import { AddOnAmount, baseItemPrice, QtyChip, AddRowButton, Button, Chevron, CopiedToastHost, useShowToast, ChevronSize, FieldLabel, Input, KeyboardAwareScrollView, ModalBackdrop, ModalHeaderRow, modalTitleStyle, NoticeCard, OptionRow, sheetBottomPad, sheetCardStyle, useSheetRise, PaymentMethodChooser, TotalsTotal } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { InputMetrics, Radius, Spacing } from '@/constants/spacing';
+import { InputMetrics, Radius, Spacing, Footer } from '@/constants/spacing';
 import { BillHeader, BillSheet, BillSwipe, FlowSteps, ScanReceiptButton } from '@/components/FlowSteps';
 import { ItemSheet } from '@/components/ItemSheet';
 import { ReceiptFlight } from '@/components/ReceiptFlight';
@@ -1081,7 +1081,7 @@ const s = StyleSheet.create({
   paymentBlock: { marginBottom: Spacing.section },
 
   // Footer
-  footer: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingTop: 8, flexDirection: 'row', gap: 10 },
+  footer: { ...Footer, flexDirection: 'row', gap: 10 },
   receiptBtn: {
     width: 48, height: 48, borderRadius: 14,
     backgroundColor: C.primaryDim, justifyContent: 'center', alignItems: 'center',

@@ -13,6 +13,7 @@ import { Button, Card, CenteredModal, ChevronSize, CloseButton, CurrencyPickerLi
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
+import { unregisterPush } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 import { uploadProfilePhoto } from '@/lib/accountPhotos';
 import { syncProfileIdentity } from '@/lib/sync';
@@ -59,7 +60,8 @@ export default function MeScreen() {
 
   const handleLogOut = () => {
     selectionHaptic();
-    supabase.auth.signOut();
+    // Off this account first, while still signed in to be allowed to: its invites stop coming here.
+    void unregisterPush().finally(() => supabase.auth.signOut());
   };
 
   const commitUsername = (v: string) => {

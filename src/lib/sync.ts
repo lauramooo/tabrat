@@ -239,6 +239,26 @@ export function syncProfilePayMethods(payHandles: Record<string, string>, defaul
 // -- Join by code (trip/home/bill share codes) -------------------------------------
 
 // Not queued: this is a request whose answer the caller needs now, not a write to replay later.
+/** What a code opens, without joining it (migration 0025): so the app can ask first. */
+export type JoinPreview = {
+  kind: 'trip' | 'home' | 'bill'; name: string; ownerName: string | null; alreadyMember: boolean;
+  /** Enough to draw its card: who's on it, its total (a home's is this month's), its dates, its photo. */
+  people: string[]; total: number; currency?: string;
+  startDate?: string; endDate?: string; photoUri?: string; billDate?: string; receiptDate?: string;
+};
+export async function previewByCode(code: string): Promise<JoinPreview> {
+  const { data, error } = await supabase.rpc('preview_join_code', { code });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Invalid tab code');
+  return {
+    kind: row.kind, name: row.name ?? '', ownerName: row.owner_name ?? null, alreadyMember: !!row.already_member,
+    people: row.people ?? [], total: Number(row.total ?? 0), currency: row.currency ?? undefined,
+    startDate: row.start_date ?? undefined, endDate: row.end_date ?? undefined, photoUri: row.photo_url ?? undefined,
+    billDate: row.bill_date ?? undefined, receiptDate: row.receipt_date ?? undefined,
+  };
+}
+
 export async function joinByCode(code: string): Promise<{ kind: 'trip' | 'home' | 'bill'; itemId: string }> {
   const { data, error } = await supabase.rpc('join_by_code', { code });
   if (error) throw error;

@@ -5,7 +5,7 @@ import { CloseButton } from './CircleButtons';
 import { ModalBackdrop } from './ModalBackdrop';
 import { Text } from './Text';
 import { C } from '@/constants/colors';
-import { Radius, Spacing } from '@/constants/spacing';
+import { Footer, Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useKeyboardOverlap } from '@/utils/keyboard';
 
@@ -41,7 +41,7 @@ export const sheetCardStyle = {
 export const sheetBottomPad = (keyboardOverlap: number, bottomInset: number) =>
   // Under 100 points isn't a keyboard (a hardware keyboard's shortcut bar reports one): it would
   // leave a strip of empty sheet under the buttons.
-  (keyboardOverlap > 100 ? keyboardOverlap : bottomInset) + Spacing.xl;
+  (keyboardOverlap > 100 ? keyboardOverlap : bottomInset) + Footer.paddingBottom;
 
 const RISE_MS = 280;
 const DROP_MS = 220;
