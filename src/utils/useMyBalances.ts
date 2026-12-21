@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useSplitStore } from '@/store/useSplitStore';
 import { useExchangeRatesFor } from '@/utils/currency';
 import { useMyName } from '@/utils/sortPeople';
-import { convertTripTabs, expenseInMonth, myBalance, paymentInMonth, settleUp, tripNeedsConversion } from '@/utils/useSettleUp';
+import { convertTripTabs, expenseInMonth, isCopiedPayment, myBalance, paymentInMonth, settleUp, statusPayments, tripNeedsConversion } from '@/utils/useSettleUp';
 import type { Settlement } from '@/utils/calculator';
 import type { Home, SplitRecord, Trip } from '@/types';
 
@@ -72,7 +72,7 @@ export function useMyBalances() {
     const currency = trip.currency ?? 'USD';
     const tabs = history.filter((r) => r.tripId === trip.id);
     const converted = convertTripTabs(tabs, currency, tripNeedsConversion(tabs, currency) ? rates[currency] ?? null : null);
-    const payments = (tripPayments ?? []).filter((p) => p.tripId === trip.id);
+    const payments = [...(tripPayments ?? []).filter((p) => p.tripId === trip.id && !isCopiedPayment(p)), ...statusPayments(converted)];
     return { trip, currency, expenses: tabs.length, ...standing(settleUp(converted, payments), me) };
   }), [openTrips, history, tripPayments, rates, me]);
 
@@ -81,7 +81,7 @@ export function useMyBalances() {
     const [year, month] = [now.getFullYear(), now.getMonth()];
     return homes.filter((h) => h.status !== 'closed').map((home): { home: Home } & SettledItem => {
       const expenses = history.filter((r) => r.homeId === home.id && expenseInMonth(r, year, month));
-      const payments = (homePayments ?? []).filter((p) => p.homeId === home.id && paymentInMonth(p, year, month));
+      const payments = [...(homePayments ?? []).filter((p) => p.homeId === home.id && paymentInMonth(p, year, month) && !isCopiedPayment(p)), ...statusPayments(expenses)];
       return { home, currency: home.currency ?? 'USD', expenses: expenses.length, ...standing(settleUp(expenses, payments), me) };
     });
   }, [homes, history, homePayments, me]);

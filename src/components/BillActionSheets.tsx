@@ -16,7 +16,7 @@ import { useMyName } from '@/utils/sortPeople';
 import type { MyDebt } from '@/utils/useMyDebts';
 
 /** One line of a sheet's details: the rat, who owes whom ("Lei owes Laura"), and how much. `note` is a second line, only when there's something to warn of. */
-export type SheetRow = { key: string; name: string; index: number; sub: string; amount: number; note?: string };
+export type SheetRow = { key: string; name: string; index: number; sub: string; amount: number; note?: string; /** Settled, but not by anyone here to take back. */ locked?: boolean };
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 
@@ -90,11 +90,14 @@ function Rows({ rows, edits, editable, onSettleRow }: { rows: SheetRow[]; edits:
           {showSettled && settled.map((r) => (
             <View key={r.key} style={s.row}>
               <Avatar name={r.name} index={r.index} size={36} />
-              <Text style={[s.name, s.mutedText, { flex: 1 }]} numberOfLines={1}>{r.sub}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.name, s.mutedText]} numberOfLines={1}>{r.sub}</Text>
+                {!!r.note && <Text style={s.sub} numberOfLines={1}>{r.note}</Text>}
+              </View>
               <CheckMark selected={false} color={C.success} />
               <Text style={s.settledAmount}>{fmt(edits.amountOf(r))}</Text>
-              <Button variant="secondary" size="small" label="Reopen"
-                onPress={() => { mediumHaptic(); edits.done[r.key](); edits.setDone((d) => { const { [r.key]: _gone, ...rest } = d; return rest; }); }} />
+              {!r.locked && <Button variant="secondary" size="small" label="Reopen"
+                onPress={() => { mediumHaptic(); edits.done[r.key](); edits.setDone((d) => { const { [r.key]: _gone, ...rest } = d; return rest; }); }} />}
             </View>
           ))}
         </View>

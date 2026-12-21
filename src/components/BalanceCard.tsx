@@ -1,6 +1,4 @@
-import { useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import { PressBtn } from '@/components/PressBtn';
 import { COIN_RAT, CoinRatArt, RAT_PEEK, RatPeekBodyArt } from '@/components/FigmaIcons';
 import { Button, Card, Chevron } from '@/components/design';
 import { Text } from '@/components/design/Text';
@@ -9,11 +7,6 @@ import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { fmt } from '@/utils/calculator';
 import { selectionHaptic } from '@/utils/haptics';
-
-// TEMPORARY, for testing: every balance card shows even at zero, with two small dots above its
-// right end to switch between what it looks like owed and owing. Set to false to show a card
-// only when something is owed or due.
-export const PREVIEW_BALANCE_SIDES = true;
 
 // Home's card, a little shorter than the group cards under it; a trip or home page's is the compact
 // one, under its tabs.
@@ -91,21 +84,6 @@ export function BalanceCard({ side, amount, currency, rats = 0, onPress, compact
   );
 }
 
-/**
- * The testing preview (see PREVIEW_BALANCE_SIDES): which side the card shows, and the dots that
- * switch it. Put `dots` just above the card, in a column with it.
- */
-export function useBalancePreview() {
-  const [side, setSide] = useState<BalanceSide>('owed');
-  const dots = PREVIEW_BALANCE_SIDES ? (
-    <PressBtn style={s.dots} noShadow hitSlop={12} accessibilityLabel="Switch balance card"
-      onPress={() => { selectionHaptic(); setSide((p) => (p === 'owed' ? 'owe' : 'owed')); }}>
-      {(['owed', 'owe'] as const).map((key) => <View key={key} style={[s.dot, side === key && s.dotOn]} />)}
-    </PressBtn>
-  ) : null;
-  return { side, dots };
-}
-
 const s = StyleSheet.create({
   // Cut off at its rounded edges (the group cards' corners), so the rat runs off them.
   card: { justifyContent: 'center', overflow: 'hidden' },
@@ -120,8 +98,4 @@ const s = StyleSheet.create({
   // … and the small print.
   meta: { ...Type.caption },
   button: { alignSelf: 'flex-start', marginTop: Spacing.md },
-  // The testing toggle: two small dots above the card's right end, outside it so the card keeps its size.
-  dots: { alignSelf: 'flex-end', flexDirection: 'row', gap: Spacing.xs, marginRight: Spacing.md, marginBottom: Spacing.xs },
-  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: C.textDim, opacity: 0.5 },
-  dotOn: { backgroundColor: C.text, opacity: 1 },
 });

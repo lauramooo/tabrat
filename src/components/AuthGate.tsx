@@ -25,9 +25,7 @@ const OAUTH_ICONS: Record<OAuthProvider, React.ReactElement> = {
 // place of the app (not a routed/pushed screen), so there's nowhere to navigate "back" to.
 // Signing in/up resolves via the auth-state listener in _layout.tsx, which swaps this out for
 // the real app automatically.
-// `preview` (TEMPORARY, from the Home screen's preview buttons): no account is touched — any of
-// the sign-in buttons just moves on to the next screen.
-export function AuthGate({ preview }: { preview?: () => void } = {}) {
+export function AuthGate() {
   const { width } = useWindowDimensions();
   const formW = Math.min(width - Spacing.screen * 2, InputMetrics.formWidth);
   const [titleW, setTitleW] = useState(0);
@@ -42,7 +40,6 @@ export function AuthGate({ preview }: { preview?: () => void } = {}) {
 
   const handleOAuth = async (provider: OAuthProvider) => {
     setError(null);
-    if (preview) { mediumHaptic(); preview(); return; }
     setLoadingAction(provider);
     try {
       await signInWithOAuth(provider);
@@ -55,7 +52,6 @@ export function AuthGate({ preview }: { preview?: () => void } = {}) {
   };
 
   const handleAuth = async (mode: 'signin' | 'signup') => {
-    if (preview) { mediumHaptic(); preview(); return; }
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password) { setError('Enter an email and password.'); return; }
     setError(null);

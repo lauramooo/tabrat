@@ -6,11 +6,12 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HeaderMonthPicker } from '@/components/GroupHeader';
 import { GroupPageTop } from '@/components/GroupPageTop';
+import { GroupActivity, GroupSettleBar } from '@/components/GroupSettleBar';
 import { GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { useGroupScroll } from '@/utils/useGroupScroll';
 import { useHomeMonth } from '@/utils/useHomeMonth';
 import { requestGroupEdit } from '@/utils/pendingGroupEdit';
-import { ConfirmModal, EmptyHint, EveryoneRows, MissingPayerNotice, PayModal, SectionLabel, SyncNotice, WhoOwesWho } from '@/components/design';
+import { ConfirmModal, EmptyHint, EveryoneRows, MissingPayerNotice, PayModal, SectionLabel, SyncNotice } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -20,7 +21,7 @@ import { personLedger, personReceipt, type PersonReceipt } from '@/utils/calcula
 import { expenseISODate } from '@/utils/date';
 import { canUndoPayment, useHomeSettleUp } from '@/utils/useSettleUp';
 import { sortWithMeFirst, useMyName, withOutsiders } from '@/utils/sortPeople';
-import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
+import { mediumHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
 import { useServerRefresh } from '@/utils/useServerRefresh';
@@ -31,7 +32,7 @@ export default function HomeBalanceScreen() {
   const { homeId: id, openRat } = useLocalSearchParams<{ homeId: string; openRat?: string }>();
   const router = useRouter();
   const myName = useMyName();
-  const { deleteHome, closeHome, reopenHome, addHomePayment, confirmHomePayment, removeHomePayment, updateHomePayment } = useSplitStore();
+  const { deleteHome, closeHome, reopenHome, addHomePayment, removeHomePayment, updateHomePayment } = useSplitStore();
 
   const [actionsModal, setActionsModal] = useState(false);
   const [shareModal, setShareModal] = useState(false);
@@ -109,26 +110,6 @@ export default function HomeBalanceScreen() {
           onOpen={(e) => { useSplitStore.getState().loadSplit(e, true); router.push('/summary'); }}
         />
 
-        {/* ── Who owes who — one card per settlement, tap to settle all or part of it ── */}
-        <View style={s.section}>
-          {monthExpenses.length === 0 ? (
-            <>
-              {heading('WHO OWES WHO')}
-              <View style={{ marginTop: 10 }}><EmptyHint text="Nothing here yet" /></View>
-            </>
-          ) : (
-            <WhoOwesWho
-              heading={heading}
-              title={home.name} subtitle={monthLabel}
-              people={debtPeople} myName={myName} currency={currency} scopePerson=""
-              settlement={settlement} payments={myHomePayments}
-              onPay={(debt, amount) => { mediumHaptic(); addHomePayment(home.id, debt.from, debt.to, amount, myName); }}
-              onConfirm={(pid) => { mediumHaptic(); confirmHomePayment(pid); }}
-              onRemove={(pid) => { selectionHaptic(); removeHomePayment(pid); }}
-            />
-          )}
-        </View>
-
         {/* Only when an expense really has no payer — a one-person home has no debts either. */}
         {monthExpenses.length > 0 && settlement.length === 0 && monthExpenses.some((t) => !t.paidByName && !t.paidById) && (
           <Text style={s.noSettlementNote}>Set a payer on each expense to see who owes who.</Text>
@@ -153,8 +134,16 @@ export default function HomeBalanceScreen() {
           )}
         </View>
 
+        <GroupActivity groupId={home.id} people={debtPeople} myName={myName} currency={currency} payments={myHomePayments} />
+
         <View style={{ height: 8 }} />
       </ScrollView>
+
+      {/* Set as a bill's footer: mark settled (by line or all at once), nudge, share. */}
+      <GroupSettleBar groupId={home.id} title={home.name} subtitle={monthLabel} people={debtPeople} myName={myName} currency={currency}
+        settlement={settlement} payments={myHomePayments}
+        onPay={(debt, amount) => addHomePayment(home.id, debt.from, debt.to, amount, myName)}
+        onRemovePayment={(pid) => removeHomePayment(pid)} />
 
       {personSheet && (
         <PayModal

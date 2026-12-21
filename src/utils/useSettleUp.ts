@@ -14,6 +14,41 @@ function paymentTabs(payments: { from: string; to: string; amount: number }[]) {
   return payments.map((p) => ({ paidByName: p.from, personAmounts: [{ name: p.to, amount: p.amount }] }));
 }
 
+/** Id of a payment standing in for a bill's own paid mark (`statusPaymentId(bill, rat)`), so it can be undone from the group's lists. */
+export const statusPaymentId = (billId: string, personId: string) => `billstatus:${billId}:${personId}`;
+/** A payment as settled, whatever an older version left it as (it used to wait for the person paid to confirm). */
+const settledPayment = (p: SettlePayment): SettlePayment => (p.confirmed === false ? { ...p, confirmed: true } : p);
+
+/** Payments an older version copied over when a bill was linked. The bill's marks are the truth now, so these are left out or they'd count twice. */
+export const isCopiedPayment = (p: { id: string }) => p.id.startsWith('bill:');
+
+/**
+ * What rats have handed over on a group's bills through the bill's own "who's paid" marks, as payments to
+ * whoever covered each bill (split across payers the way the share is). Counted with the group's
+ * recorded payments, so settling a rat on a linked bill moves the group's balance, receipts and ledgers too.
+ */
+export function statusPayments(records: SplitRecord[]): SettlePayment[] {
+  const out: SettlePayment[] = [];
+  for (const r of records) {
+    if (!r.paymentStatuses?.length || !r.fullPeople) continue;
+    const entries = toSettlementTabs([r]).filter((e) => e.paidByName);
+    for (const st of r.paymentStatuses) {
+      const name = r.fullPeople.find((p) => p.id === st.personId)?.name;
+      const share = name ? r.personAmounts?.find((a) => a.name === name)?.amount ?? 0 : 0;
+      const handed = st.paid ? (st.amountPaid || share) : st.amountPaid;
+      if (!name || share < 0.005 || handed < 0.005) continue;
+      const ratio = Math.min(handed / share, 1);
+      for (const e of entries) {
+        if (e.paidByName === name) continue;
+        const owed = e.personAmounts?.find((a) => a.name === name)?.amount ?? 0;
+        if (owed * ratio < 0.005) continue;
+        out.push({ id: `${statusPaymentId(r.id, st.personId)}:${e.paidByName}`, from: name, to: e.paidByName!, amount: Math.round(owed * ratio * 100) / 100, date: st.paidAt ?? r.date, recordedBy: name });
+      }
+    }
+  }
+  return out;
+}
+
 /** True when a trip's expenses span more than one currency, so totals need converting first. */
 export function tripNeedsConversion(tabs: SplitRecord[], currency: string) {
   return new Set(tabs.map((t) => t.currency ?? currency)).size > 1;
@@ -76,7 +111,8 @@ export function useTripSettleUp(tripId: string | undefined) {
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
   [history, tripId]);
 
-  const ownPayments = useMemo(() => (tripPayments ?? []).filter((p) => p.tripId === tripId), [tripPayments, tripId]);
+  // Nothing waits to be confirmed any more: payments recorded that way before count as settled.
+  const ownPayments = useMemo(() => (tripPayments ?? []).filter((p) => p.tripId === tripId && !isCopiedPayment(p)).map(settledPayment), [tripPayments, tripId]);
 
   // The currencies this trip deals in, and the one it's being shown in.
   const currencyOptions = useMemo(
@@ -102,8 +138,11 @@ export function useTripSettleUp(tripId: string | undefined) {
   const needsConversion = tabs.some((t) => (t.currency ?? own) !== currency);
 
   const convertedTabs = useMemo(() => convertTripTabs(tabs, currency, needsConversion ? rates : null, own), [tabs, needsConversion, rates, currency, own]);
-  const payments = useMemo(() => (currency === own ? ownPayments
-    : ownPayments.map((p) => ({ ...p, amount: convertToBase(p.amount, own, currency, rates) }))), [ownPayments, rates, currency, own]);
+  const payments = useMemo(() => [
+    ...(currency === own ? ownPayments : ownPayments.map((p) => ({ ...p, amount: convertToBase(p.amount, own, currency, rates) }))),
+    // Settled on a bill linked in: already in the shown currency, like the converted tabs they come from.
+    ...statusPayments(convertedTabs),
+  ], [ownPayments, convertedTabs, rates, currency, own]);
 
   const settlementInput = useMemo(() => [...toSettlementTabs(convertedTabs), ...paymentTabs(payments)], [convertedTabs, payments]);
   const settlement = useMemo(() => calculateTripSettlement(settlementInput), [settlementInput]);
@@ -130,7 +169,10 @@ export function useHomeSettleUp(homeId: string | undefined, year: number, month:
 
   const monthExpenses = useMemo(() => homeExpenses.filter((r) => expenseInMonth(r, year, month)), [homeExpenses, year, month]);
 
-  const payments = useMemo(() => (homePayments ?? []).filter((p) => p.homeId === homeId && paymentInMonth(p, year, month)), [homePayments, homeId, year, month]);
+  const payments = useMemo(() => [
+    ...(homePayments ?? []).filter((p) => p.homeId === homeId && paymentInMonth(p, year, month) && !isCopiedPayment(p)).map(settledPayment),
+    ...statusPayments(monthExpenses),
+  ], [homePayments, homeId, year, month, monthExpenses]);
 
   const settlementInput = useMemo(() => [...toSettlementTabs(monthExpenses), ...paymentTabs(payments)], [monthExpenses, payments]);
   const settlement = useMemo(() => calculateTripSettlement(settlementInput), [settlementInput]);

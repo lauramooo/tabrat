@@ -5,10 +5,11 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GroupPageTop } from '@/components/GroupPageTop';
+import { GroupActivity, GroupSettleBar } from '@/components/GroupSettleBar';
 import { GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { useGroupScroll } from '@/utils/useGroupScroll';
 import { requestGroupEdit } from '@/utils/pendingGroupEdit';
-import { ConfirmModal, EmptyHint, EveryoneRows, MissingPayerNotice, PayModal, SyncNotice, WhoOwesWho } from '@/components/design';
+import { ConfirmModal, EmptyHint, EveryoneRows, MissingPayerNotice, PayModal, SyncNotice } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -18,7 +19,7 @@ import { personLedger, personReceipt, type PersonReceipt } from '@/utils/calcula
 import { expenseISODate, fmtDateRange } from '@/utils/date';
 import { canUndoPayment, useTripSettleUp } from '@/utils/useSettleUp';
 import { sortWithMeFirst, useMyName, withOutsiders } from '@/utils/sortPeople';
-import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
+import { mediumHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
 import { openTripExpense } from '@/utils/openExpense';
@@ -28,7 +29,7 @@ export default function TripBalanceScreen() {
   const { tripId: id, openRat } = useLocalSearchParams<{ tripId: string; openRat?: string }>();
   const router = useRouter();
   const myName = useMyName();
-  const { deleteTrip, addTripPayment, confirmTripPayment, removeTripPayment, updateTripPayment, closeTrip } = useSplitStore();
+  const { deleteTrip, addTripPayment, removeTripPayment, updateTripPayment, closeTrip } = useSplitStore();
   const groupScroll = useGroupScroll(id!);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [actionsModal, setActionsModal] = useState(false);
@@ -100,27 +101,6 @@ export default function TripBalanceScreen() {
           onOpen={(e) => openTripExpense(router, e, id!)}
         />
 
-        {/* ── Who owes who — one card per settlement, tap to settle all or part of it ── */}
-        <View style={s.section}>
-          {tabs.length === 0 ? (
-            <>
-              {heading('WHO OWES WHO')}
-              <View style={{ marginTop: 10 }}><EmptyHint text="Nothing here yet" /></View>
-            </>
-          ) : (
-            <WhoOwesWho
-              heading={heading}
-              title={trip.name}
-              subtitle={dates}
-              people={debtPeople} myName={myName} currency={tripCurrency} scopePerson=""
-              settlement={settlement} payments={myTripPayments}
-              onPay={(debt, amount) => { mediumHaptic(); addTripPayment(id!, debt.from, debt.to, toOwn(amount), myName); }}
-              onConfirm={(pid) => { mediumHaptic(); confirmTripPayment(pid); }}
-              onRemove={(pid) => { selectionHaptic(); removeTripPayment(pid); }}
-            />
-          )}
-        </View>
-
         {/* Only when an expense really has no payer — a one-person trip has no debts either. */}
         {tabs.length > 0 && settlement.length === 0 && tabs.some((t) => !t.paidByName && !t.paidById) && (
           <Text style={s.noSettlementNote}>Set a payer on each expense to see who owes who.</Text>
@@ -146,8 +126,16 @@ export default function TripBalanceScreen() {
           )}
         </View>
 
+        <GroupActivity groupId={trip.id} people={debtPeople} myName={myName} currency={tripCurrency} payments={myTripPayments} />
+
         <View style={{ height: 8 }} />
       </ScrollView>
+
+      {/* Set as a bill's footer: mark settled (by line or all at once), nudge, share. */}
+      <GroupSettleBar groupId={trip.id} title={trip.name} subtitle={dates} people={debtPeople} myName={myName} currency={tripCurrency}
+        settlement={settlement} payments={myTripPayments}
+        onPay={(debt, amount) => addTripPayment(id!, debt.from, debt.to, toOwn(amount), myName)}
+        onRemovePayment={(pid) => removeTripPayment(pid)} />
 
       {personSheet && (
         <PayModal

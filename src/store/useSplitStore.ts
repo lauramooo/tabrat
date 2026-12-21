@@ -174,12 +174,12 @@ interface SplitState {
   setHomePhoto: (id: string, photoUri: string | null) => void;
   deleteTrip: (id: string) => void;
   // `recordedBy` is the name of whoever is marking it — see newPayment below.
-  addTripPayment: (tripId: string, from: string, to: string, amount: number, recordedBy: string) => void;
+  addTripPayment: (tripId: string, from: string, to: string, amount: number, recordedBy: string) => string;
   removeTripPaymentsFor: (tripId: string, from: string, to: string) => void;
   confirmTripPayment: (id: string) => void;
   updateTripPayment: (id: string, amount: number) => void;
   removeTripPayment: (id: string) => void;
-  addHomePayment: (homeId: string, from: string, to: string, amount: number, recordedBy: string) => void;
+  addHomePayment: (homeId: string, from: string, to: string, amount: number, recordedBy: string) => string;
   removeHomePaymentsFor: (homeId: string, from: string, to: string) => void;
   confirmHomePayment: (id: string) => void;
   updateHomePayment: (id: string, amount: number) => void;
@@ -398,8 +398,8 @@ function relinkEverywhere(from: string, to: string, userId: string) {
 }
 
 function newPayment(from: string, to: string, amount: number, recordedBy: string): SettlePayment {
-  const confirmed = !recordedBy || !sameName(recordedBy, from);
-  return { id: uid(), from, to, amount, date: new Date().toISOString(), ...(recordedBy && { recordedBy }), confirmed };
+  // Recording a payment settles it: nobody has to confirm it.
+  return { id: uid(), from, to, amount, date: new Date().toISOString(), ...(recordedBy && { recordedBy }), confirmed: true };
 }
 
 const linkedPaymentPrefix = (billId: string) => `bill:${billId}:`;
@@ -1060,6 +1060,7 @@ export const useSplitStore = create<SplitState>()(
         set((s) => ({ tripPayments: [...s.tripPayments, payment] }));
         syncUpsertTripPayment(payment);
         get().logActivity({ kind: 'payment', tier: 'self', text: `You marked ${fmt(amount, get().trips.find((t) => t.id === tripId)?.currency)} settled from ${from} to ${to}`, target: { type: 'trip', id: tripId } });
+        return payment.id;
       },
 
       confirmTripPayment: (id) => {
@@ -1073,6 +1074,9 @@ export const useSplitStore = create<SplitState>()(
       },
 
       removeTripPayment: (id) => {
+        // A payment standing in for a bill's own paid mark: undoing it reopens that rat on the bill.
+        const st = id.match(/^billstatus:([^:]+):([^:]+)/);
+        if (st) { get().setPersonPaid(st[1], st[2], false, 0); return; }
         set((s) => ({ tripPayments: s.tripPayments.filter((p) => p.id !== id) }));
         syncDeleteTripPaymentsById([id]);
       },
@@ -1089,6 +1093,7 @@ export const useSplitStore = create<SplitState>()(
         set((s) => ({ homePayments: [...(s.homePayments ?? []), payment] }));
         syncUpsertHomePayment(payment);
         get().logActivity({ kind: 'payment', tier: 'self', text: `You marked ${fmt(amount, get().homes.find((h) => h.id === homeId)?.currency)} settled from ${from} to ${to}`, target: { type: 'home', id: homeId } });
+        return payment.id;
       },
 
       confirmHomePayment: (id) => {
@@ -1102,6 +1107,8 @@ export const useSplitStore = create<SplitState>()(
       },
 
       removeHomePayment: (id) => {
+        const st = id.match(/^billstatus:([^:]+):([^:]+)/);
+        if (st) { get().setPersonPaid(st[1], st[2], false, 0); return; }
         set((s) => ({ homePayments: (s.homePayments ?? []).filter((p) => p.id !== id) }));
         syncDeleteHomePaymentsById([id]);
       },
@@ -1144,29 +1151,7 @@ export const useSplitStore = create<SplitState>()(
         set((s) => ({ history: s.history.map((r) => r.id === tabId ? linked : r) }));
         syncUpsertSplitRecord(linked);
 
-        // Anyone already marked paid on the bill gets a matching trip payment, so who owes who
-        // doesn't ask them for it again. Split across payers the same way their share is.
-        const nameOf = (id: string) => fullPeople?.find((p) => p.id === id)?.name;
-        const payers = (bill.payers?.length ? bill.payers : bill.paidById ? [{ personId: bill.paidById, amount: bill.total }] : [])
-          .map((p) => ({ name: nameOf(p.personId), amount: p.amount }))
-          .filter((p): p is { name: string; amount: number } => !!p.name && p.amount > 0);
-        const paidSum = payers.reduce((sum, p) => sum + p.amount, 0);
-        if (paidSum <= 0) return;
-        const paidBack = (bill.paymentStatuses ?? []).flatMap((ps) => {
-          const from = nameOf(ps.personId);
-          if (!ps.paid || !from || payers.some((p) => p.name === from)) return [];
-          const amount = ps.amountPaid > 0 ? ps.amountPaid : (linked.personAmounts?.find((a) => a.name === from)?.amount ?? 0);
-          return amount > 0 ? [{ from, amount }] : [];
-        });
-        // Trip payments are in the trip's currency, like the converted totals they're netted against.
-        // Their ids name the bill, so unlinking it can take back exactly these and nothing else.
-        const date = new Date().toISOString();
-        const payments = paidBack.flatMap(({ from, amount }) => payers.map((p) => ({
-          id: `${linkedPaymentPrefix(tabId)}${uid()}`, tripId, from, to: p.name,
-          amount: toTripCurrency((amount * p.amount) / paidSum), date,
-        })));
-        set((s) => ({ tripPayments: [...s.tripPayments, ...payments] }));
-        payments.forEach(syncUpsertTripPayment);
+        // Who's already paid on the bill carries over by itself: the group counts a bill's own paid marks (statusPayments).
       },
 
       unlinkTabFromTrip: (tabId) => {
