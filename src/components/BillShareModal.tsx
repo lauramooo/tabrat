@@ -425,7 +425,7 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
           {i > 0 && mode === 'full' && !even && <RatRule />}
           <View style={shareCardStyles.row}>
             <Avatar name={s.person.name} index={colorOf(s.person.id)} size={32} twoLetter />
-            <Text style={[st.monoName, st.personName, !(mode === 'short' || even || noItems(s)) && { flex: 1 }, settledIds.includes(s.person.id) && st.settledText]} numberOfLines={1}>{s.person.name}</Text>
+            <Text style={[st.monoName, st.personName, !(mode === 'short' || even || noItems(s)) && { flex: 1 }, settledIds.includes(s.person.id) && st.settledName]} numberOfLines={1}>{settledIds.includes(s.person.id) ? `${s.person.name} (paid)` : s.person.name}</Text>
             {noItems(s) ? (
               // Said in words, not as a line that dots its way to $0.00.
               <Text style={[st.monoName, { flex: 1, textAlign: 'right', color: C.textSub }]} numberOfLines={1}>No items</Text>
@@ -612,6 +612,7 @@ const st = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   paidLine: { fontFamily: 'DMMono_400Regular', fontSize: 12, color: C.textSub, textTransform: 'uppercase', paddingTop: 8 },
   settledText: { color: C.textDim },
+  settledName: { color: C.textDim, textDecorationLine: 'line-through' },
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },
   dim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   others: { gap: Spacing.md, paddingTop: Spacing.md },
