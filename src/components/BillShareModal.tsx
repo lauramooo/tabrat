@@ -18,7 +18,7 @@ import { fmtDate, fmtMonthDay } from '@/utils/date';
 import { groupAlike, itemDetailLabels, personLines, unitCount } from '@/utils/items';
 import { generateJoinCode, joinInviteMessage, joinLink } from '@/utils/joinCode';
 import { prettyHandle } from '@/utils/payMethods';
-import { sameName, useMyName } from '@/utils/sortPeople';
+import { andList, sameName, useMyName } from '@/utils/sortPeople';
 
 // A person's split with any gift applied: `total` is what they actually pay, `giftDelta` how far
 // that is from their own items (negative when treated, positive when covering someone).
@@ -414,6 +414,14 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
   // the full card names what everyone pays and then shows the bill once, divided at the bottom.
   const even = isEvenSplit(items, people, extraCharges);
   const { coveredPeople, coveredBy } = useSplitStore();
+  // Whoever put the bill's money in has paid their own share by doing so, so they read as paid too.
+  const payers = useBillPayers(total);
+  const payerCovered = (s: BillSplit) => (payers.find((p) => sameName(p.name, s.person.name))?.amount ?? 0) >= s.total - 0.005 && payers.some((p) => sameName(p.name, s.person.name));
+  // Someone treated owes nothing: their figure is said in words, not as $0.00.
+  const isTreated = (s: BillSplit) => Math.abs(s.total) < 0.005 && coveredPeople.some((n) => sameName(n, s.person.name));
+  const isPaid = (s: BillSplit) => settledIds.includes(s.person.id) || payerCovered(s);
+  // Who's handed their share over to the payer, for the line under the total.
+  const paidNames = splits.filter((s) => settledIds.includes(s.person.id) && !payers.some((p) => sameName(p.name, s.person.name))).map((s) => s.person.name);
   return (
     <>
       <ShareCardHeader mono title={restaurantName} subtitle={date ? fmtDate(date) || date : undefined} code={joinCode} />
@@ -425,14 +433,19 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
           {i > 0 && mode === 'full' && !even && <RatRule />}
           <View style={shareCardStyles.row}>
             <Avatar name={s.person.name} index={colorOf(s.person.id)} size={32} twoLetter />
-            <Text style={[st.monoName, st.personName, !(mode === 'short' || even || noItems(s)) && { flex: 1 }, settledIds.includes(s.person.id) && st.settledName]} numberOfLines={1}>{settledIds.includes(s.person.id) ? `${s.person.name} (paid)` : s.person.name}</Text>
-            {noItems(s) ? (
+            <Text style={[st.monoName, st.personName, !(mode === 'short' || even || noItems(s)) && { flex: 1 }, isPaid(s) && st.settledName]} numberOfLines={1}>{isPaid(s) ? `${s.person.name} (paid)` : s.person.name}</Text>
+            {isTreated(s) ? (
+              <>
+                {!(mode === 'short' || even || s.itemShares.length === 0) ? <View style={{ flex: 1 }} /> : <LeaderDots />}
+                <Text style={st.monoName}>Treated</Text>
+              </>
+            ) : noItems(s) ? (
               // Said in words, not as a line that dots its way to $0.00.
               <Text style={[st.monoName, { flex: 1, textAlign: 'right', color: C.textSub }]} numberOfLines={1}>No items</Text>
             ) : (mode === 'short' || even || s.itemShares.length === 0) && (
               <>
                 <LeaderDots />
-                <Text style={[st.monoName, settledIds.includes(s.person.id) && st.settledText, settledIds.includes(s.person.id) && { textDecorationLine: 'line-through' }]}>{fmt(s.total)}</Text>
+                <Text style={[st.monoName, isPaid(s) && st.settledText, isPaid(s) && { textDecorationLine: 'line-through' }]}>{fmt(s.total)}</Text>
               </>
             )}
           </View>
@@ -441,7 +454,7 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
             // puts the air around a rat's own breakdown and total; inside a rat's block here it has to be asked for.
             <View style={{ gap: 10 }}>
               <ItemisedShare split={s} />
-              <TotalsTotal mono amount={s.total} />
+              {isTreated(s) ? <Text style={[st.monoName, { textAlign: 'right' }]}>Treated</Text> : <TotalsTotal mono amount={s.total} />}
             </View>
           )}
         </View>
@@ -461,7 +474,7 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
         </>
       )}
       {/* What's come back to the payer, taken off as on a rat's own receipt. */}
-      {paidAmount > 0.005 && <Text style={st.paidLine}>{`Already paid ${fmt(paidAmount)}`}</Text>}
+      {paidAmount > 0.005 && <Text style={st.paidLine}>{paidNames.length ? `${andList(paidNames)} already paid ${fmt(paidAmount)}` : `Already paid ${fmt(paidAmount)}`}</Text>}
       <BillPayInfo total={total} />
       <SplitWithTabRat />
     </>

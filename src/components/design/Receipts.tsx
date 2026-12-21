@@ -16,7 +16,7 @@ import { errorMessage } from '@/utils/errors';
 import { mediumHaptic } from '@/utils/haptics';
 import { openPayApp, prettyHandle, useMyPayMethod, usePayMethods, type PayMethod } from '@/utils/payMethods';
 import { shareText } from '@/utils/share';
-import { sameName, useMyName } from '@/utils/sortPeople';
+import { andList, sameName, useMyName } from '@/utils/sortPeople';
 import type { SettlePayment } from '@/types';
 import { useShowCopied, useShowToast } from './CopiedToast';
 import { Divider } from './Divider';
@@ -367,6 +367,9 @@ export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settl
   subtitle?: string;
 }) {
   const shown = people.filter((p) => receipts[p]);
+  const paidSoFar = shown
+    .map((name) => ({ name, amount: receipts[name].sent.reduce((sum, x) => sum + x.amount, 0) }))
+    .filter((p) => p.amount > 0.005);
   const groupTotal = shown.reduce((sum, p) => sum + receipts[p].shareTotal, 0);
   // Each payee once, with all they're owed: how to pay them is told one time, under what everyone sends them.
   const payees = [...new Set(settlements.map((t) => t.to))];
@@ -398,6 +401,10 @@ export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settl
         ))}
       </View>
       <ReceiptTotal mono label="Group total" amount={groupTotal} currency={currency} />
+      {/* Who's already handed over what they owed, taken off as on a bill's receipt. */}
+      {paidSoFar.length > 0 && (
+        <Text style={s.paidLine}>{`${andList(paidSoFar.map((p) => p.name))} already paid ${fmt(paidSoFar.reduce((sum, p) => sum + p.amount, 0), currency)}`}</Text>
+      )}
 
       {settlements.length ? (
         <View style={s.payRows}>
@@ -494,6 +501,7 @@ const s = StyleSheet.create({
   personHead: { alignItems: 'center', justifyContent: 'center', height: 60, marginBottom: 8 },
   personStamp: { position: 'absolute', right: -4, top: -8 },
   ratRule: { borderTopWidth: 2, borderColor: C.textDim, marginBottom: 20 },
+  paidLine: { fontFamily: 'DMMono_400Regular', fontSize: 12, color: C.textSub, textTransform: 'uppercase', paddingTop: 8 },
   payRows: { gap: 14, marginTop: 12 },
   payChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   payBlock: { gap: 8 },

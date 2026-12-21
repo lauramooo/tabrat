@@ -92,3 +92,7 @@ export function personShare(exp: { total: number; people: string[]; personAmount
   }
   return exp.people.some((p) => sameName(p, name)) ? exp.total / exp.people.length : 0;
 }
+
+/** Names read as a sentence: "Ana", "Ana and Ben", "Ana, Ben and Cy". */
+export const andList = (names: string[]) =>
+  names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
