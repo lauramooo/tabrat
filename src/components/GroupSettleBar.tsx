@@ -68,10 +68,18 @@ export function GroupSettleBar({ groupId, title, subtitle, people, myName, curre
     const id = onPay(d, amount);
     return () => onRemovePayment(id);
   };
-  const confirm = (amounts: Record<string, number>) => {
-    if (canReopen) {
-      history.filter((p) => canUndoPayment(p, myName)).forEach((p) => onRemovePayment(p.id));
-      return;
+  // Reopening a line takes its payment back; the undo records it again.
+  const reopenOne = (key: string) => {
+    const p = history.find((x) => x.id === key);
+    if (!p) return () => {};
+    onRemovePayment(p.id);
+    return () => { onPay({ from: p.from, to: p.to, amount: p.amount }, p.amount); };
+  };
+  const confirm = (amounts: Record<string, number>, reopen: boolean) => {
+    if (reopen) {
+      const undone = history.filter((p) => canUndoPayment(p, myName));
+      undone.forEach((p) => onRemovePayment(p.id));
+      return () => undone.forEach((p) => onPay({ from: p.from, to: p.to, amount: p.amount }, p.amount));
     }
     const ids = settlement.flatMap((d) => ((amounts[`${d.from}→${d.to}`] ?? 0) > 0.005 ? [onPay(d, amounts[`${d.from}→${d.to}`])] : []));
     return () => ids.forEach(onRemovePayment);
@@ -90,8 +98,8 @@ export function GroupSettleBar({ groupId, title, subtitle, people, myName, curre
 
       {sheet === 'nudge' && <NudgeSheet debts={nudgeDebts} colorOrder={people} billName={title} onClose={() => setSheet(null)} />}
       {sheet === 'settle' && (
-        <SettleSheet reopen={canReopen} rows={canReopen ? settledRows.filter((r) => !r.locked) : settleRows}
-          settledRows={canReopen ? [] : settledRows} onReopenRow={onRemovePayment} onSettleRow={settleOne}
+        <SettleSheet reopen={canReopen} rows={settleRows}
+          settledRows={settledRows} onReopenRow={reopenOne} onSettleRow={settleOne}
           onConfirm={confirm} onClose={() => setSheet(null)} />
       )}
       {sharing && (

@@ -461,7 +461,7 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
         </>
       )}
       {/* What's come back to the payer, taken off as on a rat's own receipt. */}
-      {paidAmount > 0.005 && <Text style={st.paidLine}>{`Paid ${fmt(paidAmount)}`}</Text>}
+      {paidAmount > 0.005 && <Text style={st.paidLine}>{`Already paid ${fmt(paidAmount)}`}</Text>}
       <BillPayInfo total={total} />
       <SplitWithTabRat />
     </>
