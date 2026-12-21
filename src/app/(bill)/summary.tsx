@@ -117,10 +117,19 @@ export default function SummaryScreen() {
     if (!sp) return () => {};
     return settleFromCard({ [id]: amount }, [sp]);
   };
+  // One line's own Reopen in the sheet: that rat goes back to owing at once; hands back its undo.
+  const reopenOne = (id: string) => {
+    const was = statusOf(id);
+    lightHaptic();
+    setPersonPaid(savedSplitId!, id, false, 0);
+    return () => setPersonPaid(savedSplitId!, id, was?.paid ?? false, was?.amountPaid ?? 0);
+  };
   // The settled card's Reopen: the rat (or, on the payer's card, everyone who'd settled) goes back to owing.
   const reopenFromCard = () => {
     lightHaptic();
+    const before = reopenWho.map((sp) => ({ id: sp.person.id, was: statusOf(sp.person.id) }));
     reopenWho.forEach((sp) => setPersonPaid(savedSplitId!, sp.person.id, false, 0));
+    return () => before.forEach((b) => setPersonPaid(savedSplitId!, b.id, b.was?.paid ?? false, b.was?.amountPaid ?? 0));
   };
   // Nudge: the reminders for who owes the user on this bill — the rat shown, or on the user's own card everyone still owing them.
   const { owedToMe } = useMyDebts(useMyBalances());
@@ -223,8 +232,8 @@ export default function SummaryScreen() {
   }));
   const settleDisabled = !savedSplitId || (canReopen ? !reopenWho.length : !settleWho.length);
   // Settling hands back what undoes it, for the Undo chip.
-  const confirmSettle = (amounts: Record<string, number>) => {
-    if (canReopen) { reopenFromCard(); return; }
+  const confirmSettle = (amounts: Record<string, number>, reopen: boolean) => {
+    if (reopen) return reopenFromCard();
     return settleFromCard(amounts);
   };
 
@@ -349,7 +358,7 @@ export default function SummaryScreen() {
       </BillSwipe>
 
       {sheet === 'nudge' && <NudgeSheet debts={nudgeDebts} colorOrder={colorOrder} billName={restaurantName} onClose={() => setSheet(null)} />}
-      {sheet === 'settle' && <SettleSheet reopen={canReopen} settledRows={canReopen ? [] : reopenRows} onReopenRow={(id) => { lightHaptic(); setPersonPaid(savedSplitId!, id, false, 0); }} onSettleRow={settleOne} rows={canReopen ? reopenRows : settleRows} onConfirm={confirmSettle} onClose={() => setSheet(null)} />}
+      {sheet === 'settle' && <SettleSheet reopen={canReopen} settledRows={reopenRows} onReopenRow={reopenOne} onSettleRow={settleOne} rows={settleRows} onConfirm={confirmSettle} onClose={() => setSheet(null)} />}
 
       <Portal>
         <Snackbar

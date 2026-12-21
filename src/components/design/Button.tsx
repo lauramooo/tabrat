@@ -27,7 +27,8 @@ export function Button({
   style?: StyleProp<ViewStyle>;
 }) {
   const [pressed, setPressed] = useState(false);
-  const effectiveVariant: ButtonVariant = disabled ? 'inactive' : variant;
+  // Big buttons are black; the yellow primary is the small one (a pop-up's, a sheet's).
+  const effectiveVariant: ButtonVariant = disabled ? 'inactive' : variant === 'primary' && size === 'big' ? 'black' : variant;
 
   const container: ViewStyle = {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm,
@@ -95,7 +96,7 @@ export function Button({
         ...(isCircleControl ? null : { size: iconSize }),
         // The circle controls (Chevron, PlusButton, CheckMark): the stroke stays as it is, the fill turns yellow while the button is held.
         pressed,
-        ...(effectiveVariant === 'inactive' || (effectiveVariant === 'black' && !pressed) ? { color: textColor } : null),
+        ...(effectiveVariant === 'inactive' || (effectiveVariant === 'black' && (!pressed || !isCircleControl)) ? { color: textColor } : null),
       })
     : iconNode;
 

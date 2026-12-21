@@ -166,7 +166,7 @@ export function Marked({ children, bg }: { children: string; bg?: string }) {
 /**
  * What's owed, closing a receipt: per person to pay, a pink "Pay $12 to Sam" line, and under it their
  * app's logo, app and handle. All set as receipt text, no card. `titleOf` words a line differently
- * (the everyone receipt's "lei pays sam $12").
+ * (the everyone receipt's "lei owes sam $12").
  */
 export function PayRows({ targets, label, amount, currency, titleOf, tagOf = payeeTag, bg = C.oweSoft }: {
   targets: PayTarget[]; label: string; amount: number; currency?: string;
@@ -368,7 +368,9 @@ export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settl
 }) {
   const shown = people.filter((p) => receipts[p]);
   const groupTotal = shown.reduce((sum, p) => sum + receipts[p].shareTotal, 0);
-  const payTargets = usePayTargets(settlements.map((t) => ({ name: t.to, amount: t.amount })), (n) => people.indexOf(n));
+  // Each payee once, with all they're owed: how to pay them is told one time, under what everyone sends them.
+  const payees = [...new Set(settlements.map((t) => t.to))];
+  const payTargets = usePayTargets(payees.map((name) => ({ name, amount: settlements.filter((t) => t.to === name).reduce((sum, t) => sum + t.amount, 0) })), (n) => people.indexOf(n));
   return (
     <>
       <View style={s.personHead}>
@@ -398,8 +400,20 @@ export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settl
       <ReceiptTotal mono label="Group total" amount={groupTotal} currency={currency} />
 
       {settlements.length ? (
-        <PayRows targets={payTargets} label="Owes" amount={0} currency={currency}
-          titleOf={(x, i) => `${settlements[i].from} pays ${x.name} ${fmt(x.amount, currency)}`} />
+        <View style={s.payRows}>
+          <Divider style={receiptLineStyles.divider} />
+          {payTargets.map((x) => (
+            <View key={x.name} style={s.payBlock}>
+              {settlements.filter((t) => t.to === x.name).map((t) => (
+                <Marked key={`${t.from}→${t.to}`} bg={C.oweSoft}>{`${t.from} owes ${x.name} ${fmt(t.amount, currency)}`}</Marked>
+              ))}
+              <View style={s.payRow}>
+                {!!x.method && <PayLogo x={x} />}
+                <Text style={[s.payRowTag, { flex: 1 }]} numberOfLines={2}>{payeeTag(x)}</Text>
+              </View>
+            </View>
+          ))}
+        </View>
       ) : (
         <StatusBox tone="settled" title="All settled" />
       )}
@@ -416,7 +430,7 @@ export function everyoneReceiptText(people: string[], receipts: Record<string, P
   }
   lines.push('');
   if (settlements.length === 0) lines.push('All settled');
-  for (const t of settlements) lines.push(`${t.from} pays ${t.to} ${fmt(t.amount, currency)}`);
+  for (const t of settlements) lines.push(`${t.from} owes ${t.to} ${fmt(t.amount, currency)}`);
   return lines.join('\n');
 }
 

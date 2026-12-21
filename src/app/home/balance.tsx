@@ -129,12 +129,13 @@ export default function HomeBalanceScreen() {
               people={homePeople} myName={myName} currency={currency}
               receipts={receipts} settlement={settlement}
               ledgerOf={(person) => personLedger(records, myHomePayments, person)}
-              onPressPerson={setPersonSheet}
+              about={{ kind: 'home', id: home.id, name: home.name }}
             />
           )}
         </View>
 
-        <GroupActivity groupId={home.id} people={debtPeople} myName={myName} currency={currency} payments={myHomePayments} />
+        {/* In a section like the ones above it, so it keeps the page's side margins. */}
+        <View style={s.section}><GroupActivity groupId={home.id} people={debtPeople} myName={myName} currency={currency} payments={myHomePayments} /></View>
 
         <View style={{ height: 8 }} />
       </ScrollView>

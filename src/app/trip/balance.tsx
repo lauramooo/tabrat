@@ -121,12 +121,13 @@ export default function TripBalanceScreen() {
               people={tripPeople} myName={myName} currency={tripCurrency}
               receipts={receipts} settlement={settlement}
               ledgerOf={(person) => personLedger(records, myTripPayments, person)}
-              onPressPerson={setPersonSheet}
+              about={{ kind: 'trip', id: trip.id, name: trip.name }}
             />
           )}
         </View>
 
-        <GroupActivity groupId={trip.id} people={debtPeople} myName={myName} currency={tripCurrency} payments={myTripPayments} />
+        {/* In a section like the ones above it, so it keeps the page's side margins. */}
+        <View style={s.section}><GroupActivity groupId={trip.id} people={debtPeople} myName={myName} currency={tripCurrency} payments={myTripPayments} /></View>
 
         <View style={{ height: 8 }} />
       </ScrollView>

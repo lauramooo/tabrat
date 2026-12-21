@@ -2,22 +2,20 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { RatBubbles } from '@/components/RatBubbles';
-import { Button } from './Button';
 import { PressBtn } from '@/components/PressBtn';
 import { SendIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { type LedgerLine, type PersonReceipt, type Settlement } from '@/utils/calculator';
 import { selectionHaptic } from '@/utils/haptics';
-import { EveryoneReceiptContent, everyoneReceiptText, PersonReceiptContent } from './Receipts';
+import { EveryoneReceiptContent, everyoneReceiptText, PayChips, PersonReceiptContent, usePayTargets } from './Receipts';
 import { ReceiptFrame, ShareImageModal } from './ShareImageModal';
 
 /**
  * A trip or home Balance tab's BALANCES section, set like a bill's Split tab: the rats side by side (All first), and
- * under them the receipt of the one picked — everyone's, or their own statement with a button into their settle-up
- * sheet. A plane icon shares the rats summary. One canonical version, so trips and homes stay identical.
+ * under them the receipt of the one picked — everyone's, or their own statement with, under it, chips to copy where to pay. Settling is the page's footer. A plane icon shares the rats summary. One canonical version, so trips and homes stay identical.
  */
-export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people, myName, currency, receipts, ledgerOf, settlement, onPressPerson }: {
+export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people, myName, currency, receipts, ledgerOf, settlement, about }: {
   /** Draws a section heading the way this screen draws its other ones. */
   heading: (text: string) => React.ReactNode;
   kind: 'Trip' | 'Home';
@@ -36,14 +34,16 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
   ledgerOf: (person: string) => LedgerLine[];
   /** The debts still open, after recorded payments. */
   settlement: Settlement[];
-  /** Opens the person's settle-up sheet. */
-  onPressPerson: (name: string) => void;
+  /** The trip or home itself, for asking a payee how they like to be paid. */
+  about: { kind: 'trip' | 'home'; id: string; name: string };
 }) {
   const [sharing, setSharing] = useState(false);
   // Whose receipt is on show: a rat's name, or '' for all rats.
   const [picked, setPicked] = useState('');
   const scope = people.includes(picked) ? picked : '';
   const ratIndex = scope ? Math.max(0, people.indexOf(scope)) : 0;
+  // Who the rat shown still owes, for the copy / open chips under their receipt — as under a rat's receipt on a bill.
+  const payTargets = usePayTargets((scope ? receipts[scope]?.toSend ?? [] : []).map((x) => ({ name: x.to, amount: x.amount })), (n) => people.indexOf(n));
 
   return (
     <View style={s.list}>
@@ -68,7 +68,7 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
             <EveryoneReceiptContent kind={kind} photoUri={photoUri} people={people} receipts={receipts} settlements={settlement} currency={currency} title={title} subtitle={subtitle} />
           )}
         </ReceiptFrame>
-        {!!scope && <Button variant="primary" size="big" label="Settle up" onPress={() => { selectionHaptic(); onPressPerson(scope); }} style={s.settle} />}
+        {!!scope && <PayChips targets={payTargets} currency={currency} about={about} />}
       </View>
 
       {sharing && (
@@ -93,5 +93,4 @@ const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
   // A receipt is a slip, not a page: the same width as the bill's.
   receipt: { width: '100%', maxWidth: 360, alignSelf: 'center', gap: Spacing.md },
-  settle: { alignSelf: 'stretch' },
 });
