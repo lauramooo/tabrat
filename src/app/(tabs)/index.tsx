@@ -3,7 +3,10 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { BorderlessButton } from 'react-native-gesture-handler';
-import Animated, { LinearTransition } from 'react-native-reanimated';
+import Animated, {
+  interpolate, Extrapolation, LinearTransition, runOnJS, useAnimatedReaction, useAnimatedScrollHandler,
+  useAnimatedStyle, useSharedValue, type SharedValue,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CHEESE, CHEESE_RATIO } from '@/components/AppTitle';
 import { AvatarStrip } from '@/components/AvatarStrip';
@@ -14,7 +17,7 @@ import { BellButton } from '@/components/BellButton';
 import { RemindModal } from '@/components/RemindModal';
 import { SettleDebtsModal } from '@/components/SettleDebtsModal';
 import { EmptyStateIcon, HomePartyRatArt, HomeTypeIcon, PinIcon, SortIcon, TripTypeIcon } from '@/components/FigmaIcons';
-import { Card, SectionLabel } from '@/components/design';
+import { Card, PlusButton, SectionLabel } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
@@ -34,7 +37,11 @@ const COVER_HEIGHT = 92;
 const COVER_BODY_HEIGHT = 74;
 // Bills are list rows rather than a carousel; this many show before "see all".
 const BILLS_SHOWN = 3;
-const CAROUSEL_GAP = 12;
+const CAROUSEL_GAP = 8;
+// The card in focus sits this far in from the left edge, so the one just swiped past still peeks out
+// behind it; the others shrink to this fraction of its size.
+const CAROUSEL_LEAD = Spacing.screen * 2;
+const CAROUSEL_SIDE_SCALE = 0.8;
 // Bubbles a trip card shows before the last becomes "+N" — keeps them clear of the balance label.
 const COVER_MAX_BUBBLES = 5;
 // The cheese before the greeting, about as tall as its capitals.
@@ -142,35 +149,70 @@ function SectionHeader({ label, onSeeMore }: { label: string; onSeeMore: () => v
   );
 }
 
-// One card fills the row and two split it; with more, cards keep a fixed width so the next one
-// peeks in from the edge, showing there's more to swipe to.
+// A card in the carousel: full size while it's the one in focus, shrinking as it's swiped away from it.
+function CarouselItem({ index, interval, scrollX, children }: {
+  index: number; interval: number; scrollX: SharedValue<number>; children: React.ReactNode;
+}) {
+  const style = useAnimatedStyle(() => {
+    const at = scrollX.value / interval - index;
+    return { transform: [{ scale: interpolate(at, [-1, 0, 1], [CAROUSEL_SIDE_SCALE, 1, CAROUSEL_SIDE_SCALE], Extrapolation.CLAMP) }] };
+  });
+  return <Animated.View style={style}>{children}</Animated.View>;
+}
+
+// Cards keep a fixed width and snap one at a time; the one in focus is the biggest and sits a little in
+// from the left edge, with the next peeking in on the right and the last one swiped past on the left.
+// A tick of haptics each time focus moves to another card.
 function Carousel({ label, count, frontKey, onSeeMore, children }: {
   label: string; count: number;
   /** The first card's id — when pinning brings a different card to the front, scroll back to show it. */
   frontKey?: string;
-  onSeeMore: () => void; children: (cardWidth: number) => React.ReactNode;
+  onSeeMore: () => void; children: (card: { width: number; item: (index: number, node: React.ReactNode) => React.ReactNode }) => React.ReactNode;
 }) {
   const { width: screenWidth } = useWindowDimensions();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<Animated.ScrollView>(null);
+  const scrollX = useSharedValue(0);
   useEffect(() => { scrollRef.current?.scrollTo({ x: 0, animated: true }); }, [frontKey]);
-  const row = screenWidth - 32;
-  // One size whatever the count: the width two cards share the row at, so a lone card isn't stretched across it.
-  const cardWidth = (row - CAROUSEL_GAP) / 2;
+  const cardWidth = Math.round(screenWidth * 0.5);
+  const interval = cardWidth + CAROUSEL_GAP;
+  const onScroll = useAnimatedScrollHandler((e) => { scrollX.value = e.contentOffset.x; });
+  useAnimatedReaction(
+    () => Math.round(scrollX.value / interval),
+    (now, before) => { if (before != null && now !== before) runOnJS(selectionHaptic)(); },
+  );
   return (
     <View style={s.section}>
       <SectionHeader label={label} onSeeMore={onSeeMore} />
-      <ScrollView
+      <Animated.ScrollView
         ref={scrollRef}
         horizontal
-        scrollEnabled={count > 2}
+        scrollEnabled={count > 1}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={s.carousel}
-        snapToInterval={cardWidth + CAROUSEL_GAP}
+        // Room after the last card, so it too can be swiped into focus.
+        contentContainerStyle={[s.carousel, { paddingRight: Math.max(Spacing.screen, screenWidth - CAROUSEL_LEAD - cardWidth) }]}
+        snapToInterval={interval}
         decelerationRate="fast"
+        onScroll={onScroll}
+        scrollEventThrottle={16}
       >
-        {children(cardWidth)}
-      </ScrollView>
+        {children({
+          width: cardWidth,
+          item: (index, node) => <CarouselItem key={index} index={index} interval={interval} scrollX={scrollX}>{node}</CarouselItem>,
+        })}
+      </Animated.ScrollView>
     </View>
+  );
+}
+
+// The last card of the groups carousel: the same size as a group's, dashed and empty, to start one —
+// the home's party rat peeking up from the bottom, a plus, and a line on what a group is.
+function NewGroupCard({ width, onPress }: { width: number; onPress: () => void }) {
+  return (
+    <PressBtn onPress={onPress} activeOpacity={0.7} noShadow style={[s.newGroup, { width }]} accessibilityLabel="Create a group">
+      <View style={s.newGroupArt} pointerEvents="none"><HomePartyRatArt width={width} height={COVER_HEIGHT + COVER_BODY_HEIGHT} color={C.yellowPressed} /></View>
+      <PlusButton />
+      <Text style={s.newGroupTitle}>Create a group</Text>
+    </PressBtn>
   );
 }
 
@@ -231,9 +273,9 @@ export default function HomeTab() {
         <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
           {hasBalance && <View style={s.balanceWrap}><BalanceCards {...total} owedRats={ratCount(owedToMe, 'from')} oweRats={ratCount(iOwe, 'to')} onRemind={() => setSheet('remind')} onSettle={() => setSheet('settle')} /></View>}
 
-          {groups.length > 0 && (
-            <Carousel label="GROUPS" count={groups.length} frontKey={groups[0].id} onSeeMore={() => seeAll('groups')}>
-              {(width) => groups.map(({ id, onPress, ...group }) => (
+          <Carousel label="GROUPS" count={groups.length + 1} frontKey={groups[0]?.id} onSeeMore={() => seeAll('groups')}>
+            {({ width, item }) => [
+              ...groups.map(({ id, onPress, ...group }, i) => item(i, (
                 <Animated.View key={id} layout={REORDER}>
                   <CoverCard
                     {...group}
@@ -243,9 +285,10 @@ export default function HomeTab() {
                     onPress={() => { selectionHaptic(); onPress(); }}
                   />
                 </Animated.View>
-              ))}
-            </Carousel>
-          )}
+              ))),
+              item(groups.length, <NewGroupCard width={width} onPress={() => { selectionHaptic(); router.push('/trip/new' as any); }} />),
+            ]}
+          </Carousel>
 
           {bills.length > 0 && (
             <View style={s.section}>
@@ -295,7 +338,14 @@ const s = StyleSheet.create({
   sectionTitle: { ...Type.h3, fontSize: 17, color: C.text, letterSpacing: 0 },
   seeMore: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   seeMoreText: { ...Type.pillLabel, color: C.textDim },
-  carousel: { paddingHorizontal: Spacing.screen, gap: CAROUSEL_GAP },
+  carousel: { paddingLeft: CAROUSEL_LEAD, gap: CAROUSEL_GAP, alignItems: 'center' },
+  newGroup: {
+    height: COVER_HEIGHT + COVER_BODY_HEIGHT, borderRadius: Radius.lg, borderWidth: 1.5, borderColor: C.yellowPressed,
+    borderStyle: 'dashed', backgroundColor: C.yellowSoft, alignItems: 'center', justifyContent: 'center', gap: Spacing.xs, overflow: 'hidden',
+  },
+  // The rat fills the whole card, behind the plus and the words.
+  newGroupArt: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0.45 },
+  newGroupTitle: { ...Type.pillLabel, color: C.text },
 
   list: { gap: 8, paddingHorizontal: Spacing.screen },
 
