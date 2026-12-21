@@ -42,19 +42,10 @@ const BELOW_SUBTITLE = 56;
 // existing account that never finished this step. Two pages: the profile (name and a unique
 // username are required), then pay preferences (optional). Nothing is saved until the second page's
 // Continue, so backing out part-way leaves the account as it was.
-//
-// `preview` (TEMPORARY, from the Home screen's onboarding button): nothing is saved and back from
-// the first page closes instead of signing out; `previewPage` / `onPreviewPage` let the preview's
-// back/forward buttons drive the page.
-export function OnboardingScreen({ onComplete, preview, previewPage, onPreviewPage }: {
-  onComplete: () => void; preview?: boolean; previewPage?: 0 | 1; onPreviewPage?: (page: 0 | 1) => void;
-}) {
+export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
   const setDefaultCurrency = useSplitStore((s) => s.setDefaultCurrency);
 
-  const [ownPage, setOwnPage] = useState<0 | 1>(0);
-  // In the preview the page is driven from outside, so the temporary back/forward buttons stay in step.
-  const page = preview && previewPage !== undefined ? previewPage : ownPage;
-  const setPage = preview && onPreviewPage ? onPreviewPage : setOwnPage;
+  const [page, setPage] = useState<0 | 1>(0);
   const [name, setName] = useState('');
   const [handle, setHandle] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -80,7 +71,6 @@ export function OnboardingScreen({ onComplete, preview, previewPage, onPreviewPa
     selectionHaptic();
     setError(null);
     if (page === 1) { setPage(0); return; }
-    if (preview) { onComplete(); return; }
     supabase.auth.signOut();
   };
 
@@ -91,7 +81,6 @@ export function OnboardingScreen({ onComplete, preview, previewPage, onPreviewPa
     // Each problem is shown on its own field.
     if (!name.trim() || !HANDLE_PATTERN.test(trimmedHandle) || handleStatus === 'taken') return;
     setError(null);
-    if (preview) { lightHaptic(); setPage(1); return; }
     setLoading(true);
     try {
       const { data: available, error: checkError } = await supabase.rpc('is_username_available', { check_username: trimmedHandle });
@@ -109,7 +98,6 @@ export function OnboardingScreen({ onComplete, preview, previewPage, onPreviewPa
   // `skip` (Skip for now): saves the profile but none of page two.
   const handleFinish = async (skip = false) => {
     setError(null);
-    if (preview) { mediumHaptic(); onComplete(); return; }
     const trimmedName = name.trim();
     const trimmedHandle = handle.trim();
     setLoading(true);

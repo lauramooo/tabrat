@@ -29,7 +29,6 @@ import { listenForNotifications, registerPush } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 import { useSplitStore } from '@/store/useSplitStore';
 import { getStorageItem, setStorageItem } from '@/app/settings';
-import { setOnboardingPreviewListener } from '@/utils/onboardingPreview';
 
 const WELCOME_SEEN_KEY = 'welcome_seen';
 
@@ -115,26 +114,6 @@ export default function RootLayout() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [needsOnboarding, setNeedsOnboarding] = useState<boolean | undefined>(undefined);
   const [welcomeSeen, setWelcomeSeen] = useState<boolean | undefined>(undefined);
-  // TEMPORARY onboarding preview (see utils/onboardingPreview.ts): intro → welcome → sign in →
-  // profile page 1 → profile page 2 (opens on the intro), stepped with the keyboard's left/right arrows (web); either end closes it.
-  const [preview, setPreview] = useState<number | null>(null);
-  useEffect(() => {
-    setOnboardingPreviewListener(() => setPreview(0));
-    return () => setOnboardingPreviewListener(null);
-  }, []);
-  useEffect(() => {
-    if (Platform.OS !== 'web' || preview === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      // Leave the arrows to a text field that's being typed in.
-      const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
-      const next = preview + (e.key === 'ArrowRight' ? 1 : -1);
-      setPreview(next < 0 || next > 4 ? null : next);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [preview]);
   // The opening animation plays when the app is opened, not again on every web refresh of the same tab.
   const [introDone, setIntroDone] = useState(introSeenThisSession);
   const finishIntro = () => { markIntroSeen(); setIntroDone(true); };
@@ -262,25 +241,6 @@ export default function RootLayout() {
   }
 
   if (needsOnboarding === undefined) return null;
-
-  if (preview !== null) {
-    return (
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]} />
-        <StatusBar style="dark" />
-        {preview === 0 ? (
-          <IntroScreen onDone={() => setPreview(1)} />
-        ) : preview === 1 ? (
-          <WelcomeScreen onGetStarted={() => setPreview(2)} />
-        ) : preview === 2 ? (
-          <AuthGate preview={() => setPreview(3)} />
-        ) : (
-          <OnboardingScreen preview onComplete={() => setPreview(null)}
-            previewPage={preview === 4 ? 1 : 0} onPreviewPage={(p) => setPreview(p + 3)} />
-        )}
-      </GestureHandlerRootView>
-    );
-  }
 
   if (needsOnboarding) {
     return (

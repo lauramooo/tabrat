@@ -18,7 +18,6 @@ import { ItemSheet } from '@/components/ItemSheet';
 import { ReceiptFlight } from '@/components/ReceiptFlight';
 import { ReceiptScanner } from '@/components/ReceiptScanner';
 import { AddItemsMyself, ScanCard, type ScanPhase } from '@/components/ScanPrompt';
-import { ScanPreviewDot } from '@/components/ScanningOverlay';
 import { receiptPhotoUri } from '@/lib/receiptPhotos';
 import { resolveReceiptUri } from '@/utils/receiptImage';
 import { useReceiptFlight, type Rect } from '@/utils/receiptFlight';
@@ -686,8 +685,6 @@ function ReviewContent() {
   // The scanner has a photo to crop: until then the page stays as it is, under the camera / library choice.
   const [scanPhoto, setScanPhoto] = useState(false);
   const [manual, setManual] = useState(false);
-  // Development only (the dot): the scanner plays a scan of a random saved receipt.
-  const [simulating, setSimulating] = useState(false);
   const [flight, setFlight] = useState<{ from: Rect; uri: string } | null>(null);
   const setFlying = useReceiptFlight((f) => f.setFlying);
   const [folding, setFolding] = useState(false);
@@ -696,7 +693,6 @@ function ReviewContent() {
   const onScanned = (from: Rect | null) => {
     setScanOpen(false);
     setScanPhoto(false);
-    setSimulating(false);
     setManual(true);
     const uri = receiptPhotoUri(resolveReceiptUri(useSplitStore.getState().imageUri), useSplitStore.getState().imageUrl);
     if (uri) {
@@ -800,12 +796,9 @@ function ReviewContent() {
 
       {/* -- Main scroll -- */}
       <BillSwipe active={0} enabled={!scanPhoto}>
-      {!scanOpen && (
-        <ScanPreviewDot onPress={() => { setSimulating(true); setScanOpen(true); }} style={s.scanPreviewDot} />
-      )}
       {scanOpen && (
-        <ReceiptScanner simulate={simulating} reuse={!!again} onScanned={onScanned} onPhoto={setScanPhoto}
-          onCancel={() => { setScanOpen(false); setScanPhoto(false); setSimulating(false); }} />
+        <ReceiptScanner reuse={!!again} onScanned={onScanned} onPhoto={setScanPhoto}
+          onCancel={() => { setScanOpen(false); setScanPhoto(false); }} />
       )}
       {!scanPhoto && (
       <View style={{ flex: 1 }}>
@@ -960,8 +953,6 @@ const s = StyleSheet.create({
 
   // Scroll
   scroll: { flex: 1 },
-  // Development only (see ScanPreviewDot).
-  scanPreviewDot: { position: 'absolute', top: 6, right: Spacing.screen, zIndex: 50 },
   content: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.xl, paddingBottom: 8, gap: 0 },
 
   sectionLabel: { color: C.textSub, ...Type.fieldLabel, marginBottom: Spacing.sm },

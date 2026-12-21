@@ -1,5 +1,4 @@
 import { ScanIcon } from '@/components/FigmaIcons';
-import { Asset } from 'expo-asset';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -50,16 +49,6 @@ const MIN_MEASURED_TILT_DEG = 1;
 
 const MIN_DIM = 60;
 
-// Development only (the dot on the Items tab): the receipt a simulated scan reads, and what it finds.
-const SAMPLE_RECEIPT = require('../../assets/images/sample-receipt.png');
-// Where the sample is, on any platform (Image.resolveAssetSource doesn't exist on web).
-const sampleReceiptUri = () => { const a = Asset.fromModule(SAMPLE_RECEIPT); return a.localUri ?? a.uri; };
-const SAMPLE_ITEMS: FoundItem[] = [
-  { name: 'House salad', price: 9.5 }, { name: 'Calamari', price: 13 }, { name: 'Draft IPA ×2', price: 14 },
-  { name: 'Margherita pizza', price: 17.5 }, { name: 'Truffle fries', price: 9 }, { name: 'Chicken parm', price: 21 },
-  { name: 'Linguine vongole', price: 24.5 }, { name: 'Sparkling water ×2', price: 7 }, { name: 'Tiramisu', price: 10.5 },
-  { name: 'Espresso', price: 4 },
-];
 // L-bracket handle dimensions — positioned INSIDE the crop box, never extending outside
 const B = 28;   // bracket width/height
 const BI = 4;   // inset from crop box corner
@@ -127,13 +116,11 @@ const ReceiptPhoto = memo(function ReceiptPhoto({ uri, onSize, onFail }: {
  * where the receipt was on screen (in window coordinates) so it can fly up to the bill's header.
  * `onCancel` is called if no photo is picked, or the X or Cancel is tapped.
  */
-export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false, reuse = false }: {
+export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: {
   onScanned: (from: Rect | null) => void; onCancel: () => void;
   /** Told whether there's a photo to crop yet. Until there is, this draws nothing: the page it was
    *  opened from stays as it is, under the camera / library choice the system puts up. */
   onPhoto?: (has: boolean) => void;
-  /** Development only (the dot on the Items tab): plays a scan of a random receipt saved on this device instead of asking for a photo. */
-  simulate?: boolean;
   /** Opens on the bill's own receipt photo, ready to scan again, instead of asking for a new one. */
   reuse?: boolean;
 }) {
@@ -433,43 +420,12 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
   // Development only: plays a scan of a sample receipt, its items turning up one by one, then hands
   // the photo over exactly as a real scan does — without asking for a photo, sending anything
   // anywhere or touching the bill's items.
-  const simTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const stopSimulation = () => {
-    simTimers.current.forEach(clearTimeout);
-    simTimers.current = [];
-  };
-  useEffect(() => stopSimulation, []);
-  const simulateScan = () => {
-    stopSimulation();
-    setError(null);
-    setPhotoFailed(false);
-    setUri(sampleReceiptUri());
-    setFound([]);
-    setLoading(true);
-    const later = (ms: number, fn: () => void) => simTimers.current.push(setTimeout(fn, ms));
-    SAMPLE_ITEMS.forEach((item, i) => later(1200 + i * 700, () => setFound((f) => [...f, item])));
-    later(1200 + SAMPLE_ITEMS.length * 700 + 1200, async () => {
-      // A copy of the photo, so the bill owns its own file.
-      const b64 = await uriToBase64Web(sampleReceiptUri());
-      const from = await measureFrom();
-      if (b64) setImage(saveReceiptImage(b64), null);
-      setLoading(false);
-      setFound([]);
-      onScanned(from);
-    });
-  };
-
   const handleCancelScan = () => {
     lightHaptic();
     scanAbortRef.current?.abort();
     if (scanJobRef.current) { cancelScan(scanJobRef.current); scanJobRef.current = null; }
     setLoading(false);
     setFound([]);
-    if (simTimers.current.length) {
-      stopSimulation();
-      setUri(null);
-      onCancel();
-    }
   };
 
   const runScan = async () => {
@@ -671,8 +627,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, simulate = false,
   useEffect(() => {
     if (asked.current) return;
     asked.current = true;
-    if (simulate) simulateScan();
-    else if (reuse && useCurrentPhoto()) return;
+    if (reuse && useCurrentPhoto()) return;
     else handleImport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

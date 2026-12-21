@@ -141,7 +141,8 @@ export default function SummaryScreen() {
     if (!selected) {
       if (!payerIds.length) return 'No one down as paying';
       const names = payerIds.map(nameOf).join(' & ');
-      return `${names} paid`;
+      if (owing.length === 0 && settledAmount > 0.005) return `${names} paid · all settled`;
+      return `${names} paid${owedToPayer > 0.005 ? ` · ${fmt(owedToPayer)} still owed` : ''}`;
     }
     if (!payerIds.length) return `${selected.person.name} has ${fmt(selected.total)} to pay`;
     const own = remainingOf(selected);
@@ -182,13 +183,12 @@ export default function SummaryScreen() {
   const canReopen = owing.length === 0 && reopenWho.length > 0;
   // The log under the receipt: the split, what's been paid on it (to or from the rat shown), and the settling — newest first.
   const logEntries: ActivityEntry[] = (() => {
-    if (!selected) return [];
     const day = (iso?: string) => (iso ? fmtMonthDay(iso) : '');
     const isMe = (n: string) => !!myName && sameName(n, myName);
     const colorIdx = (n: string) => Math.max(people.findIndex((p) => sameName(p.name, n)), 0);
     // "You" doing it; anyone else is their name. Names are bold.
     const subj = (n: string) => ({ t: isMe(n) ? 'You' : n, bold: true });
-    const splitter = myName ?? nameOf(payerIds[0]) ?? selected.person.name;
+    const splitter = myName ?? nameOf(payerIds[0]) ?? splits[0]?.person.name ?? '';
     // What counts is that it was marked settled, and who nudged whom: not each payment.
     const out: (ActivityEntry & { at: number })[] = [
       { key: 'split', who: { name: splitter, index: colorIdx(splitter) }, parts: [subj(splitter), { t: ' split the bill' }], date: day(receiptDate), at: 0 },
@@ -327,8 +327,11 @@ export default function SummaryScreen() {
                     restaurantName={restaurantName || undefined}
                     date={receiptDate || undefined}
                     mode={showItems ? 'full' : 'short'}
+                    settledIds={splits.filter(isPersonPaid).map((sp) => sp.person.id)}
+                    paidAmount={settledAmount}
                   />
                 </ReceiptFrame></View>
+                <ActivityLog entries={logEntries} />
               </>
             )}
           </>

@@ -401,8 +401,12 @@ function BillPayInfo({ total }: { total: number }) {
 /** A rat with nothing on their name: no items, and nothing covered for anyone either. */
 const noItems = (s: BillSplit) => s.itemShares.length === 0 && Math.abs(s.total) < 0.005;
 
-export function ShareCardContent({ splits, total, restaurantName, date, mode, joinCode, afterHeader }: {
+export function ShareCardContent({ splits, total, restaurantName, date, mode, joinCode, afterHeader, settledIds = [], paidAmount = 0 }: {
   splits: BillSplit[]; total: number; restaurantName?: string; date?: string; mode: 'short' | 'full'; joinCode?: string; afterHeader?: React.ReactNode;
+  /** Rats who've settled up: their name and figure are struck and muted, as a settled line is elsewhere. */
+  settledIds?: string[];
+  /** What's been handed over to the payer so far, shown under the total. */
+  paidAmount?: number;
 }) {
   const { items, people, extraCharges } = useSplitStore();
   const colorOf = useRatColor();
@@ -421,14 +425,14 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
           {i > 0 && mode === 'full' && !even && <RatRule />}
           <View style={shareCardStyles.row}>
             <Avatar name={s.person.name} index={colorOf(s.person.id)} size={32} twoLetter />
-            <Text style={[st.monoName, st.personName, !(mode === 'short' || even || noItems(s)) && { flex: 1 }]} numberOfLines={1}>{s.person.name}</Text>
+            <Text style={[st.monoName, st.personName, !(mode === 'short' || even || noItems(s)) && { flex: 1 }, settledIds.includes(s.person.id) && st.settledText]} numberOfLines={1}>{s.person.name}</Text>
             {noItems(s) ? (
               // Said in words, not as a line that dots its way to $0.00.
               <Text style={[st.monoName, { flex: 1, textAlign: 'right', color: C.textSub }]} numberOfLines={1}>No items</Text>
             ) : (mode === 'short' || even || s.itemShares.length === 0) && (
               <>
                 <LeaderDots />
-                <Text style={st.monoName}>{fmt(s.total)}</Text>
+                <Text style={[st.monoName, settledIds.includes(s.person.id) && st.settledText, settledIds.includes(s.person.id) && { textDecorationLine: 'line-through' }]}>{fmt(s.total)}</Text>
               </>
             )}
           </View>
@@ -456,6 +460,8 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
           <TotalsTotal mono label={mode === 'full' ? 'Bill total' : 'Total'} amount={total} />
         </>
       )}
+      {/* What's come back to the payer, taken off as on a rat's own receipt. */}
+      {paidAmount > 0.005 && <Text style={st.paidLine}>{`Paid ${fmt(paidAmount)}`}</Text>}
       <BillPayInfo total={total} />
       <SplitWithTabRat />
     </>
@@ -605,6 +611,7 @@ const st = StyleSheet.create({
   // 10 under the receipt above it.
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   paidLine: { fontFamily: 'DMMono_400Regular', fontSize: 12, color: C.textSub, textTransform: 'uppercase', paddingTop: 8 },
+  settledText: { color: C.textDim },
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },
   dim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   others: { gap: Spacing.md, paddingTop: Spacing.md },

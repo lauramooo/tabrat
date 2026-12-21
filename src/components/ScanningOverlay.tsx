@@ -5,7 +5,6 @@ import { CHEESE, CHEESE_RATIO } from '@/components/AppTitle';
 import { ScissorIcon } from '@/components/FigmaIcons';
 import { CheckMark } from '@/components/design/CircleButtons';
 import { ReadingRat } from '@/components/ReadingRat';
-import { PressBtn } from '@/components/PressBtn';
 import { fmt } from '@/utils/calculator';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
@@ -210,15 +209,6 @@ export function ScanStatus({ align = 'center' }: { align?: 'center' | 'left' }) 
   );
 }
 
-/**
- * Development only: a small dot that plays a scan of a receipt already on this device, to see the
- * scanning screen without scanning anything. Renders nothing in a real build.
- */
-export function ScanPreviewDot({ onPress, style }: { onPress: () => void; style?: object }) {
-  if (!__DEV__) return null;
-  return <PressBtn onPress={onPress} hitSlop={12} noShadow style={[s.previewDot, style]} accessibilityLabel="Preview scanning" />;
-}
-
 const s = StyleSheet.create({
   scanLineWrap: { position: 'absolute', left: 0, right: 0, top: -SCAN_GLOW_H },
   scanGlow: { height: SCAN_GLOW_H },
@@ -247,7 +237,6 @@ const s = StyleSheet.create({
   statusTitle: { ...Type.h3, color: C.text, textAlign: 'center' },
   statusTitleLeft: { textAlign: 'left' },
   cheeseRow: { flexDirection: 'row', gap: 6, height: CHEESE_H + 10, alignItems: 'flex-end' },
-  previewDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.error },
   card: {
     width: CARD_W,
     backgroundColor: '#FFF',

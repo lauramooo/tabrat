@@ -7,14 +7,13 @@ import Animated, { LinearTransition } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CHEESE, CHEESE_RATIO } from '@/components/AppTitle';
 import { AvatarStrip } from '@/components/AvatarStrip';
-import { BalanceCard, PREVIEW_BALANCE_SIDES, useBalancePreview } from '@/components/BalanceCard';
+import { BalanceCard } from '@/components/BalanceCard';
 import { PressBtn } from '@/components/PressBtn';
 import { BillCard } from '@/components/BillCard';
 import { BellButton } from '@/components/BellButton';
-import { InvitePreview } from '@/components/InvitePreview';
 import { RemindModal } from '@/components/RemindModal';
 import { SettleDebtsModal } from '@/components/SettleDebtsModal';
-import { EmptyStateIcon, EnvelopeIcon, EyeIcon, HomePartyRatArt, HomeTypeIcon, PinIcon, SortIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { EmptyStateIcon, HomePartyRatArt, HomeTypeIcon, PinIcon, SortIcon, TripTypeIcon } from '@/components/FigmaIcons';
 import { Card, SectionLabel } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
@@ -24,15 +23,12 @@ import { pullReminders } from '@/lib/reminders';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt } from '@/utils/calculator';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
-import { openOnboardingPreview } from '@/utils/onboardingPreview';
 import { useActivity } from '@/utils/useActivity';
 import { usePinnedFirst } from '@/utils/usePinnedFirst';
 import { useMyName } from '@/utils/sortPeople';
 import { useMyDebts, type MyDebt } from '@/utils/useMyDebts';
 import { balanceText, useMyBalances, type Balance, type ItemBalance } from '@/utils/useMyBalances';
 
-// Card width once there are more than two, so the next one peeks in from the edge.
-const COVER_CARD_WIDTH = 220;
 // The cover on top, and under it just enough for the amount over the bubbles.
 const COVER_HEIGHT = 92;
 const COVER_BODY_HEIGHT = 74;
@@ -57,15 +53,12 @@ function ratCount(debts: MyDebt[], side: 'from' | 'to') {
 function BalanceCards({ owe, owed, currency, owedRats, oweRats, onRemind, onSettle }: Balance & {
   owedRats: number; oweRats: number; onRemind: () => void; onSettle: () => void;
 }) {
-  const preview = useBalancePreview();
   const sides = [
     { side: 'owed' as const, amount: owed, rats: owedRats, onPress: onRemind },
     { side: 'owe' as const, amount: owe, rats: oweRats, onPress: onSettle },
-  ].filter((x) => PREVIEW_BALANCE_SIDES ? x.side === preview.side : x.amount > 0.005);
+  ].filter((x) => x.amount > 0.005);
   return (
     <View style={s.balanceCards}>
-      {/* Over the gap above the card, as on a group's page, so the gap stays the same. */}
-      {preview.dots && <View style={s.balanceDots}>{preview.dots}</View>}
       {sides.map((x) => <BalanceCard key={x.side} {...x} currency={currency} />)}
     </View>
   );
@@ -161,7 +154,8 @@ function Carousel({ label, count, frontKey, onSeeMore, children }: {
   const scrollRef = useRef<ScrollView>(null);
   useEffect(() => { scrollRef.current?.scrollTo({ x: 0, animated: true }); }, [frontKey]);
   const row = screenWidth - 32;
-  const cardWidth = count === 1 ? row : count === 2 ? (row - CAROUSEL_GAP) / 2 : COVER_CARD_WIDTH;
+  // One size whatever the count: the width two cards share the row at, so a lone card isn't stretched across it.
+  const cardWidth = (row - CAROUSEL_GAP) / 2;
   return (
     <View style={s.section}>
       <SectionHeader label={label} onSeeMore={onSeeMore} />
@@ -193,7 +187,6 @@ export default function HomeTab() {
   const { trips, bills, homes, total } = balances;
   const { owedToMe, iOwe } = useMyDebts(balances);
   const [sheet, setSheet] = useState<'remind' | 'settle' | null>(null);
-  const [inviteOpen, setInviteOpen] = useState(false);
   // Reminders other people sent show up on the bell without waiting for a restart.
   useFocusEffect(useCallback(() => { pullReminders(); }, []));
   const myName = useMyName();
@@ -223,14 +216,6 @@ export default function HomeTab() {
             <Text style={s.headerTitle} numberOfLines={1}>{myName ? `Hi ${myName}` : 'Hi'}</Text>
           </View>
           <View style={s.headerIcons}>
-            {/* TEMPORARY: replays sign in and the two profile set-up pages (see utils/onboardingPreview.ts). */}
-            <PressBtn onPress={() => { selectionHaptic(); openOnboardingPreview(); }} noShadow hitSlop={8} accessibilityLabel="Preview onboarding">
-              <EyeIcon size={24} />
-            </PressBtn>
-            {/* TEMPORARY: walks through inviting a rat, notification included (see components/InvitePreview.tsx). */}
-            <PressBtn onPress={() => { selectionHaptic(); setInviteOpen(true); }} noShadow hitSlop={8} accessibilityLabel="Preview inviting a rat">
-              <EnvelopeIcon size={24} />
-            </PressBtn>
             <BellButton count={badge} dot={dot} onPress={() => { selectionHaptic(); router.push('/activity' as any); }} />
           </View>
         </View>
@@ -244,7 +229,7 @@ export default function HomeTab() {
         </View>
       ) : (
         <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-          {(hasBalance || PREVIEW_BALANCE_SIDES) && <View style={s.balanceWrap}><BalanceCards {...total} owedRats={ratCount(owedToMe, 'from')} oweRats={ratCount(iOwe, 'to')} onRemind={() => setSheet('remind')} onSettle={() => setSheet('settle')} /></View>}
+          {hasBalance && <View style={s.balanceWrap}><BalanceCards {...total} owedRats={ratCount(owedToMe, 'from')} oweRats={ratCount(iOwe, 'to')} onRemind={() => setSheet('remind')} onSettle={() => setSheet('settle')} /></View>}
 
           {groups.length > 0 && (
             <Carousel label="GROUPS" count={groups.length} frontKey={groups[0].id} onSeeMore={() => seeAll('groups')}>
@@ -286,7 +271,6 @@ export default function HomeTab() {
 
       {sheet === 'remind' && <RemindModal debts={owedToMe} onClose={() => setSheet(null)} />}
       {sheet === 'settle' && <SettleDebtsModal debts={iOwe} onClose={() => setSheet(null)} />}
-      <InvitePreview visible={inviteOpen} onClose={() => setInviteOpen(false)} />
     </SafeAreaView>
   );
 }
@@ -304,7 +288,6 @@ const s = StyleSheet.create({
 
   balanceWrap: { paddingHorizontal: Spacing.screen, marginBottom: Spacing.xxxl },
   balanceCards: { gap: Spacing.md },
-  balanceDots: { position: 'absolute', right: 0, bottom: '100%' },
 
   section: { marginBottom: Spacing.xxxl + Spacing.sm },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, marginHorizontal: Spacing.screen },
