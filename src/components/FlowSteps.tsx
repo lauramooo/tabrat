@@ -6,7 +6,7 @@ import { Animated as RNAnimated, Image, Modal, Platform, Pressable, StyleProp, S
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, ChevronSize, CloseButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditSheet, FieldLabel, Input, IconMenu, ModalBackdrop, sheetCardStyle } from '@/components/design';
+import { Button, ChevronSize, CloseButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditSheet, FieldLabel, FooterBar, Input, IconMenu, ModalBackdrop, sheetCardStyle } from '@/components/design';
 import { dropSheet, riseSheet } from '@/components/design/FullModal';
 import { BillInviteSheet, BillShareModal } from '@/components/BillShareModal';
 import { CalendarIcon, CameraIcon, ItemsIcon, MoreIcon, PencilIcon, ScanIcon, ScissorIcon, SendIcon, TagIcon, TrashIcon, WalletPaidIcon } from '@/components/FigmaIcons';
@@ -421,12 +421,12 @@ export function ReceiptButton() {
             style={[styles.receiptClose, { top: insets.top + (COVER_HEADER_HEIGHT - ChevronSize.big) / 2 }]} />
           {/* Scanning it again starts from here, on the Items tab. The pop-up's buttons take the place of the page's own
               footer (Pay, the receipt button), which this solid strip covers, so the two sets never show together. */}
-          <View style={[styles.rescanFooter, { paddingBottom: insets.bottom + 16 }]}>
-            <Button variant="primary" size="big" label="Rescan receipt" icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
+          <FooterBar row edge background={RESCAN_STRIP}>
+            <Button variant="black" size="big" label="Rescan receipt" icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
               onPress={() => { lightHaptic(); rescan('again'); }} style={{ flex: 1 }} />
             <Button variant="secondary" size="big" label="Change receipt"
               onPress={() => { lightHaptic(); rescan('change'); }} style={{ flex: 1, backgroundColor: C.bg }} />
-          </View>
+          </FooterBar>
         </ModalBackdrop>
       </Modal>
     </>
@@ -435,10 +435,13 @@ export function ReceiptButton() {
 
 // The receipt and the rats aren't steps of their own: the receipt is scanned from the Items tab and
 // kept beside the bill's name, and the rats are added on Assign.
+// The solid strip the receipt pop-up's buttons sit on, over the page's own footer.
+const RESCAN_STRIP = '#8C8A83';
+
 const STEPS = [
   { key: '/review',  label: 'Items',   Icon: ItemsIcon,   size: 20 },
   { key: '/assign',  label: 'Assign',  Icon: TagIcon,     size: 21 },
-  { key: '/pay',     label: 'Pay',     Icon: WalletPaidIcon, size: 23 },
+  { key: '/pay',     label: 'Who paid',     Icon: WalletPaidIcon, size: 23 },
   { key: '/summary', label: 'Split',   Icon: ScissorIcon, size: 20 },
 ] as const;
 
@@ -649,7 +652,6 @@ const styles = StyleSheet.create({
   receiptFrame: { width: '100%', height: '100%', borderRadius: 8, overflow: 'hidden' },
   receiptZoom: { width: '100%', height: '100%' },
   // The page's footer is padded 16 round and 8 on top; the strip is the page's cream under the same dim as the rest.
-  rescanFooter: { flexDirection: 'row', gap: Spacing.md, paddingHorizontal: Spacing.screen, paddingTop: 8, backgroundColor: '#8C8A83' },
   receiptClose: { position: 'absolute', right: Spacing.screen, zIndex: 10 },
   receiptImage: { width: '100%', height: '100%' },
   receiptEmpty: { height: 200, justifyContent: 'center', alignItems: 'center' },

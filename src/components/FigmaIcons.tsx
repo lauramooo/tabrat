@@ -62,6 +62,18 @@ export function ReopenIcon({ color = '#141B34', size = 20 }: { color?: string; s
   );
 }
 
+/** A floppy disk: save. */
+export function SaveIcon({ color = '#141B34', size = 20 }: { color?: string; size?: number }) {
+  const { width, height, sw } = sizeFor(15, 15, size);
+  return (
+    <Svg width={width} height={height} viewBox="0 0 15 15" fill="none">
+      <Path d="M9.95119 0.650024H6.42768C3.70401 0.650024 2.34218 0.650024 1.49604 1.49616C0.649902 2.3423 0.649902 3.70413 0.649902 6.4278V7.87225C0.649902 10.5959 0.649902 11.9578 1.49604 12.8039C2.34218 13.65 3.70401 13.65 6.42768 13.65H7.87212C10.5958 13.65 11.9577 13.65 12.8037 12.8039C13.6499 11.9578 13.6499 10.5959 13.6499 7.87225V4.34876C13.6499 4.01901 13.6499 3.85413 13.6324 3.69592C13.5722 3.1513 13.3583 2.63502 13.0158 2.20734C12.9163 2.08311 12.7997 1.96653 12.5666 1.73336C12.3334 1.50019 12.2168 1.38361 12.0926 1.2841C11.6649 0.941557 11.1486 0.727714 10.604 0.667509C10.4458 0.650024 10.281 0.650024 9.95119 0.650024Z" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+      <Path d="M10.761 1.01123V1.37234C10.761 2.73418 10.761 3.4151 10.338 3.83816C9.91488 4.26123 9.23397 4.26123 7.87215 4.26123H6.42771C5.06587 4.26123 4.38495 4.26123 3.96189 3.83816C3.53882 3.4151 3.53882 2.73418 3.53882 1.37234V1.01123" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+      <Path d="M10.761 13.2889V10.7611C10.761 9.39926 10.761 8.71835 10.338 8.29527C9.91488 7.87219 9.23397 7.87219 7.87215 7.87219H6.42771C5.06587 7.87219 4.38495 7.87219 3.96189 8.29527C3.53882 8.71835 3.53882 9.39926 3.53882 10.7611V13.2889" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
 export function CalendarIcon({ color = '#141B34', size = 20 }: { color?: string; size?: number }) {
   const { width, height, sw } = sizeFor(14, 15, size);
   return (

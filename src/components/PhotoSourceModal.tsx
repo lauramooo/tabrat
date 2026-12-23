@@ -1,7 +1,7 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useRef, useState } from 'react';
 import { Image, Platform, StyleSheet, View } from 'react-native';
-import { Button, Card, CenteredModal, IconBadge } from '@/components/design';
+import { Button, Card, CenteredModal, IconBadge, ModalButtons } from '@/components/design';
 import { CameraIcon, PhotoIcon, TrashIcon } from '@/components/FigmaIcons';
 import { PhotoCropModal, type CropShape, type CropSource } from '@/components/PhotoCropModal';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
@@ -77,10 +77,10 @@ export function PhotoSourceModal({ visible, title, shape = 'circle', onClose, on
         </Card>
         {/* The edit expense sheet's Delete: small, red, at the bottom right. */}
         {onRemove && (
-          <View style={s.footer}>
+          <ModalButtons>
             <Button variant="destructive" size="small" label="Remove" icon={<TrashIcon color={C.text} size={13} />}
               onPress={() => { onRemove(); onClose(); }} />
-          </View>
+          </ModalButtons>
         )}
       </View>
     </CenteredModal>
@@ -95,5 +95,4 @@ export function PhotoSourceModal({ visible, title, shape = 'circle', onClose, on
 const s = StyleSheet.create({
   title: { ...Type.h3, color: C.text, lineHeight: 26 },
   rowTitle: { ...Type.cardTitle, color: C.text },
-  footer: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 4 },
 });

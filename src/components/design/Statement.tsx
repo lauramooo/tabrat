@@ -28,12 +28,24 @@ export function LeaderDots() {
 }
 
 const signed = (n: number, currency?: string) => (n < -0.005 ? `−${fmt(-n, currency)}` : fmt(Math.max(0, n), currency));
+/** A line's name: a payment that settles an expense says which ("Ana settled Dinner"). */
+const lineName = (l: LedgerLine) => (l.payment && l.forName ? (l.amount > 0 ? `${l.paidBy[0]} settled ${l.forName}` : `Settled ${l.forName}`) : l.payment && l.amount > 0 ? `${l.paidBy[0]} settled` : l.name);
 const lineAmount = (l: LedgerLine, currency?: string) => (l.payment && l.amount > 0 ? `+${fmt(l.amount, currency)}` : signed(l.amount, currency));
 const lineSub = (l: LedgerLine, currency?: string) => (l.payment
   ? `${l.paidBy[0]} settled with ${l.paidTo}${l.pending ? ' · waiting to confirm' : ''}`
-  : `Paid by ${l.paidBy.join(' & ')}${l.total != null ? ` · ${fmt(l.total, currency)} total` : ''}`);
-// Bank-statement style: each line shows the balance after it.
-const runningBalances = (ledger: LedgerLine[]) => ledger.reduce<number[]>((acc, l) => [...acc, (acc[acc.length - 1] ?? 0) + l.amount], []);
+  : `${l.paidBy.join(' & ')} paid${l.total != null ? ` · ${fmt(l.total, currency)} total` : ''}`);
+
+/**
+ * The ledger as it's laid out: a payment that settles one expense is its own line right under that expense's line
+ * (whatever day it was made), and every other payment keeps its date-order place. `after` is the balance after each line.
+ */
+function layOut(ledger: LedgerLine[]) {
+  const ids = new Set(ledger.filter((l) => !l.payment && l.id).map((l) => l.id));
+  const under = (l: LedgerLine) => l.payment && !!l.forId && ids.has(l.forId);
+  let balance = 0;
+  return ledger.filter((l) => !under(l)).flatMap((line) => [line, ...(line.id ? ledger.filter((p) => under(p) && p.forId === line.id) : [])])
+    .map((line) => ({ line, after: (balance += line.amount) }));
+}
 
 export function Statement({ ledger, currency, onPressLine, canPressLine, below }: {
   /** Their whole statement, oldest first. */
@@ -44,24 +56,24 @@ export function Statement({ ledger, currency, onPressLine, canPressLine, below }
   /** Anything to show under a line, such as a payment's editor. */
   below?: (line: LedgerLine) => React.ReactNode;
 }) {
-  const running = runningBalances(ledger);
+  const rows = layOut(ledger);
   // Set like a bill's lines (`ReceiptLine mono`): DM Mono capitals, dots from the name to the amount,
   // a rule between lines; the date above each, who paid under it, with the balance after it at the right.
   return (
     <View>
       {ledger.length === 0 && <Text style={[s.sub, s.mono]}>No expenses yet</Text>}
-      {ledger.map((l, i) => {
+      {rows.map(({ line: l, after }, i) => {
         const body = (
           <>
             {!!fmtMonthDay(l.date) && <Text style={[s.sub, s.mono]}>{fmtMonthDay(l.date)}</Text>}
             <View style={s.row}>
-              <Text style={[s.name, s.mono, { flexShrink: 1 }]} numberOfLines={1}>{l.name}</Text>
+              <Text style={[s.name, s.mono, { flexShrink: 1 }]} numberOfLines={1}>{lineName(l)}</Text>
               <LeaderDots />
               <Text style={[s.amount, s.mono, l.payment && (l.amount > 0 ? s.received : s.made)]}>{lineAmount(l, currency)}</Text>
             </View>
             <View style={s.row}>
               <Text style={[s.sub, s.mono, { flex: 1 }]} numberOfLines={1}>{lineSub(l, currency)}</Text>
-              <Text style={[s.sub, s.mono]}>{signed(running[i], currency)}</Text>
+              <Text style={[s.sub, s.mono]}>{signed(after, currency)}</Text>
             </View>
             {/* When they paid, the amount above is what they're owed back — show their own part too. */}
             {!l.payment && l.paid > 0.005 && <Text style={[s.sub, s.mono]}>My share {fmt(l.share, currency)}</Text>}
@@ -85,10 +97,9 @@ export function Statement({ ledger, currency, onPressLine, canPressLine, below }
 
 /** The same statement as plain text, for when a receipt can't be shared as an image. */
 export function statementText(ledger: LedgerLine[], balance: number, currency?: string) {
-  const running = runningBalances(ledger);
   return [
     balanceChipLabel(-balance, currency),
-    ...ledger.map((l, i) => `${fmtMonthDay(l.date)} · ${l.name} (${lineSub(l, currency)}) ${lineAmount(l, currency)}, balance ${signed(running[i], currency)}`),
+    ...layOut(ledger).map(({ line: l, after }) => `${fmtMonthDay(l.date)} · ${lineName(l)} (${lineSub(l, currency)}) ${lineAmount(l, currency)}, balance ${signed(after, currency)}`),
   ].join('\n');
 }
 

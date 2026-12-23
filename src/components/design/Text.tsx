@@ -1,5 +1,7 @@
+import type { ComponentProps } from 'react';
 import { Platform, TextInput as RNTextInput, type TextInputProps } from 'react-native';
 import { Text as PaperText } from 'react-native-paper';
+import { firstNames } from '@/utils/firstNames';
 
 // How far text may grow with the system text-size setting. Layouts are fixed-height pills, tab
 // labels and rows sized for default text — uncapped, a larger setting (common on iPad, where this
@@ -10,9 +12,12 @@ export const MAX_FONT_SCALE = 1.15;
 // Drop-in replacements for Paper's Text and React Native's TextInput with the cap applied —
 // import these instead of the library versions. Fields are almost always `AppInput` (its box centres the text);
 // this bare TextInput is for AppInput itself and for text typed over text we draw (BigAmountInput). (React 19 passes `ref` through as a normal prop.)
-export const Text = function Text(props: any) {
-  return <PaperText maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} />;
-} as unknown as typeof PaperText;
+// Shows every known full name as its first name (`utils/firstNames`); `full` keeps the whole name (the account page, a name being edited).
+const shorten = (c: any): any => (typeof c === 'string' ? firstNames(c) : Array.isArray(c) ? c.map(shorten) : c);
+
+export const Text = function Text({ full, children, ...props }: any) {
+  return <PaperText maxFontSizeMultiplier={MAX_FONT_SCALE} {...props}>{full ? children : shorten(children)}</PaperText>;
+} as unknown as (props: ComponentProps<typeof PaperText> & { full?: boolean }) => React.JSX.Element;
 
 const NUMBER_PADS = ['number-pad', 'decimal-pad', 'numeric', 'phone-pad'];
 

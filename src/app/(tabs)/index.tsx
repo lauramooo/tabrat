@@ -37,7 +37,9 @@ const COVER_HEIGHT = 92;
 const COVER_BODY_HEIGHT = 74;
 // Bills are list rows rather than a carousel; this many show before "see all".
 const BILLS_SHOWN = 3;
-const CAROUSEL_GAP = 8;
+// Negative: a card shrinks toward its centre when it isn't in focus, which leaves a gap on each side of it,
+// so the cards are pulled together by that much to sit a few pixels apart.
+const CAROUSEL_GAP = -12;
 // The card in focus sits this far in from the left edge, so the one just swiped past still peeks out
 // behind it; the others shrink to this fraction of its size.
 const CAROUSEL_LEAD = Spacing.screen * 2;
@@ -157,7 +159,7 @@ function CarouselItem({ index, interval, scrollX, children }: {
     const at = scrollX.value / interval - index;
     return { transform: [{ scale: interpolate(at, [-1, 0, 1], [CAROUSEL_SIDE_SCALE, 1, CAROUSEL_SIDE_SCALE], Extrapolation.CLAMP) }] };
   });
-  return <Animated.View style={style}>{children}</Animated.View>;
+  return <Animated.View style={[style, { marginRight: CAROUSEL_GAP }]}>{children}</Animated.View>;
 }
 
 // Cards keep a fixed width and snap one at a time; the one in focus is the biggest and sits a little in
@@ -338,7 +340,7 @@ const s = StyleSheet.create({
   sectionTitle: { ...Type.h3, fontSize: 17, color: C.text, letterSpacing: 0 },
   seeMore: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   seeMoreText: { ...Type.pillLabel, color: C.textDim },
-  carousel: { paddingLeft: CAROUSEL_LEAD, gap: CAROUSEL_GAP, alignItems: 'center' },
+  carousel: { paddingLeft: CAROUSEL_LEAD, alignItems: 'center' },
   newGroup: {
     height: COVER_HEIGHT + COVER_BODY_HEIGHT, borderRadius: Radius.lg, borderWidth: 1.5, borderColor: C.yellowPressed,
     borderStyle: 'dashed', backgroundColor: C.yellowSoft, alignItems: 'center', justifyContent: 'center', gap: Spacing.xs, overflow: 'hidden',

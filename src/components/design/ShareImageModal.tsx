@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Image, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 import { SendIcon } from '@/components/FigmaIcons';
+import { RatBubbles } from '@/components/RatBubbles';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { lightHaptic, mediumHaptic } from '@/utils/haptics';
@@ -144,8 +145,13 @@ export async function shareImage(uri: string | null, fileName: string, text: str
  * sheet (or downloads it on web). One canonical version for every screen that exports an image —
  * bills (Short/Full) and trip/home settle-ups (Simple/Fewer payments).
  */
-export function ShareImageModal({ variants, initialKey, fileName, title = 'Share summary', extra, actions, onClose }: {
+export function ShareImageModal({ variants, initialKey, fileName, title = 'Share summary', extra, actions, rats, onClose }: {
   variants: ShareImageVariant[];
+  /**
+   * Pick by rat instead of by pill: the bubbles of a Balance section, All first. The variants are then keyed '' for
+   * all rats and each rat's own `id` here.
+   */
+  rats?: { names: { id: string; name: string; index?: number }[]; myName?: string | null };
   initialKey?: string;
   /** Web download name, e.g. 'bill-summary.png' — or one per variant. */
   fileName: string | ((key: string) => string);
@@ -218,7 +224,9 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
             <CloseButton onPress={onClose} />
           </View>
 
-          {variants.length > 1 && (
+          {rats ? (
+            <RatBubbles names={rats.names} scope={mode} onPick={setMode} myName={rats.myName} />
+          ) : variants.length > 1 && (
             <View style={s.modeToggle}>
               {variants.map((v) => (
                 <Button key={v.key} variant="filter" size="small" active={mode === v.key} label={v.label}

@@ -162,8 +162,8 @@ export function PlusMenu({ from, onClose }: { from: Point; onClose: () => void }
                 <Image source={CHEESE} resizeMode="contain" style={s.cheese} />
                 <Text style={s.pillTitle} numberOfLines={1}>Join a tab</Text>
                 {/* A wrong code is wiped and says so here, in the field's own place. */}
-                <Input ref={codeRef} value={join.code} placeholder={join.loading ? 'Joining…' : join.error ?? 'enter code'}
-                  placeholderTextColor={join.error ? C.error : undefined} keyboardType="number-pad"
+                <View style={s.codeField}>
+                <Input ref={codeRef} value={join.code} keyboardType="number-pad"
                   autoCorrect={false} maxLength={JOIN_CODE_LENGTH} editable={!join.loading}
                   style={s.codeInput}
                   // Back into the field after a wrong code: the "Invalid code" goes.
@@ -175,6 +175,13 @@ export function PlusMenu({ from, onClose }: { from: Point; onClose: () => void }
                     if (digits.length === JOIN_CODE_LENGTH) join.join(digits);
                   }}
                   onSubmitEditing={() => join.join()} />
+                  {/* The hint is drawn here, centred the way the pill's own label is, rather than as the field's placeholder (which sat low). */}
+                  {!join.code && (
+                    <View style={s.codeHint} pointerEvents="none">
+                      <Text style={[s.codeHintText, !!join.error && { color: C.error }]} numberOfLines={1}>{join.loading ? 'Joining…' : join.error ?? 'enter code'}</Text>
+                    </View>
+                  )}
+                </View>
                 {/* Scan until there's something typed, then the yellow check that joins with it. */}
                 {join.code.length > 0 ? (
                   <PressBtn style={s.checkBtn} noShadow activeOpacity={0.85} accessibilityLabel="Join" onPress={() => join.join()}>
@@ -313,7 +320,10 @@ const s = StyleSheet.create({
   foundBody: { ...Type.body, color: C.textSub },
   foundBtn: { alignSelf: 'flex-end' },
   checkBtn: { width: SMALL_HEIGHT, height: SMALL_HEIGHT, justifyContent: 'center', alignItems: 'center' },
+  codeField: { flex: 1, height: SMALL_HEIGHT, justifyContent: 'center' },
   codeInput: { ...Type.cardDesc, flex: 1, height: SMALL_HEIGHT, backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 0 },
+  codeHint: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, justifyContent: 'center' },
+  codeHintText: { ...Type.cardDesc, color: C.textSub },
   pillTitle: { ...Type.cardDesc, color: C.text, flexShrink: 1 },
   cheese: { height: PILL_ICON, width: PILL_ICON * CHEESE_RATIO },
   hidden: { opacity: 0 },

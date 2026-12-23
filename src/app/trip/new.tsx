@@ -6,14 +6,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, CurrencyField, DateRangeField, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
+import { Button, FooterBar, CurrencyField, DateRangeField, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { CURRENCIES } from '@/constants/currencies';
 import type { PickedPhoto } from '@/components/PhotoSourceModal';
 import { TripPhotoButton } from '@/components/TripPhotoButton';
 import { saveTripPhoto } from '@/lib/accountPhotos';
-import { InputMetrics, Spacing, Footer } from '@/constants/spacing';
+import { InputMetrics, Spacing } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { sanitizeNumberInput, parseAmount } from '@/utils/calculator';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
@@ -143,7 +143,7 @@ export default function NewTripScreen() {
         {error && <Text style={s.errorText}>{error}</Text>}
       </KeyboardAwareScrollView>
 
-      <View style={s.footer}>
+      <FooterBar>
         <Button
           variant="primary"
           size="big"
@@ -151,7 +151,7 @@ export default function NewTripScreen() {
           icon={<TripTypeIcon color={C.text} size={ChevronSize.medium} />}
           onPress={handleCreate}
         />
-      </View>
+      </FooterBar>
       </View>
     </SafeAreaView>
   );
@@ -169,5 +169,4 @@ const s = StyleSheet.create({
 
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 8 },
 
-  footer: { ...Footer },
 });

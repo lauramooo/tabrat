@@ -6,6 +6,7 @@ import { Radius, SMALL_HEIGHT, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { toSentenceCase } from '@/utils/text';
 import { Chevron, CheckMark, PlusButton } from './CircleButtons';
+import { useInFooter } from './FooterBar';
 import { Text } from './Text';
 
 export type ButtonVariant = 'primary' | 'black' | 'secondary' | 'tertiary' | 'filter' | 'filterWide' | 'destructive' | 'inactive';
@@ -27,8 +28,9 @@ export function Button({
   style?: StyleProp<ViewStyle>;
 }) {
   const [pressed, setPressed] = useState(false);
-  // Big buttons are black; the yellow primary is the small one (a pop-up's, a sheet's).
-  const effectiveVariant: ButtonVariant = disabled ? 'inactive' : variant === 'primary' && size === 'big' ? 'black' : variant;
+  // A big primary button in a page's footer is black; anywhere else it keeps its yellow.
+  const inFooter = useInFooter();
+  const effectiveVariant: ButtonVariant = disabled ? 'inactive' : variant === 'primary' && size === 'big' && inFooter ? 'black' : variant;
 
   const container: ViewStyle = {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm,

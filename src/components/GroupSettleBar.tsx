@@ -1,20 +1,9 @@
 import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import { BellIcon, CheckCircleIcon, ReopenIcon, SendIcon } from '@/components/FigmaIcons';
-import { ActivityLog, type ActivityEntry } from '@/components/ActivityLog';
-import { NudgeSheet, SettleSheet, type SheetRow } from '@/components/BillActionSheets';
-import { Button } from '@/components/design';
-import { SettleReceiptContent, settleReceiptText } from '@/components/design/Receipts';
+import { NudgeSheet, SettleFooter, SettleSheet, type SheetRow } from '@/components/BillActionSheets';
+import { EveryoneReceiptContent, everyoneReceiptText, PersonReceiptContent, personReceiptText } from '@/components/design/Receipts';
 import { ShareImageModal } from '@/components/design/ShareImageModal';
-import { C } from '@/constants/colors';
-import { Footer } from '@/constants/spacing';
-import { useSplitStore } from '@/store/useSplitStore';
 import type { SettlePayment } from '@/types';
-import type { Settlement } from '@/utils/calculator';
-import { fmt } from '@/utils/calculator';
-import { fmtMonthDay } from '@/utils/date';
-import { lightHaptic, mediumHaptic } from '@/utils/haptics';
-import { sameName } from '@/utils/sortPeople';
+import type { LedgerLine, PersonReceipt, Settlement } from '@/utils/calculator';
 import { useMyBalances } from '@/utils/useMyBalances';
 import { useMyDebts } from '@/utils/useMyDebts';
 import { canUndoPayment } from '@/utils/useSettleUp';
@@ -33,6 +22,15 @@ type Props = {
   /** Records a payment and hands back its id. */
   onPay: (debt: Settlement, amount: number) => string;
   onRemovePayment: (id: string) => void;
+  /** What Share offers: the receipts the Balance section shows — everyone's, or one rat's statement. */
+  receipts: {
+    kind: 'Trip' | 'Home';
+    photoUri?: string | null;
+    /** Everyone shown in the Balance section, in avatar-color order. */
+    people: string[];
+    byPerson: Record<string, PersonReceipt>;
+    ledgerOf: (person: string) => LedgerLine[];
+  };
 };
 
 /** Settled payments, as the Settled section of the sheet lists them. */
@@ -43,19 +41,9 @@ const paidRows = (payments: SettlePayment[], people: string[], myName: string): 
     locked: !canUndoPayment(p, myName),
   }));
 
-/**
- * A group's Balance footer, set exactly as a bill's: Mark settled (each line settles on its own, or all at once,
- * with the settled ones kept under their own heading and a Reopen), Nudge, and Share. Global to the group,
- * whichever rat is looked at.
- */
-export function GroupSettleBar({ groupId, title, subtitle, people, myName, currency, settlement, payments, onPay, onRemovePayment }: Props) {
-  const [sheet, setSheet] = useState<'nudge' | 'settle' | null>(null);
-  const [sharing, setSharing] = useState(false);
-  const { owedToMe } = useMyDebts(useMyBalances());
-  const nudgeDebts = owedToMe.filter((d) => d.itemId === groupId);
+/** The lines the Mark settled sheet lists, and what each line's own Settle / Reopen does. */
+function useGroupPaymentRows({ people, myName, settlement, payments, onPay, onRemovePayment }: Props) {
   const history = useMemo(() => [...payments].sort((a, b) => b.date.localeCompare(a.date)), [payments]);
-  const canReopen = settlement.length === 0 && history.length > 0;
-
   const settleRows: SheetRow[] = settlement.map((d) => ({
     key: `${d.from}→${d.to}`, name: d.from, index: Math.max(people.indexOf(d.from), 0), sub: `${d.from} owes ${d.to}`, amount: d.amount,
   }));
@@ -75,6 +63,24 @@ export function GroupSettleBar({ groupId, title, subtitle, people, myName, curre
     onRemovePayment(p.id);
     return () => { onPay({ from: p.from, to: p.to, amount: p.amount }, p.amount); };
   };
+  return { history, settleRows, settledRows, settleOne, reopenOne };
+}
+
+/**
+ * A group's Balance footer, set exactly as a bill's (`SettleFooter`): settle (each line settles on its own, or all at
+ * once, with the settled ones kept under their own heading and a Reopen), nudge, share and save. Global to the group,
+ * whichever rat is looked at. Share asks which receipt to send, by the same bubbles as the Balance section.
+ */
+export function GroupSettleBar(props: Props) {
+  const { groupId, title, subtitle, people, myName, currency, settlement, onPay, onRemovePayment, receipts } = props;
+  const [sheet, setSheet] = useState<'nudge' | 'settle' | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const { owedToMe } = useMyDebts(useMyBalances());
+  const nudgeDebts = owedToMe.filter((d) => d.itemId === groupId);
+  const { history, settleRows, settledRows, settleOne, reopenOne } = useGroupPaymentRows(props);
+  const canReopen = settlement.length === 0 && history.length > 0;
+  // The rats with a receipt to send.
+  const shareable = receipts.people.filter((p) => receipts.byPerson[p]);
   const confirm = (amounts: Record<string, number>, reopen: boolean) => {
     if (reopen) {
       const undone = history.filter((p) => canUndoPayment(p, myName));
@@ -84,17 +90,11 @@ export function GroupSettleBar({ groupId, title, subtitle, people, myName, curre
     const ids = settlement.flatMap((d) => ((amounts[`${d.from}→${d.to}`] ?? 0) > 0.005 ? [onPay(d, amounts[`${d.from}→${d.to}`])] : []));
     return () => ids.forEach(onRemovePayment);
   };
-  const settleDisabled = canReopen ? !history.some((p) => canUndoPayment(p, myName)) : settlement.length === 0;
 
   return (
     <>
-      <View style={st.footer}>
-        <Button variant={canReopen ? 'secondary' : 'primary'} size="big" label={canReopen ? 'Reopen' : 'Mark settled'}
-          icon={canReopen ? <ReopenIcon color={C.text} /> : <CheckCircleIcon color={C.text} />} disabled={settleDisabled}
-          onPress={() => { mediumHaptic(); setSheet('settle'); }} style={{ flex: 1 }} />
-        <Button variant="secondary" size="big" label="" icon={<BellIcon color={C.text} />} disabled={!nudgeDebts.length} onPress={() => { mediumHaptic(); setSheet('nudge'); }} />
-        <Button variant="secondary" size="big" label="" icon={<SendIcon color={C.text} />} onPress={() => { lightHaptic(); setSharing(true); }} />
-      </View>
+      <SettleFooter owing={settlement.length} settled={history.length} onSettle={() => setSheet('settle')}
+        nudgeDisabled={!nudgeDebts.length} onNudge={() => setSheet('nudge')} onShare={() => setSharing(true)} />
 
       {sheet === 'nudge' && <NudgeSheet debts={nudgeDebts} colorOrder={people} billName={title} onClose={() => setSheet(null)} />}
       {sheet === 'settle' && (
@@ -103,43 +103,22 @@ export function GroupSettleBar({ groupId, title, subtitle, people, myName, curre
           onConfirm={confirm} onClose={() => setSheet(null)} />
       )}
       {sharing && (
-        <ShareImageModal fileName="who-owes-who.png" title="Share balances" onClose={() => setSharing(false)}
-          variants={[{
-            key: 'settle', label: 'Balances',
-            content: <SettleReceiptContent settlements={settlement} payments={history} currency={currency} title={title} subtitle={subtitle} />,
-            text: settleReceiptText(settlement, history, currency, title, subtitle),
-          }]} />
+        <ShareImageModal title="Share receipt" onClose={() => setSharing(false)}
+          fileName={(key) => (key ? `${key}-receipt.png` : 'rats-summary.png')}
+          rats={{ names: shareable.map((p) => ({ id: p, name: p, index: receipts.people.indexOf(p) })), myName }}
+          variants={[
+            {
+              key: '', label: 'All',
+              content: <EveryoneReceiptContent kind={receipts.kind} photoUri={receipts.photoUri} people={receipts.people} receipts={receipts.byPerson} settlements={settlement} currency={currency} title={title} subtitle={subtitle} />,
+              text: everyoneReceiptText(receipts.people, receipts.byPerson, settlement, currency, title, subtitle),
+            },
+            ...shareable.map((p) => ({
+              key: p, label: p,
+              content: <PersonReceiptContent person={p} index={receipts.people.indexOf(p)} people={receipts.people} receipt={receipts.byPerson[p]} ledger={receipts.ledgerOf(p)} currency={currency} title={title} subtitle={subtitle} />,
+              text: personReceiptText(p, receipts.byPerson[p], receipts.ledgerOf(p), currency, title, subtitle),
+            })),
+          ]} />
       )}
     </>
   );
 }
-
-/** The group's log, set as a bill's: who settled up with whom, and the nudges sent — newest first. */
-export function GroupActivity({ groupId, people, myName, currency, payments }: Pick<Props, 'groupId' | 'people' | 'myName' | 'currency' | 'payments'>) {
-  const activity = useSplitStore((s) => s.activity) ?? [];
-  const entries: ActivityEntry[] = (() => {
-    const isMe = (n: string) => !!myName && sameName(n, myName);
-    const colorIdx = (n: string) => Math.max(people.findIndex((p) => sameName(p, n)), 0);
-    const subj = (n: string) => ({ t: isMe(n) ? 'You' : n, bold: true });
-    const obj = (n: string) => ({ t: isMe(n) ? 'you' : n, bold: true });
-    const out: (ActivityEntry & { at: number })[] = payments.map((p) => ({
-      key: `pay-${p.id}`, who: { name: p.from, index: colorIdx(p.from) },
-      parts: [subj(p.from), { t: ' settled up with ' }, obj(p.to), { t: ` ${fmt(p.amount, currency)}` }],
-      date: fmtMonthDay(p.date), at: Date.parse(p.date) || 0,
-    }));
-    // Nudges are logged when sent, as "reminded:<group>:<from>→<to>:<day>".
-    const prefix = `reminded:${groupId}:`;
-    for (const a of activity) {
-      const m = a.id.startsWith(prefix) ? a.id.slice(prefix.length).match(/^(.*)→(.*):[^:]*$/) : null;
-      if (!m) continue;
-      const me = myName || m[2];
-      out.push({ key: a.id, who: { name: me, index: colorIdx(me) }, parts: [subj(me), { t: ' nudged ' }, obj(m[1])], date: fmtMonthDay(new Date(a.at)), at: a.at });
-    }
-    return out.sort((x, y) => y.at - x.at).map(({ at: _at, ...e }) => e);
-  })();
-  return <ActivityLog entries={entries} />;
-}
-
-const st = StyleSheet.create({
-  footer: { ...Footer, flexDirection: 'row', gap: 10 },
-});

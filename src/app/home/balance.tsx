@@ -6,7 +6,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { HeaderMonthPicker } from '@/components/GroupHeader';
 import { GroupPageTop } from '@/components/GroupPageTop';
-import { GroupActivity, GroupSettleBar } from '@/components/GroupSettleBar';
+import { GroupSettleBar } from '@/components/GroupSettleBar';
 import { GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { useGroupScroll } from '@/utils/useGroupScroll';
 import { useHomeMonth } from '@/utils/useHomeMonth';
@@ -134,8 +134,6 @@ export default function HomeBalanceScreen() {
           )}
         </View>
 
-        {/* In a section like the ones above it, so it keeps the page's side margins. */}
-        <View style={s.section}><GroupActivity groupId={home.id} people={debtPeople} myName={myName} currency={currency} payments={myHomePayments} /></View>
 
         <View style={{ height: 8 }} />
       </ScrollView>
@@ -144,7 +142,8 @@ export default function HomeBalanceScreen() {
       <GroupSettleBar groupId={home.id} title={home.name} subtitle={monthLabel} people={debtPeople} myName={myName} currency={currency}
         settlement={settlement} payments={myHomePayments}
         onPay={(debt, amount) => addHomePayment(home.id, debt.from, debt.to, amount, myName)}
-        onRemovePayment={(pid) => removeHomePayment(pid)} />
+        onRemovePayment={(pid) => removeHomePayment(pid)}
+        receipts={{ kind: 'Home', photoUri: home.photoUri, people: homePeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myHomePayments, person) }} />
 
       {personSheet && (
         <PayModal

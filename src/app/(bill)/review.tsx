@@ -9,10 +9,10 @@ import { Animated, Dimensions, Modal, Platform, Pressable, ScrollView, StyleShee
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeyboardOverlap } from '@/utils/keyboard';
 import { Swipeable } from 'react-native-gesture-handler';
-import { AddOnAmount, baseItemPrice, QtyChip, AddRowButton, Button, Chevron, CopiedToastHost, useShowToast, ChevronSize, FieldLabel, Input, KeyboardAwareScrollView, ModalBackdrop, ModalHeaderRow, modalTitleStyle, NoticeCard, OptionRow, sheetBottomPad, sheetCardStyle, useSheetRise, PaymentMethodChooser, TotalsTotal } from '@/components/design';
+import { AddOnAmount, baseItemPrice, QtyChip, AddRowButton, Button, FooterBar, Chevron, CopiedToastHost, useShowToast, ChevronSize, FieldLabel, Input, KeyboardAwareScrollView, ModalBackdrop, ModalHeaderRow, modalTitleStyle, NoticeCard, OptionRow, sheetBottomPad, sheetCardStyle, useSheetRise, PaymentMethodChooser, TotalsTotal } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
-import { InputMetrics, Radius, Spacing, Footer } from '@/constants/spacing';
+import { InputMetrics, Radius, Spacing } from '@/constants/spacing';
 import { BillHeader, BillSheet, BillSwipe, FlowSteps, ScanReceiptButton } from '@/components/FlowSteps';
 import { ItemSheet } from '@/components/ItemSheet';
 import { ReceiptFlight } from '@/components/ReceiptFlight';
@@ -902,7 +902,7 @@ function ReviewContent() {
         {error ? <Text style={s.errorText}>{error}</Text> : null}
 
         {/* -- Footer -- */}
-        <View style={s.footer}>
+        <FooterBar row>
           {/* Items added by hand: the other way in, still here at the bottom. */}
           <ScanReceiptButton />
           {/* The rat's artboard is wide and short (18×13), so `sizeFor` — which scales on the
@@ -918,7 +918,7 @@ function ReviewContent() {
             onPress={handleNext}
             style={{ flex: 1 }}
           />
-        </View>
+        </FooterBar>
         </>
         )}
       </View>
@@ -1071,8 +1071,6 @@ const s = StyleSheet.create({
   serviceNotice: { marginBottom: Spacing.sm },
   paymentBlock: { marginBottom: Spacing.section },
 
-  // Footer
-  footer: { ...Footer, flexDirection: 'row', gap: 10 },
   receiptBtn: {
     width: 48, height: 48, borderRadius: 14,
     backgroundColor: C.primaryDim, justifyContent: 'center', alignItems: 'center',

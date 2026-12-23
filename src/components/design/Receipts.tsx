@@ -58,11 +58,11 @@ export function CountBadge({ n, op }: { n: number; op: '×' | '÷' }) {
  * A receipt's closing total, ruled off from the lines above it — set like the total under a bill's
  * own charges on the Items tab, since they are the same figure read in two places.
  */
-export function ReceiptTotal({ label = 'Total', amount, currency, mono }: { label?: string; amount: number; currency?: string; mono?: boolean }) {
+export function ReceiptTotal({ label = 'Total', amount, currency, mono, tight }: { label?: string; amount: number; currency?: string; mono?: boolean; /** Under a list of lines: the same distance below the rule as a line has under the one above it. */ tight?: boolean }) {
   return (
     <>
       <Divider style={receiptLineStyles.divider} />
-      <TotalsTotal label={label} amount={amount} currency={currency} mono={mono} />
+      <TotalsTotal label={label} amount={amount} currency={currency} mono={mono} style={tight ? { marginTop: 8 } : undefined} />
     </>
   );
 }
@@ -199,7 +199,7 @@ export function PayRows({ targets, label, amount, currency, titleOf, tagOf = pay
 
 /**
  * Under a receipt, for what's owed: dotted chips to copy each payee's handle (tag, number or email),
- * open their app, and — first, in black — ask anyone who hasn't said how they like to be paid. One
+ * open their app, and — first — ask anyone who hasn't said how they like to be paid. One
  * set for a bill's receipt and a trip or home's. `about` is what the asking is for: on Tab Rat it's a
  * notification in the app; without it (or for a guest), a text to send.
  */
@@ -224,7 +224,7 @@ export function PayChips({ targets, currency, about }: {
     }
     void shareText(`Hey ${x.name}, how would you like to be paid? I owe you ${fmt(x.amount, currency)}.`);
   };
-  // Those still to be asked first, in black.
+  // Those still to be asked come first.
   const ordered = [...targets.filter((x) => !x.method), ...targets.filter((x) => x.method)];
   return (
     <View style={s.payChips}>
@@ -235,7 +235,7 @@ export function PayChips({ targets, currency, about }: {
           {x.method.app !== 'zelle' && <DottedChip label={`Open ${x.method.name}`} onPress={() => { void openPayApp(x.method!, x.amount); }} />}
         </Fragment>
       ) : (x.userId || x.guest) ? (
-        <DottedChip key={x.name} black icon={<SendIcon color={C.white} size={13} />} label={`Reach out to ${x.name} for payment details`} onPress={() => { void request(x); }} />
+        <DottedChip key={x.name} icon={<SendIcon color={C.text} size={13} />} label={`Reach out to ${x.name} for payment details`} onPress={() => { void request(x); }} />
       ) : null)}
     </View>
   );
@@ -319,7 +319,7 @@ export function PersonReceiptContent({ person, index, people, receipt: r, ledger
 
       <Statement ledger={ledger} currency={currency} {...lineProps} />
 
-      <ReceiptTotal mono label="Balance" amount={owedBalance(r)} currency={currency} />
+      <ReceiptTotal mono tight label="Balance" amount={owedBalance(r)} currency={currency} />
 
       {stamp === 'owe' ? (
         <PayRows targets={payTargets} label="Owes" amount={sumOf(r.toSend)} currency={currency} />

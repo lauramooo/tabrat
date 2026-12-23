@@ -8,6 +8,7 @@ export { Section } from './Section';
 export { IconBadge } from './IconBadge';
 export { SectionLabel, FieldLabel } from './SectionLabel';
 export { Button } from './Button';
+export { FooterBar, ModalButtons } from './FooterBar';
 export type { ButtonVariant, ButtonSize } from './Button';
 export { CenteredModal } from './CenteredModal';
 export { EditSheet } from './EditSheet';
