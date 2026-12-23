@@ -6,7 +6,7 @@ import {
   ActionSheetIOS, Alert, AppState, Image, PanResponder, Platform,
   StyleSheet, View,
 } from 'react-native';
-import { Button, ChevronSize, CloseButton, ConfirmModal } from '@/components/design';
+import { Button, ChevronSize, CloseButton, ConfirmModal, FooterBar } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -48,6 +48,10 @@ const MAX_STRAIGHTEN_DEG = 30;
 const MIN_MEASURED_TILT_DEG = 1;
 
 const MIN_DIM = 60;
+// How far the photo can be pinched in under the crop box.
+const MAX_PHOTO_ZOOM = 5;
+// The photo as it first shows: whole, not moved.
+const UNZOOMED = { z: 1, tx: 0, ty: 0 };
 
 // L-bracket handle dimensions — positioned INSIDE the crop box, never extending outside
 const B = 28;   // bracket width/height
@@ -177,6 +181,12 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
   // full-frame default, and scanning should use the original image untouched rather than re-derive
   // a "full" crop through scale math that can shave pixels off the edges from rounding.
   const [userAdjustedCrop, setUserAdjustedCrop] = useState(false);
+  // The photo under the crop box can be pinched in and slid about, as well as the box's corners dragged: `z` is
+  // its zoom about the frame's centre, `tx`/`ty` how far it's slid. It always covers the frame, so the box never
+  // takes in anything past the photo's edge.
+  const [photoView, setPhotoView] = useState(UNZOOMED);
+  const photoViewRef = useRef(photoView);
+  photoViewRef.current = photoView;
 
   const bounds = (containerSize.w > 0 && containerSize.h > 0 && imgSize.w > 1)
     ? computeBounds(containerSize.w, containerSize.h, imgSize.w, imgSize.h)
@@ -199,6 +209,16 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
     if (displayW <= 0 || displayH <= 0) return;
     setCropFrac({ x: (b.x - offsetX) / displayW, y: (b.y - offsetY) / displayH, w: b.w / displayW, h: b.h / displayH });
   };
+  // The crop box as it falls on the photo itself (the frame's points at zoom 1) — what's cut out when it's sent.
+  const toPhoto = (b: { x: number; y: number; w: number; h: number }) => {
+    const { z, tx, ty } = photoView;
+    const cx = containerSize.w / 2, cy = containerSize.h / 2;
+    return { x: cx + (b.x - tx - cx) / z, y: cy + (b.y - ty - cy) / z, w: b.w / z, h: b.h / z };
+  };
+  const photoBox = toPhoto(cropBox);
+  const containerRef = useRef<View>(null);
+  // Where the frame is on screen, for keeping the spot between two fingers still while they pinch.
+  const framePos = useRef({ x: 0, y: 0 });
   const imgSizeRef = useRef(imgSize);
   imgSizeRef.current = imgSize;
 
@@ -278,6 +298,60 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
     return { TL: make('TL'), TR: make('TR'), BL: make('BL'), BR: make('BR') };
   }, []);
 
+  // Slide (one finger) and pinch (two) on the photo itself: the photo moves and zooms under the box, which stays
+  // where it is. A responder like the corners', underneath them, so a touch on a corner is always the corner's.
+  const photoPan = useMemo(() => {
+    type Touch = { pageX: number; pageY: number };
+    // Where the photo and the fingers were when this slide or pinch began.
+    const from = { view: UNZOOMED, touches: [] as Touch[] };
+    const settle = (v: typeof UNZOOMED) => {
+      const { displayW: w, displayH: h } = boundsRef.current;
+      const z = Math.min(MAX_PHOTO_ZOOM, Math.max(1, v.z));
+      // Never slid so far that an edge of the frame shows past the photo.
+      const mx = ((z - 1) * w) / 2, my = ((z - 1) * h) / 2;
+      return { z, tx: Math.max(-mx, Math.min(mx, v.tx)), ty: Math.max(-my, Math.min(my, v.ty)) };
+    };
+    const begin = (touches: Touch[]) => {
+      from.view = photoViewRef.current;
+      from.touches = touches.slice(0, 2).map((t) => ({ pageX: t.pageX, pageY: t.pageY }));
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onShouldBlockNativeResponder: () => true,
+      onPanResponderGrant: (e) => {
+        containerRef.current?.measureInWindow((x, y) => { framePos.current = { x, y }; });
+        begin(e.nativeEvent.touches as unknown as Touch[]);
+      },
+      onPanResponderMove: (e) => {
+        const touches = e.nativeEvent.touches as unknown as Touch[];
+        // A finger put down or lifted part way: carry on from where the photo is now. Past two, the first two count.
+        if (Math.min(touches.length, 2) !== from.touches.length) { begin(touches); return; }
+        const { w, h } = { w: boundsRef.current.displayW, h: boundsRef.current.displayH };
+        if (w <= 0 || h <= 0) return;
+        let next = from.view;
+        if (from.touches.length === 2) {
+          const [a0, b0] = from.touches;
+          const [a, b] = touches;
+          const d0 = Math.hypot(b0.pageX - a0.pageX, b0.pageY - a0.pageY) || 1;
+          const d = Math.hypot(b.pageX - a.pageX, b.pageY - a.pageY);
+          const z = Math.min(MAX_PHOTO_ZOOM, Math.max(1, from.view.z * (d / d0)));
+          // The spot of the photo between the fingers when they went down stays between them.
+          const c = { x: framePos.current.x + w / 2, y: framePos.current.y + h / 2 };
+          const m0 = { x: (a0.pageX + b0.pageX) / 2 - c.x, y: (a0.pageY + b0.pageY) / 2 - c.y };
+          const m = { x: (a.pageX + b.pageX) / 2 - c.x, y: (a.pageY + b.pageY) / 2 - c.y };
+          const p = { x: (m0.x - from.view.tx) / from.view.z, y: (m0.y - from.view.ty) / from.view.z };
+          next = { z, tx: m.x - p.x * z, ty: m.y - p.y * z };
+        } else if (from.touches.length === 1) {
+          next = { z: from.view.z, tx: from.view.tx + touches[0].pageX - from.touches[0].pageX, ty: from.view.ty + touches[0].pageY - from.touches[0].pageY };
+        }
+        const v = settle(next);
+        if (v.z > 1.001 || Math.abs(v.tx) + Math.abs(v.ty) > 0.5) setUserAdjustedCrop(true);
+        setPhotoView(v);
+      },
+    });
+  }, []);
+
   // L-bracket handles positioned INSIDE the crop box — no overflow:hidden clipping
   const brackets = [
     { key: 'TL', pan: pans.TL, top: cropBox.y + BI,              left: cropBox.x + BI,              bTop: 4, bLeft: 4, bRight: 0, bBottom: 0 },
@@ -317,6 +391,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
         setPhotoFailed(false);
         setCropReady(false);
         setUserAdjustedCrop(false);
+        setPhotoView(UNZOOMED);
         setBase64(doc.base64);
         return;
       }
@@ -336,6 +411,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
       setPhotoFailed(false);
       setCropReady(false);
       setUserAdjustedCrop(false);
+      setPhotoView(UNZOOMED);
       let b64 = asset.base64 ?? null;
       if (!b64 && Platform.OS === 'web') b64 = await uriToBase64Web(asset.uri);
       setBase64(b64);
@@ -379,6 +455,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
     setPhotoFailed(false);
     setCropReady(false);
     setUserAdjustedCrop(false);
+    setPhotoView(UNZOOMED);
     Image.getSize(current, (w, h) => { if (w > 0 && h > 0) setImgSize({ w, h }); }, () => {});
     readReceiptBase64(current).then((b64) => {
       if (b64) setBase64(b64);
@@ -457,10 +534,11 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
           // of the real image, silently losing whatever's further right/down.
           const scaleX = iw / dw;
           const scaleY = ih / dh;
-          const originX = Math.max(0, Math.round((cropBox.x - ox) * scaleX));
-          const originY = Math.max(0, Math.round((cropBox.y - oy) * scaleY));
-          const cropW = Math.max(1, Math.min(iw - originX, Math.round(cropBox.w * scaleX)));
-          const cropH = Math.max(1, Math.min(ih - originY, Math.round(cropBox.h * scaleY)));
+          // The box as it falls on the photo, through however far it's been pinched in and slid.
+          const originX = Math.max(0, Math.round((photoBox.x - ox) * scaleX));
+          const originY = Math.max(0, Math.round((photoBox.y - oy) * scaleY));
+          const cropW = Math.max(1, Math.min(iw - originX, Math.round(photoBox.w * scaleX)));
+          const cropH = Math.max(1, Math.min(ih - originY, Math.round(photoBox.h * scaleY)));
 
           context = context.crop({ originX, originY, width: cropW, height: cropH });
           outW = cropW;
@@ -617,7 +695,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
   // The receipt, shrunk to a small copy while it's read: just the part that's being sent.
   const THUMB_W = 110, THUMB_H = 150;
   const region = (cropReady && userAdjustedCrop && containerSize.w > 0)
-    ? { full: { w: containerSize.w, h: containerSize.h }, x: cropBox.x, y: cropBox.y, w: cropBox.w, h: cropBox.h }
+    ? { full: { w: containerSize.w, h: containerSize.h }, x: photoBox.x, y: photoBox.y, w: photoBox.w, h: photoBox.h }
     : { full: { w: imgSize.w, h: imgSize.h }, x: 0, y: 0, w: imgSize.w, h: imgSize.h };
   const thumbScale = Math.min(THUMB_W / region.w, THUMB_H / region.h);
   const thumb = { w: Math.round(region.w * thumbScale), h: Math.round(region.h * thumbScale) };
@@ -636,7 +714,8 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
   if (!uri) return null;
 
   return (
-    <View style={styles.container}>
+    <View style={styles.screen}>
+      <View style={styles.container}>
         {loading ? (
           // While it's read: the receipt small at the top, what's found so far under it, and the rat
           // pinned to the bottom right. Nothing dark over any of it.
@@ -660,6 +739,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
           <View style={styles.imageArea} onLayout={e => setAreaSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
             <View style={styles.imageGroup} onLayout={e => setGroupPos({ x: e.nativeEvent.layout.x, y: e.nativeEvent.layout.y })}>
               <View
+                ref={containerRef}
                 collapsable={false}
                 // Whole points: a photo drawn into a frame that ends part way through a pixel is resampled, which
                 // on a phone reads as soft.
@@ -671,8 +751,10 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
                 }}
               >
                 {photoFit && (
-                  <ReceiptPhoto key={`${Math.round(photoFit.displayW)}x${Math.round(photoFit.displayH)}`}
-                    uri={uri} onSize={setImgSize} onFail={() => setPhotoFailed(true)} />
+                  <View style={[StyleSheet.absoluteFill, { transform: [{ translateX: photoView.tx }, { translateY: photoView.ty }, { scale: photoView.z }] }]}>
+                    <ReceiptPhoto key={`${Math.round(photoFit.displayW)}x${Math.round(photoFit.displayH)}`}
+                      uri={uri} onSize={setImgSize} onFail={() => setPhotoFailed(true)} />
+                  </View>
                 )}
                 {photoFailed && (
                   <View pointerEvents="none" style={styles.cropTipWrap}>
@@ -686,6 +768,8 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
                     <View pointerEvents="none" style={[styles.shade, { top: cropBox.y, left: 0, width: cropBox.x, height: cropBox.h }]} />
                     <View pointerEvents="none" style={[styles.shade, { top: cropBox.y, left: cropBox.x + cropBox.w, right: 0, height: cropBox.h }]} />
                     <View pointerEvents="none" style={[styles.cropBorder, { top: cropBox.y, left: cropBox.x, width: cropBox.w, height: cropBox.h }]} />
+                    {/* The photo itself takes a slide or a pinch; the corners sit on top of it. */}
+                    <View {...photoPan.panHandlers} style={StyleSheet.absoluteFill} />
                     {brackets.map(({ key, pan, top, left, bTop, bRight, bBottom, bLeft }) => (
                       <View key={key} {...pan.panHandlers} hitSlop={{ top: 14, left: 14, right: 14, bottom: 14 }} style={[styles.bracket, { top, left, borderTopWidth: bTop, borderRightWidth: bRight, borderBottomWidth: bBottom, borderLeftWidth: bLeft }]} />
                     ))}
@@ -693,7 +777,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
                 )}
                 {!photoFailed && cropReady && !userAdjustedCrop && (
                   <View pointerEvents="none" style={styles.cropTipWrap}>
-                    <Text style={styles.tipPill}>Crop out anything that isn't the receipt</Text>
+                    <Text style={styles.tipPill}>Drag the corners or pinch the photo to crop</Text>
                   </View>
                 )}
               </View>
@@ -707,15 +791,16 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
         {error ? (
           <Text variant="bodySmall" style={styles.errorText}>{error}</Text>
         ) : null}
+      </View>
 
-        <View style={styles.btnRow}>
+        <FooterBar row>
           {loading ? (
             <Button variant="secondary" size="big" label="Cancel" onPress={handleCancelScan} style={{ flex: 1 }} />
           ) : (
             <>
               <Button variant="secondary" size="big" label="Cancel" onPress={() => { lightHaptic(); onCancel(); }} style={{ flex: 1 }} />
               <Button
-                variant="primary"
+                variant="black"
                 size="big"
                 label="Scan receipt"
                 icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
@@ -725,7 +810,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
               />
             </>
           )}
-        </View>
+        </FooterBar>
 
       <ConfirmModal
         visible={replaceVisible}
@@ -750,7 +835,8 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: Spacing.screen, paddingVertical: 16, gap: 12 },
+  screen: { flex: 1 },
+  container: { flex: 1, paddingHorizontal: Spacing.screen, paddingTop: 16, gap: 12 },
 
   imageArea: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   progress: { flex: 1 },
@@ -786,7 +872,6 @@ const styles = StyleSheet.create({
     lineHeight: 14,
   },
 
-  btnRow: { flexDirection: 'row', gap: 10 },
   errorText: { color: C.error, textAlign: 'center', paddingHorizontal: 8 },
   // Shown over the photo until the user first moves a crop corner. Centered so it never sits on
   // top of a corner handle; pointerEvents none so it can't block a drag either.

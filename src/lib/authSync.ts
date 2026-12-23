@@ -2,7 +2,7 @@ import { AppState } from 'react-native';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
 import { DEFAULT_PAY_APP_KEY, getStorageItem, PAYMENT_HANDLES_KEY, PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/app/settings';
-import { refreshAccountPhotos } from '@/lib/accountPhotos';
+import { refreshAccountNames, refreshAccountPhotos } from '@/lib/accountPhotos';
 import { flushOutbox, keepPending, markPulled, pendingRows, useSyncStore } from '@/lib/outbox';
 import { uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
 import { pullReminders } from '@/lib/reminders';
@@ -188,13 +188,16 @@ export async function pullRemoteStateAndReplace(userId: string) {
   // Trips/homes/bills from before your own name was linked automatically get linked now.
   useSplitStore.getState().linkSelfEverywhere();
 
-  // Everyone linked on a trip/home/bill or in the rat list, so their photos show in place of initials.
-  refreshAccountPhotos([
+  // Everyone linked on a trip/home/bill or in the rat list, so their photos show in place of initials — and so they
+  // go by the name their account set, not one typed before they linked.
+  const linkedIds = [
     ...mappedTrips.flatMap((t) => Object.values(t.personLinks ?? {})),
     ...mappedHomes.flatMap((h) => Object.values(h.personLinks ?? {})),
     ...mappedFriends.flatMap((f) => (f.userId ? [f.userId] : [])),
     ...mappedHistory.flatMap((r) => (r.fullPeople ?? []).flatMap((p) => (p.userId ? [p.userId] : []))),
-  ]);
+  ];
+  refreshAccountPhotos(linkedIds);
+  await refreshAccountNames(linkedIds);
 }
 
 // A pull used to happen only on an auth state change, which in practice meant a cold start after a

@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useExpenseForm } from '@/components/ExpenseForm';
 import { CameraIcon, LinkIcon } from '@/components/FigmaIcons';
 import {
-  Button, DetailsToggle, KeyboardAwareScrollView,
+  Button, DetailsToggle, FooterBar, KeyboardAwareScrollView,
   ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
 } from '@/components/design';
 import { Text } from '@/components/design/Text';
@@ -29,12 +29,12 @@ export function AddExpenseMenu({ tripId, homeId }: { tripId?: string; homeId?: s
   const [session, setSession] = useState(0);
   return (
     // The page's footer, the same on a trip and a home (the button centred in it).
-    <View style={s.footer}>
+    <FooterBar>
       {/* Hidden while the menu's open, so it doesn't show through the dimmed page. */}
       <Button variant="primary" size="big" label="Add expense" icon={<PlusButton color={C.text} />}
         style={open && s.hidden} onPress={() => { mediumHaptic(); setSession((n) => n + 1); setOpen(true); }} />
       <AddExpenseCard key={session} visible={open} onClose={() => setOpen(false)} tripId={tripId} homeId={homeId} />
-    </View>
+    </FooterBar>
   );
 }
 
@@ -175,7 +175,6 @@ function AddExpenseCard({ visible, onClose, tripId, homeId }: {
 }
 
 const s = StyleSheet.create({
-  footer: { paddingHorizontal: Spacing.screen, paddingVertical: 12 },
   hidden: { opacity: 0 },
   // CenteredModal's dim, faded in on its own; the sheet sits on the bottom edge, full width.
   backdrop: { flex: 1, justifyContent: 'flex-end' },

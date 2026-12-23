@@ -5,7 +5,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GroupPageTop } from '@/components/GroupPageTop';
-import { GroupActivity, GroupSettleBar } from '@/components/GroupSettleBar';
+import { GroupSettleBar } from '@/components/GroupSettleBar';
 import { GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { useGroupScroll } from '@/utils/useGroupScroll';
 import { requestGroupEdit } from '@/utils/pendingGroupEdit';
@@ -126,8 +126,6 @@ export default function TripBalanceScreen() {
           )}
         </View>
 
-        {/* In a section like the ones above it, so it keeps the page's side margins. */}
-        <View style={s.section}><GroupActivity groupId={trip.id} people={debtPeople} myName={myName} currency={tripCurrency} payments={myTripPayments} /></View>
 
         <View style={{ height: 8 }} />
       </ScrollView>
@@ -136,7 +134,8 @@ export default function TripBalanceScreen() {
       <GroupSettleBar groupId={trip.id} title={trip.name} subtitle={dates} people={debtPeople} myName={myName} currency={tripCurrency}
         settlement={settlement} payments={myTripPayments}
         onPay={(debt, amount) => addTripPayment(id!, debt.from, debt.to, toOwn(amount), myName)}
-        onRemovePayment={(pid) => removeTripPayment(pid)} />
+        onRemovePayment={(pid) => removeTripPayment(pid)}
+        receipts={{ kind: 'Trip', photoUri: trip.photoUri, people: tripPeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myTripPayments, person) }} />
 
       {personSheet && (
         <PayModal

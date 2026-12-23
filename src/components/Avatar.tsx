@@ -6,9 +6,11 @@ import { useSplitStore } from '@/store/useSplitStore';
 import { trackPhoto } from '@/utils/photoLoading';
 import { useMyName, useMyPhoto } from '@/utils/sortPeople';
 import { Text } from '@/components/design/Text';
+import { firstName } from '@/utils/firstNames';
 
 function getInitials(name: string, twoLetter: boolean): string {
-  const trimmed = name.trim();
+  // Only the first name is shown anywhere, so the initial is of that.
+  const trimmed = firstName(name);
   if (!trimmed) return '';
   if (!twoLetter) return trimmed[0].toUpperCase();
   const parts = trimmed.split(/\s+/).filter(Boolean);

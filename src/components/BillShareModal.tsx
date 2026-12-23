@@ -368,7 +368,7 @@ export function PersonBillReceipt(props: PersonBillProps) {
 
 /**
  * Under a rat's receipt, for what they owe: dotted chips to copy each payer's handle (tag, number or
- * email), open their app, and — first, in black — ask anyone who hasn't said how they like to be paid.
+ * email), open their app, and — first — ask anyone who hasn't said how they like to be paid.
  */
 export function PersonBillPayChips(props: PersonBillProps) {
   const r = usePersonBill(props);
@@ -485,6 +485,15 @@ type ShareMode = 'short' | 'full';
 
 /** The whole bill, for a receipt that divides it once rather than itemising it per person. */
 type EvenBill = { n: number; items: ReceiptItem[]; tax: number; tip: number; total: number };
+
+/** The share card as plain text, for this bill — the fallback when the image can't be made. All rats, or one rat's alone. */
+export function useBillShareText() {
+  const { restaurantName, receiptDate, items, people, tax, tip, extraCharges, coveredPeople, coveredBy } = useSplitStore();
+  const even: EvenBill | null = isEvenSplit(items, people, extraCharges)
+    ? { n: evenDivisor(people, coveredPeople, coveredBy).n, items, tax, tip, total: items.reduce((t, i) => t + i.price, 0) + tax + tip + chargesTotal(extraCharges) }
+    : null;
+  return (splits: BillSplit[], total: number, mode: ShareMode) => splitsAsText(splits, total, mode, extraCharges, even, restaurantName || undefined, receiptDate || undefined);
+}
 
 // Plain-text version of the share card — the fallback when the image can't be made.
 function splitsAsText(splits: BillSplit[], total: number, mode: ShareMode, extraCharges: ExtraCharge[], even: EvenBill | null, restaurantName?: string, date?: string) {

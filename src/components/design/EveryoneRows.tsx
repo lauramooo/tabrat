@@ -68,8 +68,9 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
             <EveryoneReceiptContent kind={kind} photoUri={photoUri} people={people} receipts={receipts} settlements={settlement} currency={currency} title={title} subtitle={subtitle} />
           )}
         </ReceiptFrame>
-        {!!scope && <PayChips targets={payTargets} currency={currency} about={about} />}
       </View>
+      {/* Under the receipt, not inside its narrower box: the chips start at the page's own left margin. */}
+      {!!scope && <PayChips targets={payTargets} currency={currency} about={about} />}
 
       {sharing && (
         <ShareImageModal

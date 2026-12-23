@@ -2,9 +2,9 @@ import { PressBtn } from '@/components/PressBtn';
 import { Tabs } from 'expo-router';
 import { useCallback, useRef, useState, type ComponentProps } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GroupsIcon, HomeTypeIcon, PlusIcon, ProfileIcon, RatIcon } from '@/components/FigmaIcons';
 import { fabCircleStyle, PlusMenu, type Point } from '@/components/PlusMenu';
+import { FooterBar } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 
@@ -52,11 +52,11 @@ function CustomTabBar({ state, navigation, onFabPress, fabHidden }: BottomTabBar
   /** While its menu's open: the + has rolled into the menu. */
   fabHidden: boolean;
 }) {
-  const insets = useSafeAreaInsets();
   const fabRef = useRef<View>(null);
   return (
     <View style={s.tabBarWrap}>
-      <View style={[s.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+      {/* A footer like every page's, so the tabs sit exactly where a page's buttons do. */}
+      <FooterBar row edge raised background={C.card}>
         {SLOTS.map((routeIdx, slotIdx) => {
           if (routeIdx === null) {
             return (
@@ -92,7 +92,7 @@ function CustomTabBar({ state, navigation, onFabPress, fabHidden }: BottomTabBar
             </PressBtn>
           );
         })}
-      </View>
+      </FooterBar>
     </View>
   );
 }
@@ -125,20 +125,6 @@ export default function TabsLayout() {
 
 const s = StyleSheet.create({
   tabBarWrap: { position: 'absolute', bottom: 0, left: 0, right: 0 },
-  // Flush against the bottom edge (no floating margin/pill shape). Background stays the
-  // same light card color as the rest of the UI, but a top border + upward shadow keep it
-  // visually separated from the cream page background instead of blending into it.
-  tabBar: {
-    flexDirection: 'row',
-    backgroundColor: C.card,
-    borderTopWidth: 1,
-    borderTopColor: C.border,
-    paddingTop: 10,
-    paddingHorizontal: 6,
-    alignItems: 'center',
-    boxShadow: '0px -4px 12px rgba(0,0,0,0.06)',
-    elevation: 10,
-  },
   tabBtn: { flex: 1, alignItems: 'stretch', paddingHorizontal: 4 },
   tabBtnInner: { alignItems: 'center', gap: 2, paddingVertical: 5 },
   tabIndicator: { width: 16, height: 2.5, borderRadius: 999, backgroundColor: C.text, marginTop: 2 },

@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { BillCard } from '@/components/BillCard';
 import { useExpenseForm } from '@/components/ExpenseForm';
 import { ReceiptIcon, TrashIcon } from '@/components/FigmaIcons';
-import { Button, ConfirmModal, FullModal, KeyboardAwareScrollView, useSheetRise } from '@/components/design';
+import { Button, ConfirmModal, FullModal, KeyboardAwareScrollView, ModalButtons, useSheetRise } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
@@ -89,14 +89,14 @@ export default function GroupExpenseScreen() {
         <LinearGradient colors={[`${C.bg}00`, C.bg]} style={s.fade} />
       </View>
       {form.errorText}
-      <View style={s.footer}>
+      <ModalButtons style={s.footer}>
         {/* PayModal's Delete and Save pair. */}
         {!!expenseId && (
           <Button variant="destructive" size="small" label="Delete" icon={<TrashIcon color={C.text} size={13} />}
             onPress={() => setConfirmDelete(true)} />
         )}
         <Button variant="primary" size="small" label="Update" onPress={form.save} />
-      </View>
+      </ModalButtons>
 
       <ConfirmModal
         visible={confirmDelete}
@@ -115,7 +115,7 @@ export default function GroupExpenseScreen() {
 const s = StyleSheet.create({
   scroll: { flex: 1 },
   fade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 28, pointerEvents: 'none' },
-  footer: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.sm },
+  footer: { marginTop: 0 },
 
   // Link a bill
   linkList: { paddingVertical: 4, gap: 8 },

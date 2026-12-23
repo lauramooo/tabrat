@@ -4,9 +4,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, modalTitleStyle, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
+import { Button, FooterBar, modalTitleStyle, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, ChevronSize } from '@/components/design';
 import { C } from '@/constants/colors';
-import { Spacing, Footer } from '@/constants/spacing';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { RatsField } from '@/components/GroupEditFields';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -75,7 +75,7 @@ export default function NewHomeScreen() {
         {error && <Text style={s.errorText}>{error}</Text>}
       </KeyboardAwareScrollView>
 
-      <View style={s.footer}>
+      <FooterBar>
         <Button
           variant="primary"
           size="big"
@@ -83,7 +83,7 @@ export default function NewHomeScreen() {
           icon={<HomeTypeIcon size={ChevronSize.medium} color={C.text} />}
           onPress={handleCreate}
         />
-      </View>
+      </FooterBar>
       </View>
     </SafeAreaView>
   );
@@ -97,5 +97,4 @@ const s = StyleSheet.create({
 
   errorText: { color: C.error, ...Type.cardDesc, marginTop: 8 },
 
-  footer: { ...Footer },
 });

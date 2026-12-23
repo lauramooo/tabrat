@@ -417,6 +417,9 @@ export interface LedgerLine {
   paymentId?: string;
   /** A payment still waiting for the person paid to confirm it. */
   pending?: boolean;
+  /** A payment that settles one expense (a bill's own paid mark): that expense's record id and name, so the statement can show it under that line. */
+  forId?: string;
+  forName?: string;
 }
 
 // One person's statement, oldest first: each expense moves their balance by their share minus what
@@ -455,7 +458,10 @@ export function personLedger(
   for (const p of payments) {
     if (p.from !== person && p.to !== person) continue;
     const sent = p.from === person;
+    const forId = p.id?.match(/^billstatus:([^:]+):/)?.[1];
     lines.push({
+      forId,
+      forName: forId ? records.find((r) => r.id === forId)?.restaurantName || 'Expense' : undefined,
       name: 'Settled',
       date: expenseISODate({ date: p.date }),
       at: new Date(p.date).getTime(),

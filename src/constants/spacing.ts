@@ -29,5 +29,9 @@ export const InputMetrics = {
   formWidth: 340,
 } as const;
 
-/** The strip under a page's content that holds its big buttons: one inset and one distance from the bottom, so they sit at the same height on every page. */
-export const Footer = { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: Spacing.sm } as const;
+/**
+ * The strip along the bottom of every page (`FooterBar`) — page buttons and the tab bar alike. Change a number here
+ * and every footer moves together. `dropIntoSafeArea` is how far its buttons sink into the home indicator's strip;
+ * `gap` is between buttons set side by side.
+ */
+export const Footer = { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: 0, dropIntoSafeArea: 16, gap: 10 } as const;

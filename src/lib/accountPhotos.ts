@@ -64,3 +64,15 @@ export async function refreshAccountPhotos(ids: string[]) {
   for (const row of (data ?? []) as { id: string; photo_url: string }[]) photos[row.id] = row.photo_url;
   useSplitStore.getState().setAccountPhotos(photos);
 }
+
+// Fetches the linked accounts' current names and has every rat linked to one go by it — a nickname typed before they
+// linked ("Mom", "CJ"), or a name they've since changed, gives way to what they set for themselves.
+export async function refreshAccountNames(ids: string[]) {
+  const unique = [...new Set(ids)];
+  if (!syncUserId || unique.length === 0) return;
+  const { data, error } = await supabase.rpc('account_names', { ids: unique });
+  if (error) { console.warn('[accountNames]', error.message); return; }
+  const names: Record<string, string> = {};
+  for (const row of (data ?? []) as { id: string; display_name: string }[]) names[row.id] = row.display_name.trim();
+  useSplitStore.getState().adoptAccountNames(names);
+}

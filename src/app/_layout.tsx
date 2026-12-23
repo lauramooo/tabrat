@@ -28,6 +28,7 @@ import { bootstrapAuthSync, refreshFromServer } from '@/lib/authSync';
 import { listenForNotifications, registerPush } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 import { useSplitStore } from '@/store/useSplitStore';
+import { setFullNames } from '@/utils/firstNames';
 import { getStorageItem, setStorageItem } from '@/app/settings';
 
 const WELCOME_SEEN_KEY = 'welcome_seen';
@@ -95,6 +96,20 @@ function markIntroSeen() {
   if (Platform.OS !== 'web') return;
   try { window.sessionStorage.setItem(INTRO_SEEN_KEY, '1'); } catch {}
 }
+
+// Every full name the store knows, a group or bill at a time, so `Text` can show just the first word of each —
+// with a last initial when two in the same group share one (see `utils/firstNames`).
+// Set up here, before anything renders, and again whenever the store changes.
+const knownNames = (s: ReturnType<typeof useSplitStore.getState>) => [
+  s.people.map((p) => p.name),
+  ...s.trips.map((t) => t.people ?? []),
+  ...(s.homes ?? []).map((h) => h.members ?? []),
+  ...s.history.map((r) => [...(r.people ?? []), ...(r.fullPeople ?? []).map((p) => p.name), ...(r.paidByName ? [r.paidByName] : [])]),
+  // Known, but not grouped: they never get an initial for sharing a first name with someone elsewhere.
+  ...[...s.friends.map((p) => p.name), ...s.tripPayments.flatMap((p) => [p.from, p.to]), ...(s.homePayments ?? []).flatMap((p) => [p.from, p.to])].map((n) => [n]),
+];
+setFullNames(knownNames(useSplitStore.getState()));
+useSplitStore.subscribe((s) => setFullNames(knownNames(s)));
 
 // The bill's tabs (see the Stack below).
 const BILL_SHEET = { headerShown: false, presentation: 'transparentModal', animation: 'none' } as const;

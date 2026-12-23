@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, HELPER_GAP, Chevron, CloseButton, CurrencyField, DROPDOWN_REVEAL, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
+import { Button, FooterBar, HELPER_GAP, Chevron, CloseButton, CurrencyField, DROPDOWN_REVEAL, FieldLabel, Input, KeyboardAwareScrollView } from '@/components/design';
 import { HangingTailArt, HANGING_TAIL, PEEKING_RAT, PeekingRatArt } from '@/components/FigmaIcons';
 import { CheckMark } from '@/components/design/CircleButtons';
 import { PayPreferencesFields, usePayPreferences } from '@/components/PayPreferences';
@@ -47,6 +47,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
 
   const [page, setPage] = useState<0 | 1>(0);
   const [name, setName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [handle, setHandle] = useState('');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [photoBase64, setPhotoBase64] = useState<string | null>(null);
@@ -63,6 +64,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
   // Set by Next with a required field left empty: those fields go red until they're filled in.
   const [triedNext, setTriedNext] = useState(false);
   const nameMissing = triedNext && !name.trim();
+  const lastNameMissing = triedNext && !lastName.trim();
   const handleShort = triedNext && handle.trim().length < 3;
 
   // Not a pushed screen, so the first page has nowhere in navigation history to go "back" to —
@@ -79,7 +81,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
     const trimmedHandle = handle.trim();
     setTriedNext(true);
     // Each problem is shown on its own field.
-    if (!name.trim() || !HANDLE_PATTERN.test(trimmedHandle) || handleStatus === 'taken') return;
+    if (!name.trim() || !lastName.trim() || !HANDLE_PATTERN.test(trimmedHandle) || handleStatus === 'taken') return;
     setError(null);
     setLoading(true);
     try {
@@ -98,7 +100,8 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
   // `skip` (Skip for now): saves the profile but none of page two.
   const handleFinish = async (skip = false) => {
     setError(null);
-    const trimmedName = name.trim();
+    // Saved as one name; the app shows only the first word of it (see `firstNames`).
+    const trimmedName = `${name.trim()} ${lastName.trim()}`;
     const trimmedHandle = handle.trim();
     setLoading(true);
     try {
@@ -168,15 +171,22 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
 
                 {/* The photo is on the left, so the rat (on the right) sits beside it, not under it. */}
                 <View style={{ gap: 6, marginTop: FIELD_GAP }}>
-                  <FieldLabel style={{ marginBottom: 0 }}>NAME</FieldLabel>
+                  <FieldLabel style={{ marginBottom: 0 }}>FIRST NAME</FieldLabel>
                   <View>
-                    <Input value={name} onChangeText={(t) => { setName(t); setError(null); }} placeholder="Your name" autoCorrect={false}
+                    <Input value={name} onChangeText={(t) => { setName(t); setError(null); }} placeholder="First name" autoCorrect={false}
                       style={nameMissing && { borderColor: C.error }} />
                     <View style={s.rat} pointerEvents="none">
                       <PeekingRatArt width={RAT_W} color={C.text} fillColor={C.bg} />
                     </View>
                   </View>
                   {nameMissing && <FieldProblem text="Required" />}
+                </View>
+
+                <View style={{ gap: 6, marginTop: FIELD_GAP }}>
+                  <FieldLabel style={{ marginBottom: 0 }}>LAST NAME</FieldLabel>
+                  <Input value={lastName} onChangeText={(t) => { setLastName(t); setError(null); }} placeholder="Last name" autoCorrect={false}
+                    style={lastNameMissing && { borderColor: C.error }} />
+                  {lastNameMissing && <FieldProblem text="Required" />}
                 </View>
 
                 <View style={{ gap: 6, marginTop: FIELD_GAP }}>
@@ -218,7 +228,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
           {error && <Text style={s.errorText}>{error}</Text>}
         </KeyboardAwareScrollView>
 
-        <View style={s.footer}>
+        <FooterBar>
           <Button variant="black" size="big" iconRight
             label={loading ? 'Please wait...' : page === 0 ? 'Next' : 'Done'}
             onPress={loading ? undefined : page === 0 ? handleNext : () => handleFinish()}
@@ -229,7 +239,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
             <Button variant="tertiary" size="small" label="Skip"
               onPress={loading ? undefined : () => { selectionHaptic(); handleFinish(true); }} />
           </View>
-        </View>
+        </FooterBar>
       </View>
 
       <PhotoSourceModal visible={photoSheetVisible} title="Profile photo" onClose={() => setPhotoSheetVisible(false)}
@@ -336,5 +346,4 @@ const s = StyleSheet.create({
   errorText: { color: C.error, fontSize: 13, fontFamily: 'Poppins_400Regular', marginTop: 12 },
 
   skipHidden: { opacity: 0 },
-  footer: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: Spacing.xxl, gap: Spacing.xs },
 });

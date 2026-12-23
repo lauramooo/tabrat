@@ -163,6 +163,8 @@ interface SplitState {
   claimPerson: (kind: 'trip' | 'home', id: string, name: string, userId: string) => void;
   // Links your own name on every trip/home/bill you're on to your account, where it isn't yet.
   linkSelfEverywhere: () => void;
+  /** Linked rats go by the name their account set (userId → display name): a nickname typed before linking, or a later rename, gives way to it everywhere. */
+  adoptAccountNames: (names: Record<string, string>) => void;
   // Uploaded profile photos of linked rats, by account id (see src/lib/accountPhotos.ts).
   accountPhotos: Record<string, string>;
   setAccountPhotos: (photos: Record<string, string>) => void;
@@ -993,6 +995,29 @@ export const useSplitStore = create<SplitState>()(
           if (r.tripId || r.homeId || !r.fullPeople || r.fullPeople.some((p) => p.userId === me)) continue;
           const mine = r.fullPeople.find((p) => sameName(p.name, myName) && !p.userId);
           if (mine) relinkOnBill(r.id, mine.name, mine.name, me);
+        }
+      },
+
+      adoptAccountNames: (names) => {
+        const own = (n: string | undefined, to: string | undefined) => !!n && !!to && !sameName(n, to);
+        for (const t of get().trips) {
+          for (const [name, userId] of Object.entries(t.personLinks ?? {})) {
+            if (own(name, names[userId])) relinkPerson('trip', t.id, name, names[userId], userId);
+          }
+        }
+        for (const h of get().homes) {
+          for (const [name, userId] of Object.entries(h.personLinks ?? {})) {
+            if (own(name, names[userId])) relinkPerson('home', h.id, name, names[userId], userId);
+          }
+        }
+        for (const r of get().history) {
+          if (r.tripId || r.homeId) continue;
+          for (const p of r.fullPeople ?? []) {
+            if (p.userId && own(p.name, names[p.userId])) relinkOnBill(r.id, p.name, names[p.userId], p.userId);
+          }
+        }
+        for (const f of get().friends) {
+          if (f.userId && own(f.name, names[f.userId])) get().linkRat(f.id, f.userId, names[f.userId]);
         }
       },
 

@@ -3,7 +3,7 @@ import { Animated, ScrollView, StyleProp, StyleSheet, useWindowDimensions, View,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppSlogan, AppTitle, stackedTitleSize } from '@/components/AppTitle';
 import { RatPeekBodyArt } from '@/components/FigmaIcons';
-import { Button, Chevron } from '@/components/design';
+import { Button, Chevron, FooterBar } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -73,14 +73,14 @@ export function WelcomeScreen({ onGetStarted }: { onGetStarted: () => void }) {
 
       {/* The same black button, in the same place, as onboarding's Next, with the rat peeking in from
           the screen's right edge just above it. */}
-      <View style={s.footer}>
+      <FooterBar>
         <View pointerEvents="none" style={s.rat}>
           <RatPeekBodyArt width={ratW} color={C.text} fillColor={C.homeBg} paperColor={C.tripBg} eyeColor={C.white} />
         </View>
         <Button variant="black" size="big" iconRight label="Get started"
           onPress={() => { mediumHaptic(); onGetStarted(); }}
           icon={(pressed: boolean) => <Chevron direction="right" onDark pressed={pressed} />} />
-      </View>
+      </FooterBar>
     </SafeAreaView>
   );
 }
@@ -96,7 +96,6 @@ const s = StyleSheet.create({
   wordTrip: { ...Type.h3, color: C.tripBg, textAlign: 'left', lineHeight: 26 },
   wordHome: { ...Type.h3, color: C.homeBg, textAlign: 'left', lineHeight: 26 },
   wordExpense: { ...Type.h3, color: C.yellow, textAlign: 'left', lineHeight: 26 },
-  footer: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: Spacing.xxl },
   // Its bottom a little above the footer's top edge, its right on the screen's.
   rat: { position: 'absolute', right: 0, bottom: '100%', marginBottom: RAT_RISE },
 });
