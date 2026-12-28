@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Tab Rat</title>
+<meta name="description" content="Who owes who, shared from Tab Rat.">
+<style>
+  :root { color-scheme: light dark; --ink: #1a1a1a; --sub: #606060; --dim: #8a8a8a; --bg: #FFFBEF; --card: #F5F2EB; --line: #e6e1d6; --yellow: #F7D76A; --red: #c0392b; --green: #3d7a3d; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #eee; --sub: #aaa; --dim: #888; --bg: #0a0a0a; --card: #1c1c1c; --line: #2a2a2a; } }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    max-width: 480px; margin: 0 auto; padding: 40px 16px 80px; line-height: 1.45; color: var(--ink); background: var(--bg);
+  }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--sub); margin: 28px 0 10px; }
+  p { margin: 0 0 12px; color: var(--sub); }
+  .muted { color: var(--dim); font-size: 0.85rem; }
+  .card { background: var(--card); border-radius: 14px; padding: 12px 14px; margin: 0 0 8px; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .row b { font-weight: 700; }
+  .amt { font-weight: 800; white-space: nowrap; }
+  .owes { color: var(--red); } .owed { color: var(--green); }
+  details summary { cursor: pointer; list-style: none; }
+  details summary::-webkit-details-marker { display: none; }
+  .shares { margin: 8px 0 0; padding: 0; list-style: none; font-size: 0.9rem; color: var(--sub); }
+  .shares li { display: flex; justify-content: space-between; }
+  .flag { color: var(--red); font-size: 0.85rem; margin-top: 4px; }
+  .month { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 0; }
+  button, select, input { font: inherit; }
+  .btn { display: inline-block; padding: 12px 18px; border-radius: 100px; border: 1.5px solid #000; background: var(--yellow); color: #000; font-weight: 700; cursor: pointer; }
+  .btn.secondary { background: transparent; color: var(--ink); border-color: var(--ink); }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  .form { display: grid; gap: 10px; }
+  .form label { font-size: 0.85rem; color: var(--sub); display: grid; gap: 4px; }
+  .form select, .form input { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .notice { padding: 12px 14px; border-radius: 14px; background: var(--card); }
+  .app { margin-top: 32px; text-align: center; }
+</style>
+</head>
+<body>
+<main id="app"><p>Loading…</p></main>
+<script>
+  // The view-only page a Tab Rat share link opens (src/lib/sync.ts shareLinkUrl, migration 0035): anyone with the
+  // link sees a trip's, home's or bill's expenses and who owes who — names and amounts only — and can say they paid,
+  // which waits for the person paid to confirm it in the app. Who owes who is worked out the way the app does it
+  // (src/utils/calculator.ts calculateTripSettlement, toSettlementTabs; useSettleUp.ts statusPayments) so the two match.
+  var SUPABASE = 'https://szkdskfwjdrdykqfveza.supabase.co';
+  // The project's publishable key: public by design; what it can reach is limited by the database's own rules.
+  var KEY = 'sb_publishable_9asQFoHQbuMAOvx5a3SdvA_jmFDncWj';
+  var token = new URLSearchParams(location.search).get('t') || '';
+  var app = document.getElementById('app');
+  var data = null, monthOffset = 0;
+
+  function rpc(fn, args) {
+    return fetch(SUPABASE + '/rest/v1/rpc/' + fn, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', apikey: KEY, authorization: 'Bearer ' + KEY },
+      body: JSON.stringify(args),
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var body = t ? JSON.parse(t) : null;
+        if (!r.ok) throw new Error((body && body.message) || 'Something went wrong');
+        return body;
+      });
+    });
+  }
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  var SYMBOLS = { USD: '$', CAD: '$', AUD: '$', NZD: '$', EUR: '€', GBP: '£', JPY: '¥', INR: '₹', KRW: '₩', MXN: '$', CNY: '¥' };
+  function money(n, cur) {
+    var whole = cur === 'JPY' || cur === 'KRW';
+    var v = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2 });
+    return (n < 0 ? '−' : '') + (SYMBOLS[cur] || (cur + ' ')) + v;
+  }
+
+  // ── dates (src/utils/date.ts) ──
+  var MONTHS = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+  function parseLocal(d) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    var n = /^([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})$/.exec((d || '').trim());
+    if (n && MONTHS.indexOf(n[1].toLowerCase()) >= 0) return new Date(+n[3], MONTHS.indexOf(n[1].toLowerCase()), +n[2]);
+    return new Date(d);
+  }
+  function dayOf(e) { var d = e.receipt_date ? parseLocal(e.receipt_date) : new Date(e.date); return isNaN(d) ? new Date(e.date) : d; }
+  function fmtDay(d) { return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+
+  // ── who owes who (src/utils/calculator.ts) ──
+  function entriesOf(e) {
+    var base = { paidByName: e.paid_by_name, personAmounts: e.person_amounts || [] };
+    var payers = (e.payers || []).map(function (p) {
+      var fp = (e.full_people || []).find(function (x) { return x.id === p.personId; });
+      return { name: fp && fp.name, amount: p.amount };
+    }).filter(function (p) { return p.name && p.amount > 0; });
+    var paid = payers.reduce(function (a, p) { return a + p.amount; }, 0);
+    if (payers.length < 2 || paid <= 0) return [base];
+    return payers.map(function (p) {
+      return { paidByName: p.name, personAmounts: (e.person_amounts || []).map(function (a) { return { name: a.name, amount: a.amount * p.amount / paid }; }) };
+    });
+  }
+  // A bill's own "who's paid" marks, as payments to whoever covered it (useSettleUp.ts statusPayments).
+  function statusPayments(e) {
+    var out = [];
+    (e.payment_statuses || []).forEach(function (st) {
+      var fp = (e.full_people || []).find(function (x) { return x.id === st.personId; });
+      if (!fp) return;
+      var share = ((e.person_amounts || []).find(function (a) { return a.name === fp.name; }) || {}).amount || 0;
+      var handed = st.paid ? (st.amountPaid || share) : st.amountPaid;
+      if (share < 0.005 || !(handed >= 0.005)) return;
+      var ratio = Math.min(handed / share, 1);
+      entriesOf(e).forEach(function (en) {
+        if (!en.paidByName || en.paidByName === fp.name) return;
+        var owed = ((en.personAmounts || []).find(function (a) { return a.name === fp.name; }) || {}).amount || 0;
+        if (owed * ratio >= 0.005) out.push({ from: fp.name, to: en.paidByName, amount: Math.round(owed * ratio * 100) / 100 });
+      });
+    });
+    return out;
+  }
+  function settle(expenses, payments) {
+    var tabs = [];
+    expenses.forEach(function (e) { tabs = tabs.concat(entriesOf(e)); });
+    payments.forEach(function (p) { tabs.push({ paidByName: p.from, personAmounts: [{ name: p.to, amount: p.amount }] }); });
+    var owed = {}, order = [];
+    function note(n) { if (order.indexOf(n) < 0) order.push(n); }
+    tabs.forEach(function (t) {
+      if (!t.paidByName) return;
+      note(t.paidByName);
+      (t.personAmounts || []).forEach(function (a) {
+        if (a.name === t.paidByName) return;
+        note(a.name);
+        owed[a.name] = owed[a.name] || {};
+        owed[a.name][t.paidByName] = (owed[a.name][t.paidByName] || 0) + a.amount;
+      });
+    });
+    var pairs = [];
+    for (var i = 0; i < order.length; i++) for (var j = i + 1; j < order.length; j++) {
+      var a = order[i], b = order[j];
+      var net = ((owed[a] || {})[b] || 0) - ((owed[b] || {})[a] || 0);
+      if (net > 0.005) pairs.push({ from: a, to: b, amount: net });
+      else if (net < -0.005) pairs.push({ from: b, to: a, amount: -net });
+    }
+    var bal = {};
+    pairs.forEach(function (p) { bal[p.from] = (bal[p.from] || 0) + p.amount; bal[p.to] = (bal[p.to] || 0) - p.amount; });
+    var debtors = Object.keys(bal).filter(function (k) { return bal[k] > 0.005; }).map(function (k) { return { name: k, amt: bal[k] }; }).sort(function (x, y) { return y.amt - x.amt; });
+    var creditors = Object.keys(bal).filter(function (k) { return bal[k] < -0.005; }).map(function (k) { return { name: k, amt: -bal[k] }; }).sort(function (x, y) { return y.amt - x.amt; });
+    var out = [], di = 0, ci = 0;
+    while (di < debtors.length && ci < creditors.length) {
+      var d = debtors[di], c = creditors[ci], amt = Math.min(d.amt, c.amt);
+      if (amt > 0.005) out.push({ from: d.name, to: c.name, amount: amt });
+      d.amt -= amt; c.amt -= amt;
+      if (d.amt < 0.005) di++;
+      if (c.amt < 0.005) ci++;
+    }
+    return out;
+  }
+
+  // ── page ──
+  function render() {
+    var d = data, cur = d.currency, html = '';
+    var expenses = d.expenses || [];
+    var payments = (d.payments || []).filter(function (p) { return !p.pending; });
+    var pending = (d.payments || []).filter(function (p) { return p.pending; });
+    var monthLabel = '';
+    if (d.kind === 'home') {
+      // A home settles month by month, as in the app.
+      var now = new Date(), view = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+      var inMonth = function (dt) { return dt.getFullYear() === view.getFullYear() && dt.getMonth() === view.getMonth(); };
+      expenses = expenses.filter(function (e) { return inMonth(dayOf(e)); });
+      payments = payments.filter(function (p) { return inMonth(new Date(p.date)); });
+      monthLabel = view.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    }
+    html += '<h1>' + esc(d.name || 'Tab Rat') + '</h1>';
+    html += '<p class="muted">' + (d.kind === 'trip' ? 'Trip' : d.kind === 'home' ? 'Home' : 'Bill') + ' · ' + esc((d.people || []).join(', ')) + '</p>';
+    if (d.kind === 'home') {
+      html += '<div class="month"><button class="btn secondary" id="prev">‹</button><b>' + esc(monthLabel) + '</b><button class="btn secondary" id="next"' + (monthOffset >= 0 ? ' disabled' : '') + '>›</button></div>';
+    }
+
+    if (d.kind === 'bill') {
+      var e = expenses[0] || {};
+      var statuses = e.payment_statuses || [];
+      html += '<h2>Everyone’s share</h2>';
+      (e.person_amounts || []).forEach(function (a) {
+        var fp = (e.full_people || []).find(function (x) { return x.name === a.name; });
+        var st = fp && statuses.find(function (s) { return s.personId === fp.id; });
+        var isPayer = a.name === e.paid_by_name;
+        var tag = isPayer ? 'paid the bill' : st && st.paid ? 'settled' : st && st.amountPaid > 0 ? money(st.amountPaid, cur) + ' paid so far' : 'owes ' + esc(e.paid_by_name || 'the payer');
+        html += '<div class="card row"><span><b>' + esc(a.name) + '</b><br><span class="muted">' + tag + '</span></span><span class="amt">' + money(a.amount, e.currency || cur) + '</span></div>';
+      });
+      if ((e.items || []).length) {
+        html += '<h2>What was ordered</h2>';
+        e.items.forEach(function (it) {
+          var who = (it.assignedTo || []).map(function (id) { var fp = (e.full_people || []).find(function (x) { return x.id === id; }); return fp ? fp.name : ''; }).filter(Boolean);
+          html += '<div class="card row"><span>' + esc(it.name) + '<br><span class="muted">' + esc(who.join(', ') || 'Not assigned') + '</span></span><span class="amt">' + money(it.price, e.currency || cur) + '</span></div>';
+        });
+        if (e.tax) html += '<div class="row muted"><span>Tax</span><span>' + money(e.tax, cur) + '</span></div>';
+        if (e.tip) html += '<div class="row muted"><span>Tip</span><span>' + money(e.tip, cur) + '</span></div>';
+        html += '<div class="row"><b>Total</b><b>' + money(e.total, e.currency || cur) + '</b></div>';
+      }
+      html += footer();
+      app.innerHTML = html;
+      return;
+    }
+
+    // A trip in several currencies: settled per currency here (the app converts them; this page doesn't guess rates).
+    var currencies = {};
+    expenses.forEach(function (e) { currencies[e.currency || cur] = true; });
+    currencies[cur] = true;
+    var codes = Object.keys(currencies);
+    html += '<h2>Who owes who</h2>';
+    html += '<p class="muted">Simplified to the fewest payments, so money can go to someone you didn’t share an expense with.</p>';
+    var any = false;
+    codes.forEach(function (code) {
+      var ex = expenses.filter(function (e) { return (e.currency || cur) === code; });
+      var pays = code === cur ? payments : [];
+      ex.forEach(function (e) { pays = pays.concat(statusPayments(e)); });
+      var s = settle(ex, pays);
+      if (codes.length > 1 && s.length) html += '<p class="muted">In ' + esc(code) + '</p>';
+      s.forEach(function (t) {
+        any = true;
+        html += '<div class="card row"><span><b>' + esc(t.from) + '</b> owes <b>' + esc(t.to) + '</b></span><span class="amt">' + money(t.amount, code) + '</span></div>';
+      });
+    });
+    if (!any) html += '<div class="notice">All settled up.</div>';
+    pending.forEach(function (p) {
+      html += '<p class="muted">' + esc(p.from) + ' says they paid ' + esc(p.to) + ' ' + money(p.amount, cur) + ' — waiting for ' + esc(p.to) + ' to confirm.</p>';
+    });
+
+    html += '<h2>Expenses</h2>';
+    if (!expenses.length) html += '<p class="muted">No expenses yet.</p>';
+    expenses.slice().sort(function (a, b) { return dayOf(b) - dayOf(a); }).forEach(function (e) {
+      var payer = entriesOf(e).map(function (x) { return x.paidByName; }).filter(Boolean).join(' & ') || 'No payer yet';
+      html += '<details class="card"><summary class="row"><span><b>' + esc(e.name || e.category || 'Expense') + '</b><br><span class="muted">' + esc(payer) + ' paid · ' + fmtDay(dayOf(e)) + '</span></span><span class="amt">' + money(e.total, e.currency || cur) + '</span></summary>';
+      html += '<ul class="shares">' + (e.person_amounts || []).map(function (a) { return '<li><span>' + esc(a.name) + '</span><span>' + money(a.amount, e.currency || cur) + '</span></li>'; }).join('') + '</ul>';
+      (e.disputes || []).forEach(function (x) { html += '<div class="flag">' + esc(x.name) + ' didn’t have this' + (x.note ? ': “' + esc(x.note) + '”' : '') + '</div>'; });
+      html += '</details>';
+    });
+
+    var settled = payments.filter(function (p) { return p.method !== 'forgiven'; });
+    if (settled.length) {
+      html += '<h2>Paid so far</h2>';
+      settled.forEach(function (p) {
+        var how = p.method === 'cash' ? ' in cash' : p.method === 'other' ? ' outside the app' : '';
+        html += '<div class="row muted"><span>' + esc(p.from) + ' paid ' + esc(p.to) + how + ' · ' + fmtDay(new Date(p.date)) + '</span><span>' + money(p.amount, cur) + '</span></div>';
+      });
+    }
+
+    // "I paid": recorded as waiting, counted once the person paid confirms it in the app.
+    var people = d.people || [];
+    if (people.length > 1) {
+      var opts = people.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('');
+      html += '<h2>Paid someone back?</h2><form class="form card" id="paid">' +
+        '<label>I am<select name="from">' + opts + '</select></label>' +
+        '<label>I paid<select name="to">' + people.slice(1).concat(people.slice(0, 1)).map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
+        '<label>How much (' + esc(cur) + ')<input name="amount" inputmode="decimal" placeholder="0.00" required></label>' +
+        '<button class="btn" type="submit">Tell them I paid</button>' +
+        '<span class="muted" id="paidNote">They’ll confirm it in Tab Rat before it counts.</span></form>';
+    }
+    html += footer();
+    app.innerHTML = html;
+
+    var prev = document.getElementById('prev'), next = document.getElementById('next');
+    if (prev) prev.onclick = function () { monthOffset--; render(); };
+    if (next) next.onclick = function () { if (monthOffset < 0) { monthOffset++; render(); } };
+    var form = document.getElementById('paid');
+    if (form) form.onsubmit = function (ev) {
+      ev.preventDefault();
+      var f = new FormData(form), note = document.getElementById('paidNote'), btn = form.querySelector('button');
+      var amount = parseFloat(String(f.get('amount')).replace(',', '.'));
+      if (f.get('from') === f.get('to')) { note.textContent = 'Pick someone other than yourself.'; return; }
+      if (!(amount > 0)) { note.textContent = 'Enter how much you paid.'; return; }
+      btn.disabled = true;
+      rpc('guest_mark_paid', { p_token: token, p_from: f.get('from'), p_to: f.get('to'), p_amount: amount })
+        .then(function () { return load(); })
+        .then(function () { var n = document.getElementById('paidNote'); if (n) n.textContent = 'Sent. ' + f.get('to') + ' will confirm it in Tab Rat.'; })
+        .catch(function (e) { note.textContent = e.message; btn.disabled = false; });
+    };
+  }
+
+  function footer() {
+    return '<div class="app"><p class="muted">Shared from Tab Rat, the bill-splitting app. Names and amounts only.</p></div>';
+  }
+
+  function load() {
+    return rpc('view_shared', { p_token: token }).then(function (d) {
+      if (!d) { app.innerHTML = '<h1>Link not found</h1><p>This link was turned off, or it isn’t quite right. Ask whoever sent it for a new one.</p>'; return; }
+      data = d;
+      document.title = (d.name || 'Tab Rat') + ' · Tab Rat';
+      render();
+    });
+  }
+
+  if (!token) app.innerHTML = '<h1>Link not found</h1><p>Ask whoever sent it for a new one.</p>';
+  else load().catch(function (e) { app.innerHTML = '<h1>Couldn’t load this</h1><p>' + esc(e.message) + '</p>'; });
+</script>
+</body>
+</html>
