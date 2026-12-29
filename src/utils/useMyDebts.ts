@@ -19,41 +19,64 @@ export interface MyDebt {
   joinCode?: string;
 }
 
-/** Every debt behind Home's balance card, split into what's owed to the user and what they owe. */
-export function useMyDebts({ trips, homes, bills }: ReturnType<typeof useMyBalances>) {
-  const me = useMyName();
-  const friends = useSplitStore((s) => s.friends);
-  const linked = (links: Record<string, string | undefined>, name: string) =>
-    Object.entries(links).find(([n]) => sameName(n, name))?.[1];
+type DebtItem = Omit<MyDebt, 'key' | 'debt' | 'userId'> & { links: Record<string, string | undefined> };
 
-  const items = [
-    ...trips.map(({ trip, currency, settlement }) => ({
-      kind: 'trip' as const, itemId: trip.id, itemName: trip.name, currency, settlement,
+/** Every debt the user owes or is owed (and, with `others`, the ones between two other rats) on one item. */
+function debtsOn({ links, ...item }: DebtItem, settlement: Settlement[], me: string, out: ItemDebts, others = false) {
+  const linked = (name: string) => Object.entries(links).find(([n]) => sameName(n, name))?.[1];
+  for (const debt of settlement) {
+    const mine = sameName(debt.from, me);
+    const toMe = sameName(debt.to, me);
+    if (!mine && !toMe && !others) continue;
+    (mine ? out.iOwe : toMe ? out.owedToMe : out.others).push({
+      ...item, debt, key: `${item.itemId}:${debt.from}→${debt.to}`,
+      userId: linked(mine ? debt.to : debt.from),
+    });
+  }
+}
+
+export type ItemDebts = { owedToMe: MyDebt[]; iOwe: MyDebt[]; /** Between two other rats on it. */ others: MyDebt[] };
+
+/** The trips, homes and bills behind Home's balance card, each with who's linked to an account. */
+function useDebtItems(balances: ReturnType<typeof useMyBalances>) {
+  const friends = useSplitStore((s) => s.friends);
+  const { trips, homes, bills } = balances;
+  return [
+    ...trips.map(({ trip, currency, settlement }) => ({ settlement, item: {
+      kind: 'trip' as const, itemId: trip.id, itemName: trip.name, currency,
       people: trip.people ?? [], links: trip.personLinks ?? {}, joinCode: trip.joinCode,
-    })),
-    ...homes.map(({ home, currency, settlement }) => ({
-      kind: 'home' as const, itemId: home.id, itemName: home.name, currency, settlement,
+    } })),
+    ...homes.map(({ home, currency, settlement }) => ({ settlement, item: {
+      kind: 'home' as const, itemId: home.id, itemName: home.name, currency,
       people: home.members, links: home.personLinks ?? {}, joinCode: home.joinCode,
-    })),
-    ...bills.map(({ bill, currency, settlement }) => ({
-      kind: 'bill' as const, itemId: bill.id, itemName: bill.restaurantName || 'Receipt', currency, settlement,
+    } })),
+    ...bills.map(({ bill, currency, settlement }) => ({ settlement, item: {
+      kind: 'bill' as const, itemId: bill.id, itemName: bill.restaurantName || 'Receipt', currency,
       people: bill.people, joinCode: bill.joinCode,
       links: Object.fromEntries((bill.fullPeople ?? []).map((p) => [p.name, p.userId ?? friends.find((f) => sameName(f.name, p.name))?.userId])),
-    })),
+    } })),
   ];
+}
 
-  const owedToMe: MyDebt[] = [];
-  const iOwe: MyDebt[] = [];
-  if (!me) return { owedToMe, iOwe };
-  for (const { settlement, links, ...item } of items) {
-    for (const debt of settlement) {
-      const mine = sameName(debt.from, me);
-      if (!mine && !sameName(debt.to, me)) continue;
-      (mine ? iOwe : owedToMe).push({
-        ...item, debt, key: `${item.itemId}:${debt.from}→${debt.to}`,
-        userId: linked(links, mine ? debt.to : debt.from),
-      });
-    }
-  }
-  return { owedToMe, iOwe };
+/** Every debt behind Home's balance card, split into what's owed to the user and what they owe. */
+export function useMyDebts(balances: ReturnType<typeof useMyBalances>) {
+  const me = useMyName();
+  const items = useDebtItems(balances);
+  const out: ItemDebts = { owedToMe: [], iOwe: [], others: [] };
+  if (!me) return { owedToMe: out.owedToMe, iOwe: out.iOwe };
+  for (const { item, settlement } of items) debtsOn(item, settlement, me, out);
+  return { owedToMe: out.owedToMe, iOwe: out.iOwe };
+}
+
+/**
+ * Every open debt on one trip, home or bill, for its Settle up sheet: yours both ways, and the ones between two other
+ * rats. `settlement` stands in for the one Home counts (a home's Balance on another month).
+ */
+export function useItemDebts(balances: ReturnType<typeof useMyBalances>, itemId: string | null | undefined, settlement?: Settlement[]): ItemDebts {
+  const me = useMyName();
+  const items = useDebtItems(balances);
+  const out: ItemDebts = { owedToMe: [], iOwe: [], others: [] };
+  const found = items.find((x) => x.item.itemId === itemId);
+  if (me && found) debtsOn(found.item, settlement ?? found.settlement, me, out, true);
+  return out;
 }

@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ComponentType } from 'react';
 import { Keyboard, Platform, ScrollView, StyleSheet, TextInput, View, type ScrollViewProps } from 'react-native';
+import { useSwipeBlock } from './ModalGrabber';
 import { FIELD_HELPER_ROOM, KEYBOARD_CLEARANCE, keyboardOverlap } from '@/utils/keyboard';
 
 const MARGIN = 16;
@@ -33,6 +34,8 @@ type Props = ScrollViewProps & {
 export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
   function KeyboardAwareScrollView({ revealBelow = 0, keepInView, component: Container = ScrollView as ComponentType<any>, children, style, contentContainerStyle, ...props }, ref) {
     const scrollRef = useRef<ScrollView>(null);
+    // In a pop-up: scrolled down from the top, a swipe down scrolls rather than closing the card.
+    const swipe = useSwipeBlock();
     useImperativeHandle(ref, () => scrollRef.current as ScrollView);
     const contentRef = useRef<View>(null);
     const keyboardTop = useRef<number | null>(null);
@@ -128,6 +131,15 @@ export const KeyboardAwareScrollView = forwardRef<ScrollView, Props>(
         keyboardShouldPersistTaps="handled"
         style={[{ flexShrink: 1 }, style]}
         {...props}
+        scrollEnabled={(props.scrollEnabled ?? true) && swipe.scrollEnabled}
+        onLayout={(e: any) => { swipe.onLayout(e); props.onLayout?.(e); }}
+        onContentSizeChange={(w: number, h: number) => { swipe.onContentSizeChange(w, h); props.onContentSizeChange?.(w, h); }}
+        onTouchStart={(e: any) => { swipe.onTouchStart(); props.onTouchStart?.(e); }}
+        onScroll={(e: any) => { swipe.onScroll(e); props.onScroll?.(e); }}
+        onScrollBeginDrag={(e: any) => { swipe.onScrollBeginDrag(e); props.onScrollBeginDrag?.(e); }}
+        onScrollEndDrag={(e: any) => { swipe.onScrollEndDrag(e); props.onScrollEndDrag?.(e); }}
+        onMomentumScrollEnd={(e: any) => { swipe.onScrollEnd(e); props.onMomentumScrollEnd?.(e); }}
+        scrollEventThrottle={props.scrollEventThrottle ?? swipe.scrollEventThrottle}
         // The caller's content style (padding, gap, flexGrow…) goes on the measured inner View so
         // it lays out exactly as before; only flexGrow is mirrored so "fill the screen" layouts still fill.
         // The room the keyboard needs is the content container's own bottom padding, not a spacer

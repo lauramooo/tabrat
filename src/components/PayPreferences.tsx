@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { Dimensions, Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { ActionPill } from '@/components/ActionPill';
-import { Chevron, ChevronSize, CloseButton, Dropdown, DropdownRow, FieldLabel, HELPER_GAP, Input, type DropdownPosition } from '@/components/design';
+import { ChevronSize, CloseButton, FieldLabel, HELPER_GAP, Input, MultiSelectCarousel } from '@/components/design';
+import { OPTICAL_OFFSET_EM } from '@/components/design/AppInput';
 import { PayAppLogoIcon, StarIcon, TrashIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
-import { InputMetrics, Spacing } from '@/constants/spacing';
+import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { DEFAULT_PAY_APP_KEY, getStorageItem, PAYMENT_HANDLES_KEY, setStorageItem } from '@/app/settings';
+import { DEFAULT_PAY_APP_KEY, getStorageItem, PAYMENT_HANDLES_KEY, setStorageItem } from '@/utils/profileStorage';
 import { lightHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 import { syncProfilePayMethods } from '@/lib/sync';
 
-// The pay preferences: asked on the second page of onboarding, and edited later from the Account
-// tab (app/payment-preferences.tsx). Both draw PayPreferencesFields over one usePayPreferences().
+// The pay preferences: asked on the second page of onboarding, and edited later on Settings
+// (app/settings.tsx — PaymentApps, a row per app and a sheet to edit it). Both work on one usePayPreferences().
 
 // Where the payment apps and the default are kept. PAYMENT_HANDLES_KEY / DEFAULT_PAY_APP_KEY are how
 // you get paid (with your handle on each; settings.tsx, also uploaded to your account);
@@ -34,7 +35,7 @@ export const PAY_SEND_APPS_KEY = 'pay_send_apps';
 type HandleKind = 'at' | 'cashtag' | 'contact' | 'phone';
 
 // The apps people most often pay each other with, most common first.
-const PAY_APPS = [
+export const PAY_APPS = [
   { id: 'venmo', name: 'Venmo', kind: 'at', placeholder: '@username' },
   { id: 'zelle', name: 'Zelle', kind: 'contact', placeholder: 'Phone or email' },
   { id: 'cashapp', name: 'Cash App', kind: 'cashtag', placeholder: '$cashtag' },
@@ -44,18 +45,19 @@ const PAY_APPS = [
   { id: 'wise', name: 'Wise', kind: 'at', placeholder: '@wisetag' },
   { id: 'monzo', name: 'Monzo', kind: 'phone', placeholder: 'Phone number' },
 ] as const satisfies readonly { id: string; name: string; kind: HandleKind; placeholder: string }[];
-type PayAppId = typeof PAY_APPS[number]['id'];
+export type PayAppId = typeof PAY_APPS[number]['id'];
 /** Handles that are the same name whichever way it's written: tags (@ or $), a phone or an email each their own. */
 const familyOf = (kind: HandleKind) => (kind === 'cashtag' ? 'at' : kind);
 const isPayApp = (id: string): id is PayAppId => PAY_APPS.some((a) => a.id === id);
-const appOf = (id: PayAppId) => PAY_APPS.find((a) => a.id === id)!;
+export const appOf = (id: PayAppId) => PAY_APPS.find((a) => a.id === id)!;
 const appName = (id: PayAppId) => appOf(id).name;
 
 /** Every payment app logo's size (on its longer side), and the width each sits centred in. */
 const LOGO_SIZE = 24;
+// A logo inside a chip (the apps you pay with).
+const CHIP_LOGO = 16;
 const LOGO_SLOT = LOGO_SIZE;
 /** Where a handle's typed text starts when the @ / $ is in front of it. */
-const PREFIX_INSET = 30;
 
 /** A handle already given for another app that finds people the same way, to start a new one with (in this app's own format). */
 function sameKindHandle(handles: Partial<Record<PayAppId, string>>, id: PayAppId) {
@@ -64,8 +66,37 @@ function sameKindHandle(handles: Partial<Record<PayAppId, string>>, id: PayAppId
   return formatHandle(kind, found);
 }
 
+/** What a row asks for when an app has no handle yet, in red: "Add your handle", "Add your phone number"… */
+export function handleAsk(id: PayAppId) {
+  const kind = appOf(id).kind;
+  return kind === 'phone' ? 'Add your phone number' : kind === 'contact' ? 'Add your phone or email' : 'Add your handle';
+}
+
+/**
+ * A handle as a row shows it: a phone number broken into its groups — (555) 123-4567, +1 (555) 123-4567, or for
+ * elsewhere +44 770 090 0123 — rather than one long run of digits. Anything else (an @handle, an email) as it is.
+ */
+export function displayHandle(handle: string) {
+  const h = handle.trim();
+  if (!/^\+?[\d\s().-]+$/.test(h)) return h;
+  const d = h.replace(/\D/g, '');
+  const us = (n: string) => `(${n.slice(0, 3)}) ${n.slice(3, 6)}-${n.slice(6)}`;
+  if (d.length === 10 && !h.startsWith('+')) return us(d);
+  if (d.length === 11 && d.startsWith('1')) return `+1 ${us(d.slice(1))}`;
+  if (d.length < 7) return h;
+  // Typed with its own spacing: kept, tidied.
+  if (/[\s().-]/.test(h)) return h.replace(/\s+/g, ' ');
+  // Elsewhere, typed as one run: the country code (taken as two digits), then threes, the last four together.
+  const cc = h.startsWith('+') ? d.slice(0, 2) : '';
+  const rest = d.slice(cc.length);
+  // From the right: the last four together, then threes.
+  const groups = [rest.slice(-4)];
+  for (let end = rest.length - 4; end > 0; end -= 3) groups.unshift(rest.slice(Math.max(0, end - 3), end));
+  return `${cc ? `+${cc} ` : ''}${groups.join(' ')}`;
+}
+
 /** The symbol a handle of this kind starts with, if it has one. */
-const prefixOf = (kind: HandleKind) => (kind === 'at' ? '@' : kind === 'cashtag' ? '$' : null);
+export const prefixOf = (kind: HandleKind) => (kind === 'at' ? '@' : kind === 'cashtag' ? '$' : null);
 
 /**
  * Puts the @ or $ in front as it's typed, so the handle is always in the app's own format. With
@@ -84,7 +115,7 @@ function parseJson<T>(raw: string | null, fallback: T): T {
 }
 
 /**
- * The pay preferences being edited. `load` starts from what's saved (the Account tab's page);
+ * The pay preferences being edited. `load` starts from what's saved (Settings);
  * onboarding starts empty. Nothing is written until `save`.
  */
 export function usePayPreferences({ load = false }: { load?: boolean } = {}) {
@@ -178,21 +209,21 @@ export type PayPreferences = ReturnType<typeof usePayPreferences>;
 
 /**
  * The two questions — which apps you send with, and where you'd like to be paid — and the preferred
- * one. Onboarding asks them as questions; `inApp` (the Account tab's page) labels them the way every
- * other in-app form labels its fields.
+ * one, as onboarding asks them.
  */
-export function PayPreferencesFields({ prefs, marginTop, inApp }: { prefs: PayPreferences; marginTop?: number; inApp?: boolean }) {
+export function PayPreferencesFields({ prefs, marginTop }: { prefs: PayPreferences; marginTop?: number }) {
   const { apps, payHandles, defaultApp, setDefaultApp, toggleApp, setHandleFor, clearHandle } = prefs;
   return (
     <>
       <View style={{ gap: 6, marginTop }}>
-        <FieldLabel style={{ marginBottom: 0 }}>{inApp ? 'Apps you pay with' : 'Which apps do you use to send money?'}</FieldLabel>
-        <AppSelect selected={apps} onPick={toggleApp} />
+        <FieldLabel style={{ marginBottom: 0 }}>Which apps do you use to send money?</FieldLabel>
+        <MultiSelectCarousel selected={apps} onToggle={toggleApp}
+          options={PAY_APPS.map(({ id, name }) => ({ id, label: name, icon: <PayAppLogoIcon app={id} size={CHIP_LOGO} /> }))} />
       </View>
 
       {apps.length > 0 && (
-        <View style={{ gap: 6, marginTop: inApp ? Spacing.lg : 32 }}>
-          <FieldLabel style={{ marginBottom: 0 }}>{inApp ? 'Where you get paid' : "What's your preferred way to receive money?"}</FieldLabel>
+        <View style={{ gap: 6, marginTop: 32 }}>
+          <FieldLabel style={{ marginBottom: 0 }}>{"What's your preferred way to receive money?"}</FieldLabel>
           {/* The same gap as between cards everywhere (Spacing.sm). */}
           <View style={{ gap: Spacing.sm }}>
           {apps.map((id) => (
@@ -217,60 +248,28 @@ export function PayPreferencesFields({ prefs, marginTop, inApp }: { prefs: PayPr
 }
 
 /**
- * Where a payment-app list drops from `anchor`: below it, or above it when there isn't room below
- * (the field can sit near the bottom of the screen).
+ * Your handle on one app, as a field. The @ or $ is part of the field from the start (not added when you tap in),
+ * sitting where the text starts with the typed name right after it, so only the name is typed — `bare`, without it.
+ * With `onClear`, an X clears it. Get started and Settings' payment apps both use this one.
  */
-function measureDrop(anchor: View | null, set: (p: DropdownPosition) => void) {
-  anchor?.measureInWindow((x, y, w, h) => {
-    const { width, height } = Dimensions.get('window');
-    const room = height - (y + h + 4);
-    set(room >= DROP_MAX_H
-      ? { top: y + h + 4, left: x, width: Math.min(w, width - x) }
-      : { bottom: height - y + 4, left: x, width: Math.min(w, width - x) });
-  });
-}
-const DROP_MAX_H = 320;
-
-/** The payment apps with a logo each, ticked if chosen; stays open so you can tick several. */
-function AppDropdown({ position, onClose, selected, onPick }: {
-  position: DropdownPosition | null; onClose: () => void; selected: PayAppId[]; onPick: (id: PayAppId) => void;
+export function HandleInput({ id, bare, onChangeBare, onClear }: {
+  id: PayAppId; bare: string; onChangeBare: (bare: string) => void; onClear?: () => void;
 }) {
+  const app = appOf(id);
+  const prefix = prefixOf(app.kind);
   return (
-    <Dropdown visible={!!position} position={position} onClose={onClose} maxHeight={DROP_MAX_H}>
-      {PAY_APPS.map(({ id }) => (
-        <DropdownRow key={id} icon={<View style={s.logoSlot}><PayAppLogoIcon app={id} size={LOGO_SIZE} /></View>}
-          onPress={() => { selectionHaptic(); onPick(id); }}
-          selected={selected.includes(id)}>
-          <Text style={s.selectText}>{appName(id)}</Text>
-        </DropdownRow>
-      ))}
-    </Dropdown>
-  );
-}
-
-/** A field that drops the payment apps, like the category field: tick as many as you like. */
-function AppSelect({ selected, onPick }: { selected: PayAppId[]; onPick: (id: PayAppId) => void }) {
-  const anchor = useRef<View>(null);
-  const [position, setPosition] = useState<DropdownPosition | null>(null);
-  const open = () => {
-    selectionHaptic();
-    if (position) { setPosition(null); return; }
-    measureDrop(anchor.current, setPosition);
-  };
-  const chosen = selected;
-  return (
-    <View ref={anchor} collapsable={false}>
-      <PressBtn style={s.select} onPress={open} activeOpacity={0.7}>
-        {({ pressed }: { pressed: boolean }) => (
-          <>
-            <Text style={[s.fieldText, !chosen.length && { color: C.textDim }]} numberOfLines={1}>
-              {chosen.length ? chosen.map(appName).join(', ') : 'Choose apps'}
-            </Text>
-            <Chevron open={!!position} pressed={pressed} />
-          </>
-        )}
-      </PressBtn>
-      <AppDropdown position={position} onClose={() => setPosition(null)} selected={selected} onPick={onPick} />
+    <View style={{ justifyContent: 'center' }}>
+      <Input value={bare} placeholder={prefix ? app.placeholder.slice(1) : app.placeholder}
+        onChangeText={(t) => onChangeBare(prefix ? t.replace(/\s/g, '').replace(/^[@$]+/, '') : t)}
+        keyboardType={app.kind === 'phone' ? 'phone-pad' : app.kind === 'contact' ? 'email-address' : 'default'}
+        autoCapitalize="none" autoCorrect={false} accessibilityLabel={`Your ${app.name}`}
+        // The @ or $ in the field's leading slot, in the text's own size and nudge, so it sits on the same line right
+        // against what's typed (or the placeholder) whatever its width.
+        leading={prefix ? <Text style={[s.prefix, !bare && { color: C.textDim }]}>{prefix}</Text> : undefined}
+        style={{ ...(onClear ? { paddingRight: 40 } : null), ...(prefix ? { gap: 1 } : null) }} />
+      {!!onClear && !!bare && (
+        <CloseButton size="medium" color={C.textSub} style={s.clear} accessibilityLabel={`Clear ${app.name}`} onPress={onClear} />
+      )}
     </View>
   );
 }
@@ -283,7 +282,6 @@ function HandleRow({ id, value, preferred, onChange, onClear, onPrefer, onDelete
   const app = appOf(id);
   const swipeRef = useRef<Swipeable>(null);
   const prefix = prefixOf(app.kind);
-  const bare = prefix ? value.replace(/^[@$]+/, '') : value;
   return (
     <Swipeable
       ref={swipeRef}
@@ -299,22 +297,9 @@ function HandleRow({ id, value, preferred, onChange, onClear, onPrefer, onDelete
     >
       <View style={s.handleRow}>
         <View style={s.logoSlot}><PayAppLogoIcon app={id} size={LOGO_SIZE} /></View>
-        <View style={{ flex: 1, justifyContent: 'center' }}>
-          {/* The @ or $ is part of the field from the start (not added when you tap in), so only the
-              name is typed; what's kept still has it. */}
-          <Input value={bare} placeholder={prefix ? app.placeholder.slice(1) : app.placeholder}
-            onChangeText={(t) => { const b = t.replace(/\s/g, '').replace(/^[@$]+/, ''); onChange(prefix && b ? prefix + b : prefix ? '' : t); }}
-            keyboardType={app.kind === 'phone' ? 'phone-pad' : app.kind === 'contact' ? 'email-address' : 'default'}
-            autoCapitalize="none" autoCorrect={false} accessibilityLabel={`Your ${app.name}`}
-            style={{ paddingRight: 40, ...(prefix ? { paddingLeft: PREFIX_INSET } : null) }} />
-          {!!prefix && (
-            <View style={s.prefixWrap} pointerEvents="none">
-              <Text style={[s.prefix, !bare && { color: C.textDim }]}>{prefix}</Text>
-            </View>
-          )}
-          {!!bare && (
-            <CloseButton size="medium" color={C.textSub} style={s.clear} accessibilityLabel={`Clear ${app.name}`} onPress={onClear} />
-          )}
+        <View style={{ flex: 1 }}>
+          <HandleInput id={id} bare={prefix ? value.replace(/^[@$]+/, '') : value}
+            onChangeBare={(b) => onChange(prefix && b ? prefix + b : b)} onClear={onClear} />
         </View>
         <PressBtn hitSlop={8} accessibilityRole="radio" accessibilityState={{ checked: preferred }}
           accessibilityLabel={`Prefer ${app.name}`} onPress={onPrefer}>
@@ -335,15 +320,7 @@ const s = StyleSheet.create({
   handleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   clear: { position: 'absolute', right: 12 },
   // The @ / $ sits where the text would start (the field's 14 padding plus its 1.5 stroke), and the typed text begins after it.
-  prefixWrap: { position: 'absolute', left: 15.5, top: 0, bottom: 0, justifyContent: 'center' },
-  prefix: { ...Type.bodySmall, color: C.text, paddingBottom: Platform.OS === 'ios' ? 4 : 0 },
+  // AppInput's text: its font, and its nudge down (OPTICAL_OFFSET_EM).
+  prefix: { ...Type.bodySmall, color: C.text, transform: [{ translateY: Math.round(Type.bodySmall.fontSize * OPTICAL_OFFSET_EM) }] },
 
-  // Matches the text fields around it.
-  select: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.card,
-    borderRadius: InputMetrics.radius, height: InputMetrics.height, paddingHorizontal: 14,
-  },
-  selectText: { ...Type.labelMedium, lineHeight: LOGO_SIZE, color: C.text },
-  // What's in the field (or its placeholder) — the same type as onboarding's text fields.
-  fieldText: { ...Type.bodySmall, color: C.text, flex: 1 },
 });

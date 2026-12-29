@@ -37,7 +37,7 @@ export function TotalsRow({ label, amount, currency, credit, style, mono, chip }
           </View>
         )}
       </View>
-      <Text style={[s.value, mono && s.monoMuted, credit && { color: C.success }]}>
+      <Text style={[s.value, mono && s.monoMuted, credit && { color: C.successText }]}>
         {amount < -0.005 ? `−${fmt(-amount, currency)}` : fmt(amount, currency)}
       </Text>
     </View>

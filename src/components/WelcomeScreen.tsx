@@ -17,7 +17,7 @@ const WORD_DROP = 14; // how far above its place each word starts
 
 const WORDS = [
   { text: 'split', style: 'wordSplit' },
-  { text: 'bills', style: 'wordBill' },
+  { text: 'tabs', style: 'wordBill' },
   { text: 'track', style: 'wordTrip' },
   { text: 'group', style: 'wordHome' },
   { text: 'expenses', style: 'wordExpense' },

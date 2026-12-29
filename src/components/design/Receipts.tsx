@@ -1,10 +1,11 @@
-import { Fragment, type ComponentProps } from 'react';
-import * as Clipboard from 'expo-clipboard';
+import { Fragment, useState, type ComponentProps } from 'react';
+import { useNickname } from '@/utils/nicknames';
 import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { CHEESE, CHEESE_RATIO } from '@/components/AppTitle';
 import { AvatarStrip } from '@/components/AvatarStrip';
-import { BellIcon, CopyIcon, HomeTypeIcon, PayAppLogoIcon, SendIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { BellIcon, CopyIcon, InfoIcon, PayAppLogoIcon } from '@/components/FigmaIcons';
+import { GroupBadge } from '@/components/GroupArt';
 import { usePersonLinks } from '@/components/PersonLinks';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
@@ -13,15 +14,16 @@ import { useSplitStore } from '@/store/useSplitStore';
 import { fmt, type LedgerLine, type PersonReceipt, type Settlement } from '@/utils/calculator';
 import { fmtDateShort, fmtMonthDay } from '@/utils/date';
 import { errorMessage } from '@/utils/errors';
-import { mediumHaptic } from '@/utils/haptics';
+import { lightHaptic } from '@/utils/haptics';
 import { openPayApp, prettyHandle, useMyPayMethod, usePayMethods, type PayMethod } from '@/utils/payMethods';
 import { shareText } from '@/utils/share';
 import { andList, sameName, useMyName } from '@/utils/sortPeople';
-import type { SettlePayment } from '@/types';
-import { useShowCopied, useShowToast } from './CopiedToast';
+import type { GroupKind, SettlePayment } from '@/types';
+import { AskHowToPayButton } from './AskHowToPayButton';
+import { useShowToast } from './CopiedToast';
+import { useCopy } from './CopiedTag';
 import { Divider } from './Divider';
 import { DottedChip } from './DottedChip';
-import { IconBadge } from './IconBadge';
 import { ShareCardHeader, shareCardStyles } from './ShareImageModal';
 import { LeaderDots, receiptLineStyles, Statement, statementText } from './Statement';
 import { Stamp, type StampSide } from './Stamp';
@@ -197,22 +199,27 @@ export function PayRows({ targets, label, amount, currency, titleOf, tagOf = pay
   );
 }
 
+// Why a group's receipt can say to pay someone who never paid for your share: what the "Why …?" chip opens.
+const POOLED_NOTE =
+  'A group’s spending goes into one shared pot. Instead of paying back each tab to whoever covered it, '
+  + 'Tab Rat works out the fewest payments that square everyone up, so the rat you pay isn’t always the one '
+  + 'who paid for you. It all evens out: nobody pays more than they owe, and everyone gets back what they’re owed.';
+
 /**
  * Under a receipt, for what's owed: dotted chips to copy each payee's handle (tag, number or email),
- * open their app, and — first — ask anyone who hasn't said how they like to be paid. One
+ * open their app, and — first — ask anyone who hasn't said how they like to be paid. On a trip or home's
+ * receipt a "Why …?" chip leads, opening a line on why the rat to pay may not be who you'd expect (the
+ * group's payments are pooled and simplified); a bill's receipt always pays back whoever paid it, so it has none. One
  * set for a bill's receipt and a trip or home's. `about` is what the asking is for: on Tab Rat it's a
  * notification in the app; without it (or for a guest), a text to send.
  */
-export function PayChips({ targets, currency, about }: {
-  targets: PayTarget[]; currency?: string;
-  about?: { kind: 'bill' | 'trip' | 'home'; id: string; name: string };
-}) {
-  const showCopied = useShowCopied();
+type PayAbout = { kind: 'bill' | 'trip' | 'home'; id: string; name: string };
+
+/** Asking a payee how they like to be paid: on Tab Rat a notification in the app; without it (or for a guest), a text to send. */
+export function useAskHowToPay(currency?: string, about?: PayAbout) {
   const showToast = useShowToast();
   const myName = useMyName();
-  if (targets.length === 0) return null;
-  const copy = async (handle: string) => { mediumHaptic(); await Clipboard.setStringAsync(handle); showCopied(); };
-  const request = async (x: PayTarget) => {
+  return async (x: PayTarget) => {
     if (x.userId && about && myName) {
       try {
         await requestPayInfo({ userId: x.userId, name: x.name, amount: x.amount, itemId: about.id, itemName: about.name, kind: about.kind, currency }, myName);
@@ -224,21 +231,45 @@ export function PayChips({ targets, currency, about }: {
     }
     void shareText(`Hey ${x.name}, how would you like to be paid? I owe you ${fmt(x.amount, currency)}.`);
   };
+}
+
+/** `noAsk`: leave out the ask chip, when the screen has its own Ask how to pay button (Home's Settle up sheet). */
+export function PayChips({ targets, currency, about, noAsk }: {
+  targets: PayTarget[]; currency?: string;
+  about?: PayAbout; noAsk?: boolean;
+}) {
+  const request = useAskHowToPay(currency, about);
+  const [why, setWhy] = useState(false);
+  if (targets.length === 0) return null;
+  const pooled = about?.kind === 'trip' || about?.kind === 'home';
   // Those still to be asked come first.
   const ordered = [...targets.filter((x) => !x.method), ...targets.filter((x) => x.method)];
   return (
+    <View>
     <View style={s.payChips}>
+      {pooled && (
+        <DottedChip icon={<InfoIcon color={C.text} size={13} />} label={targets.length === 1 ? `Why ${targets[0].name}?` : 'Why them?'}
+          onPress={() => { lightHaptic(); setWhy((w) => !w); }} />
+      )}
       {ordered.map((x) => x.method ? (
         <Fragment key={x.name}>
-          <DottedChip icon={<CopyIcon color={C.text} size={13} />} label={`Copy ${x.name}’s ${x.method.name}`} onPress={() => { void copy(x.method!.handle); }} />
+          <CopyChip label={`Copy ${x.name}’s ${x.method.name}`} text={x.method.handle} />
           {/* Zelle lives inside a bank's app: there's no app of its own to open. */}
           {x.method.app !== 'zelle' && <DottedChip label={`Open ${x.method.name}`} onPress={() => { void openPayApp(x.method!, x.amount); }} />}
         </Fragment>
-      ) : (x.userId || x.guest) ? (
-        <DottedChip key={x.name} icon={<SendIcon color={C.text} size={13} />} label={`Reach out to ${x.name} for payment details`} onPress={() => { void request(x); }} />
+      ) : (x.userId || x.guest) && !noAsk ? (
+        <AskHowToPayButton key={x.name} who={targets.length === 1 ? undefined : x.name} onPress={() => { void request(x); }} />
       ) : null)}
     </View>
+    {why && <Text style={s.pooledNote}>{POOLED_NOTE}</Text>}
+    </View>
   );
+}
+
+/** A pay chip that copies a handle, with Copied! inside it for a moment after. */
+function CopyChip({ label, text }: { label: string; text: string }) {
+  const { copied, copy } = useCopy();
+  return <DottedChip icon={<CopyIcon color={C.text} size={13} />} label={label} copied={copied} onPress={() => { void copy(text); }} />;
 }
 
 const CARD_TONES = {
@@ -308,6 +339,7 @@ export function PersonReceiptContent({ person, index, people, receipt: r, ledger
   people: string[];
   receipt: PersonReceipt; ledger: LedgerLine[]; currency?: string; title: string; subtitle?: string;
 } & Pick<ComponentProps<typeof Statement>, 'onPressLine' | 'canPressLine' | 'below'>) {
+  const nick = useNickname();
   const stamp = personStanding(r, ledger);
   const payTargets = usePayTargets(r.toSend.map((t) => ({ name: t.to, amount: t.amount })), (n) => people.indexOf(n));
   const lastPayment = [...ledger].reverse().find((l) => l.payment && !l.pending);
@@ -315,7 +347,7 @@ export function PersonReceiptContent({ person, index, people, receipt: r, ledger
   return (
     <>
       <ReceiptPersonHead name={person} index={index} stamp={stamp} />
-      <ShareCardHeader mono spaced title={person} subtitle={title} date={subtitle} />
+      <ShareCardHeader mono spaced title={nick(person)} subtitle={title} date={subtitle} />
 
       <Statement ledger={ledger} currency={currency} {...lineProps} />
 
@@ -356,8 +388,9 @@ const standingNote = (r: PersonReceipt, currency?: string) => [
  *  per rat with their share (and what they paid and where they stand under it), the group total, then
  *  every debt still open with where to send it. */
 export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settlements, currency, title, subtitle }: {
-  kind: 'Trip' | 'Home';
-  /** The trip or home's cover photo; without one its type icon shows. */
+  /** What the group is: its colour and picture when it has no photo. */
+  kind: GroupKind;
+  /** The group's cover photo. */
   photoUri?: string | null;
   people: string[];
   receipts: Record<string, PersonReceipt>;
@@ -377,9 +410,7 @@ export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settl
   return (
     <>
       <View style={s.personHead}>
-        <IconBadge size={52} bg={kind === 'Trip' ? C.tripBg : C.homeBg} photoUri={photoUri}>
-          {kind === 'Trip' ? <TripTypeIcon color={C.tripFg} size={24} /> : <HomeTypeIcon color={C.homeFg} size={24} />}
-        </IconBadge>
+        <GroupBadge kind={kind} photoUri={photoUri} size={52} />
       </View>
       <ShareCardHeader mono spaced title={title} date={subtitle} />
 
@@ -504,6 +535,8 @@ const s = StyleSheet.create({
   paidLine: { fontFamily: 'DMMono_400Regular', fontSize: 12, color: C.textSub, textTransform: 'uppercase', paddingTop: 8 },
   payRows: { gap: 14, marginTop: 12 },
   payChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  // Set like the tip pop-up's "how it's calculated" line.
+  pooledNote: { ...Type.cardDesc, color: C.textSub, marginTop: 8 },
   payBlock: { gap: 8 },
   markedRow: { flexDirection: 'row' },
   markedText: { fontFamily: 'DMMono_500Medium', fontSize: 15, color: C.text, textTransform: 'uppercase' },

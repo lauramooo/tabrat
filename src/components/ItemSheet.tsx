@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { Animated, LayoutAnimation, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useState } from 'react';
+import { Animated, LayoutAnimation, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressBtn } from '@/components/PressBtn';
 import {
-  Button, FieldLabel, useShowToast, Input, KeyboardAwareScrollView, OptionRow,
-  ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
-  PriceInput, PlusButton, DottedChip, EditableChip, RemovableChip, useShowToast as useSheetToast,
-} from '@/components/design';
+  Dim, Button, FieldLabel, useShowToast, Input, KeyboardAwareScrollView, OptionRow,
+  ModalBackdrop, ModalHeaderRow, SwipeToClose, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
+  PriceInput, PlusButton, DottedChip, EditableChip, RemovableChip, useShowToast as useSheetToast, useTapAwayCancel, PopupScrollView } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { InputMetrics, Radius, Spacing } from '@/constants/spacing';
@@ -145,91 +144,93 @@ export function ItemSheet({ editItem, onClose }: { editItem: ReceiptItem | null;
     <Modal visible transparent animationType="none" onRequestClose={close}>
       <ModalBackdrop style={s.backdrop} onPress={() => {}} lift={false}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close}>
-          <Animated.View style={[StyleSheet.absoluteFill, s.dim, { opacity: enter }]} />
+          <Dim opacity={enter} />
         </Pressable>
         <Animated.View style={[s.column, { transform: [{ translateY: rise }] }]} pointerEvents="box-none">
-          <View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom), maxHeight: win.height - insets.top - Spacing.md }]}>
-            <ModalHeaderRow title={<Text style={modalTitleStyle} numberOfLines={1}>{isEdit ? 'Edit item' : 'Add item'}</Text>} onClose={close} />
-            <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
-              contentContainerStyle={s.body}>
-              {/* The name, quantity and price stay while choosing what to add it to. */}
-              {/* The add-ons sit right under the name, with no label of their own. */}
-              <View style={{ gap: 10 }}>
-                <Input placeholder="Item name" placeholderTextColor={C.textDim} value={name} onChangeText={setName}
-                  autoFocus={!isEdit} />
-                {mode === 'own' && (
-                  <DetailChips
-                    addOns={addOns} composer={composer}
-                    draftText={draftText} draftPrice={draftPrice} onDraftText={setDraftText} onDraftPrice={setDraftPrice}
-                    onOpen={openComposer} onCommit={commitComposer} onCancel={() => setComposer(null)}
-                    onAddOns={(list) => { setAddOns(list); setAddOnsChanged(true); }} />
-                )}
-              </View>
-              {!composer && <>
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <FieldLabel>QTY</FieldLabel>
-                  <Input value={qty} onChangeText={(v) => setQty(sanitizeNumberInput(v))} keyboardType="number-pad"
-                    placeholder="1" placeholderTextColor={C.textDim} />
-                </View>
-                <View style={{ flex: 2 }}>
-                  <FieldLabel>UNIT PRICE</FieldLabel>
-                  <PriceInput value={unitPrice} onChangeText={setUnitPrice} />
-                </View>
-              </View>
-              {parsedQty > 1 && parsedUnit > 0 && <Text style={s.subtotal}>Total: {fmt(total)}</Text>}
-              </>}
-
-              {composer ? null : mode === 'own' ? (
-                <>
-                  {/* A sub-option sits over the buttons, never in line with them. */}
-                  {canJoin && (
-                    <PressBtn onPress={() => { lightHaptic(); setMode('part'); }} activeOpacity={0.7} noShadow hitSlop={8} style={s.subOption}>
-                      <Text style={s.toggleText}>PART OF ANOTHER ITEM?</Text>
-                    </PressBtn>
+          <SwipeToClose>
+            <View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom), maxHeight: win.height - insets.top - Spacing.md }]}>
+              <ModalHeaderRow title={<Text style={modalTitleStyle} numberOfLines={1}>{isEdit ? 'Edit item' : 'Add item'}</Text>} onClose={close} />
+              <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+                contentContainerStyle={s.body}>
+                {/* The name, quantity and price stay while choosing what to add it to. */}
+                {/* The add-ons sit right under the name, with no label of their own. */}
+                <View style={{ gap: 10 }}>
+                  <Input placeholder="Item name" placeholderTextColor={C.textDim} value={name} onChangeText={setName}
+                    autoFocus={!isEdit} />
+                  {mode === 'own' && (
+                    <DetailChips
+                      addOns={addOns} composer={composer}
+                      draftText={draftText} draftPrice={draftPrice} onDraftText={setDraftText} onDraftPrice={setDraftPrice}
+                      onOpen={openComposer} onCommit={commitComposer} onCancel={() => setComposer(null)}
+                      onAddOns={(list) => { setAddOns(list); setAddOnsChanged(true); }} />
                   )}
-                  <View style={s.btns}>
-                    <Button variant="secondary" size="small" label="Cancel" onPress={close} />
-                    <Button variant="primary" size="small" label={isEdit ? 'Save' : 'Add'} onPress={save} disabled={!canSave} />
+                </View>
+                {!composer && <>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <FieldLabel>QTY</FieldLabel>
+                    <Input value={qty} onChangeText={(v) => setQty(sanitizeNumberInput(v))} keyboardType="number-pad"
+                      placeholder="1" placeholderTextColor={C.textDim} />
                   </View>
-                </>
-              ) : (
-                <>
-                  <FieldLabel style={s.tightLabel}>WHAT IT WILL LOOK LIKE</FieldLabel>
-                  <View style={s.row}>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <Text style={s.rowName} numberOfLines={1}>{preview.name}</Text>
-                        <Text style={s.rowQty}>×{preview.quantity}</Text>
-                        <Text style={s.rowPrice}>{fmt(preview.price)}</Text>
-                      </View>
-                      {previewLabels.length > 0 && <Text style={s.rowDetails} numberOfLines={2}>{previewLabels.join(', ')}</Text>}
+                  <View style={{ flex: 2 }}>
+                    <FieldLabel>UNIT PRICE</FieldLabel>
+                    <PriceInput value={unitPrice} onChangeText={setUnitPrice} />
+                  </View>
+                </View>
+                {parsedQty > 1 && parsedUnit > 0 && <Text style={s.subtotal}>Total: {fmt(total)}</Text>}
+                </>}
+
+                {composer ? null : mode === 'own' ? (
+                  <>
+                    {/* A sub-option sits over the buttons, never in line with them. */}
+                    {canJoin && (
+                      <PressBtn onPress={() => { lightHaptic(); setMode('part'); }} activeOpacity={0.7} noShadow hitSlop={8} style={s.subOption}>
+                        <Text style={s.toggleText}>PART OF ANOTHER ITEM?</Text>
+                      </PressBtn>
+                    )}
+                    <View style={s.btns}>
+                      <Button variant="secondary" size="small" label="Cancel" onPress={close} />
+                      <Button variant="primary" size="small" label={isEdit ? 'Save' : 'Add'} onPress={save} disabled={!canSave} />
                     </View>
-                  </View>
-                  <FieldLabel style={s.tightLabel}>ADD IT TO…</FieldLabel>
-                  <ScrollView style={{ maxHeight: 220 }} showsVerticalScrollIndicator={false}>
-                    {targets.map((t) => {
-                      const on = t.id === targetId;
-                      return (
-                        <OptionRow key={t.id} selected={on} onPress={() => setTargetId(t.id)}>
-                          <View style={s.optionLine}>
-                            <Text style={s.rowName} numberOfLines={1}>{t.name}</Text>
-                            <Text style={s.rowPrice}>{fmt(t.price)}</Text>
-                          </View>
-                        </OptionRow>
-                      );
-                    })}
-                  </ScrollView>
-                  <PressBtn onPress={() => { lightHaptic(); setMode('own'); }} activeOpacity={0.7} noShadow hitSlop={8} style={s.subOption}>
-                    <Text style={s.toggleText}>KEEP AS ITS OWN ITEM</Text>
-                  </PressBtn>
-                  <View style={s.btns}>
-                    <Button variant="primary" size="small" label="Combine" onPress={combine} disabled={!target} />
-                  </View>
-                </>
-              )}
-            </KeyboardAwareScrollView>
-          </View>
+                  </>
+                ) : (
+                  <>
+                    <FieldLabel style={s.tightLabel}>WHAT IT WILL LOOK LIKE</FieldLabel>
+                    <View style={s.row}>
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Text style={s.rowName} numberOfLines={1}>{preview.name}</Text>
+                          <Text style={s.rowQty}>×{preview.quantity}</Text>
+                          <Text style={s.rowPrice}>{fmt(preview.price)}</Text>
+                        </View>
+                        {previewLabels.length > 0 && <Text style={s.rowDetails} numberOfLines={2}>{previewLabels.join(', ')}</Text>}
+                      </View>
+                    </View>
+                    <FieldLabel style={s.tightLabel}>ADD IT TO…</FieldLabel>
+                    <PopupScrollView blockSwipe style={{ maxHeight: 220 }} showsVerticalScrollIndicator={false}>
+                      {targets.map((t) => {
+                        const on = t.id === targetId;
+                        return (
+                          <OptionRow key={t.id} selected={on} onPress={() => setTargetId(t.id)}>
+                            <View style={s.optionLine}>
+                              <Text style={s.rowName} numberOfLines={1}>{t.name}</Text>
+                              <Text style={s.rowPrice}>{fmt(t.price)}</Text>
+                            </View>
+                          </OptionRow>
+                        );
+                      })}
+                    </PopupScrollView>
+                    <PressBtn onPress={() => { lightHaptic(); setMode('own'); }} activeOpacity={0.7} noShadow hitSlop={8} style={s.subOption}>
+                      <Text style={s.toggleText}>KEEP AS ITS OWN ITEM</Text>
+                    </PressBtn>
+                    <View style={s.btns}>
+                      <Button variant="primary" size="small" label="Combine" onPress={combine} disabled={!target} />
+                    </View>
+                  </>
+                )}
+              </KeyboardAwareScrollView>
+            </View>
+          </SwipeToClose>
         </Animated.View>
       </ModalBackdrop>
     </Modal>
@@ -251,17 +252,8 @@ function DetailChips({ addOns, composer, draftText, draftPrice, onDraftText, onD
   const showToast = useSheetToast();
   const undoable = (undo: () => void) => showToast({ action: { label: 'Undo', onPress: () => { lightHaptic(); undo(); } } });
   const removeAddOn = (id: string) => { const before = addOns; onAddOns(addOns.filter((a) => a.id !== id)); undoable(() => onAddOns(before)); };
-  // Tapping away from the form, still inside the pop-up, drops what's typed like Cancel. Moving between its own two
-  // fields, or touching its buttons, isn't away: a touch inside it is noted, and a focus that lands again cancels the wait.
-  const touchedAt = useRef(0);
-  const leaveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(leaveTimer.current), []);
-  const focusIn = () => clearTimeout(leaveTimer.current);
-  const focusOut = () => {
-    clearTimeout(leaveTimer.current);
-    leaveTimer.current = setTimeout(() => { if (Date.now() - touchedAt.current > 600) onCancel(); }, 250);
-  };
-  const noteTouch = () => { touchedAt.current = Date.now(); return false; };
+  // Tapping away from the form, still inside the pop-up, drops what's typed like Cancel.
+  const { focusIn, focusOut, noteTouch } = useTapAwayCancel(onCancel);
   // The add-on being added or changed: typed into in its own chip, where it sits in the row.
   const editor = composer && (
     <View key={composer.id ?? 'new'} style={s.editorWrap} onStartShouldSetResponderCapture={noteTouch}>
@@ -295,7 +287,6 @@ function DetailChips({ addOns, composer, draftText, draftPrice, onDraftText, onD
 
 const s = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end' },
-  dim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   column: { width: '100%' },
   body: { gap: Spacing.section },
   // The sheet's gap plus the label's own bottom margin is more than a line item's label leaves: take it back to 6.

@@ -1,4 +1,5 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { manipulableImage } from '@/utils/manipulableImage';
 import { useState, type ComponentProps } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -98,14 +99,14 @@ function Cropper({ source, shape, changeLabel, onChange, onDone }: Omit<Componen
       const fy = (shownH / 2 - ty.get() - viewH / 2) / shownH;
       const fw = viewW / shownW;
       const fh = viewH / shownH;
-      const probe = await ImageManipulator.manipulate(source.uri).renderAsync();
-      const iw = probe.width;
-      const ih = probe.height;
+      const photo = await manipulableImage(source.uri);
+      const iw = photo.width;
+      const ih = photo.height;
       const originX = Math.max(0, Math.round(fx * iw));
       const originY = Math.max(0, Math.round(fy * ih));
       const width = Math.max(1, Math.min(Math.round(fw * iw), iw - originX));
       const height = Math.max(1, Math.min(Math.round(fh * ih), ih - originY, circle ? width : Infinity));
-      let context = ImageManipulator.manipulate(source.uri).crop({ originX, originY, width: circle ? height : width, height });
+      let context = ImageManipulator.manipulate(photo.source).crop({ originX, originY, width: circle ? height : width, height });
       const maxWidth = circle ? CIRCLE_OUTPUT_WIDTH : COVER_OUTPUT_WIDTH;
       if (width > maxWidth) context = context.resize({ width: maxWidth });
       const result = await (await context.renderAsync()).saveAsync({ compress: 0.8, format: SaveFormat.JPEG, base64: true });

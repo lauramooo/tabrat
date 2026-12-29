@@ -52,7 +52,7 @@ describe('what signing in sets up', () => {
     assert.equal(ch.subscribed, true);
     assert.deepEqual(
       ch.topics.map((t) => t.filter.table).sort(),
-      ['home_payments', 'homes', 'split_records', 'trip_payments', 'trips'],
+      ['auto_nudges', 'home_payments', 'homes', 'split_records', 'trip_payments', 'trips'],
       'every table a group shares',
     );
     assert.ok(useSyncStore.getState().lastPulledAt > 0, 'and pulled');

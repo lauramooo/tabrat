@@ -1,77 +1,34 @@
-import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
-
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PressBtn } from '@/components/PressBtn';
-import { MoreIcon, PencilIcon, ReopenIcon, SendIcon, TrashIcon } from '@/components/FigmaIcons';
-import { CheckMark } from '@/components/design/CircleButtons';
+import { CheckCircleIcon, LinkIcon, PencilIcon, ReopenIcon, SaveIcon, SendIcon, TrashIcon } from '@/components/FigmaIcons';
+import type { FanItem } from '@/components/design';
 import { C } from '@/constants/colors';
-import { Type } from '@/constants/typography';
-import { Text } from '@/components/design/Text';
-import { ModalBackdrop } from '@/components/design';
+import { lightHaptic, mediumHaptic } from '@/utils/haptics';
 
-// The ⋮ header button of a trip or home — shared by its Dashboard and Expenses tabs so the menu
-// is identical on both.
-export function GroupActionsButton({ onPress }: { onPress: () => void }) {
-  return (
-    <PressBtn onPress={onPress} activeOpacity={0.5} style={{ paddingHorizontal: 12, paddingVertical: 6 }}>
-      <MoreIcon color={C.text} size={20} />
-    </PressBtn>
-  );
-}
-
-// The menu the ⋮ opens. A closed group offers Reopen in place of Close only when onReopen is
-// given (homes); trips always show Close.
-export function GroupActionsMenu({ visible, onDismiss, closeLabel, closed, onEdit, onShare, onCloseGroup, onReopen, onDelete }: {
-  visible: boolean;
-  onDismiss: () => void;
+/** What a trip or home's ⋮ offers — the same on its Expenses and Balance tabs. */
+export type GroupActions = {
   closeLabel: string;
   closed?: boolean;
   onEdit: () => void;
   onShare: () => void;
   onCloseGroup: () => void;
+  /** A closed group offers Reopen in place of Close only when this is given (homes); trips always show Close. */
   onReopen?: () => void;
   onDelete: () => void;
-}) {
-  const insets = useSafeAreaInsets();
-  const top = insets.top + (Platform.OS === 'ios' ? 44 : 56) + 6;
-  const pick = (fn: () => void) => () => { onDismiss(); fn(); };
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
-      <ModalBackdrop style={s.backdrop} onPress={onDismiss}>
-        <View style={[s.card, { top }]}>
-          <PressBtn style={s.row} onPress={pick(onEdit)} activeOpacity={0.6}>
-            <PencilIcon color={C.textSub} size={17} />
-            <Text style={s.rowText}>Edit</Text>
-          </PressBtn>
-          <PressBtn style={s.row} onPress={pick(onShare)} activeOpacity={0.6}>
-            <SendIcon color={C.textSub} size={17} />
-            <Text style={s.rowText}>Share</Text>
-          </PressBtn>
-          {closed && onReopen ? (
-            <PressBtn style={s.row} onPress={pick(onReopen)} activeOpacity={0.6}>
-              <ReopenIcon size={17} color={C.textSub} />
-              <Text style={s.rowText}>Reopen</Text>
-            </PressBtn>
-          ) : (
-            <PressBtn style={s.row} onPress={pick(onCloseGroup)} activeOpacity={0.6}>
-              <CheckMark selected={false} color={C.textSub} />
-              <Text style={s.rowText}>{closeLabel}</Text>
-            </PressBtn>
-          )}
-          <PressBtn style={s.row} onPress={pick(onDelete)} activeOpacity={0.6}>
-            <TrashIcon color={C.error} size={17} />
-            <Text style={[s.rowText, { color: C.error }]}>Delete</Text>
-          </PressBtn>
-        </View>
-      </ModalBackdrop>
-    </Modal>
-  );
-}
+  /** The view-only web link for friends without the app (GroupPageTop fills these two in). */
+  onViewLink?: () => void;
+  /** The whole ledger as a spreadsheet. */
+  onExport?: () => void;
+};
 
-const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.08)' },
-  // Every dropdown's card: inset rows, no lines between them.
-  card: { position: 'absolute', right: 10, backgroundColor: C.bg, borderRadius: 14, width: 210, overflow: 'hidden', padding: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 10 },
-  rowText: { ...Type.bodySmall, color: C.text },
-});
+/** The ⋮'s pills (fanned out by the cover's `MoreActions`), pressed in `tint` — the group's light colour. */
+export function groupActionItems(a: GroupActions, tint: string): FanItem[] {
+  return [
+    { key: 'edit', label: 'Edit', Icon: PencilIcon, pressBorderColor: tint, onPress: () => { lightHaptic(); a.onEdit(); } },
+    { key: 'share', label: 'Share', Icon: SendIcon, pressBorderColor: tint, onPress: () => { lightHaptic(); a.onShare(); } },
+    a.closed && a.onReopen
+      ? { key: 'reopen', label: 'Reopen', Icon: ReopenIcon, pressBorderColor: tint, onPress: () => { mediumHaptic(); a.onReopen!(); } }
+      : { key: 'close', label: a.closeLabel, Icon: CheckCircleIcon, pressBorderColor: tint, onPress: () => { mediumHaptic(); a.onCloseGroup(); } },
+    ...(a.onViewLink ? [{ key: 'link', label: 'View-only link', Icon: LinkIcon, pressBorderColor: tint, onPress: () => { lightHaptic(); a.onViewLink!(); } }] : []),
+    ...(a.onExport ? [{ key: 'export', label: 'Export CSV', Icon: SaveIcon, pressBorderColor: tint, onPress: () => { lightHaptic(); a.onExport!(); } }] : []),
+    { key: 'delete', label: 'Delete', Icon: TrashIcon, color: C.errorText, pressBorderColor: C.errorSoft, onPress: a.onDelete },
+  ];
+}

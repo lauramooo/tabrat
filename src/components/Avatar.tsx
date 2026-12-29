@@ -24,9 +24,17 @@ function getInitials(name: string, twoLetter: boolean): string {
 // follows them everywhere they're represented: your own (when `name` matches your profile name), or a
 // linked rat's uploaded photo — linked via the screen's PersonLinksProvider (a trip/home/bill), or
 // via your rat list. Guests and people without a photo keep the initials.
-export function Avatar({ name, index, size = 36, fontSize, twoLetter = false, photoUri, style }: {
+// The palette entry for `index`, over the palette without `avoid` when it's one of its colours.
+export function avatarColor(index: number, avoid?: string) {
+  const palette = AVATAR_PALETTE.filter((c) => c.bg !== avoid);
+  return palette[index % palette.length];
+}
+
+export function Avatar({ name, index, size = 36, fontSize, twoLetter = false, photoUri, avoid, style }: {
   name: string;
   index: number;
+  /** The colour of the surface it sits on: a palette colour that matches it is skipped, so the bubble never melts into its card. */
+  avoid?: string;
   size?: number;
   fontSize?: number;
   twoLetter?: boolean;
@@ -34,7 +42,7 @@ export function Avatar({ name, index, size = 36, fontSize, twoLetter = false, ph
   photoUri?: string | null;
   style?: StyleProp<ViewStyle>;
 }) {
-  const color = AVATAR_PALETTE[index % AVATAR_PALETTE.length];
+  const color = avatarColor(index, avoid);
   const myName = useMyName();
   const myPhoto = useMyPhoto();
   const links = usePersonLinks();

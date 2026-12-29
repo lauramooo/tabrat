@@ -9,7 +9,7 @@ import { Animated, Dimensions, Modal, Platform, Pressable, ScrollView, StyleShee
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeyboardOverlap } from '@/utils/keyboard';
 import { Swipeable } from 'react-native-gesture-handler';
-import { AddOnAmount, baseItemPrice, QtyChip, AddRowButton, Button, FooterBar, Chevron, CopiedToastHost, useShowToast, ChevronSize, FieldLabel, Input, KeyboardAwareScrollView, ModalBackdrop, ModalHeaderRow, modalTitleStyle, NoticeCard, OptionRow, sheetBottomPad, sheetCardStyle, useSheetRise, PaymentMethodChooser, TotalsTotal } from '@/components/design';
+import { AddOnAmount, baseItemPrice, QtyChip, AddRowButton, Button, FooterBar, Chevron, CopiedToastHost, useShowToast, ChevronSize, Dim, FieldLabel, Input, KeyboardAwareScrollView, ModalBackdrop, ModalHeaderRow, SegmentedToggle, SwipeToClose, useSwipeBlock, modalTitleStyle, NoticeCard, OptionRow, TagChip, sheetBottomPad, sheetCardStyle, useSheetRise, PaymentMethodChooser, TotalsTotal } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { InputMetrics, Radius, Spacing } from '@/constants/spacing';
@@ -293,10 +293,10 @@ function ChargeLine({ label, chip, onBill, pct, amount, credit, onPress }: {
           it qualifies rather than out by the figures. */}
       <View style={s.chargeNameGroup}>
         <Text style={s.chargeName} numberOfLines={1}>{label}</Text>
-        {!!chip && <View style={[s.chargeChip, onBill && s.chargeChipBill]}><Text style={[s.chargeChipText, onBill && s.chargeChipTextBill]}>{chip}</Text></View>}
+        {!!chip && <TagChip label={chip} tone={onBill ? 'bill' : 'plain'} />}
       </View>
       <Cell kind="pct" style={s.fieldRate}>{pct}</Cell>
-      <Cell kind="amount" style={[s.chargeValue, credit && { color: C.success }]}>{credit ? `−${fmt(amount)}` : fmt(amount)}</Cell>
+      <Cell kind="amount" style={[s.chargeValue, credit && { color: C.successText }]}>{credit ? `−${fmt(amount)}` : fmt(amount)}</Cell>
     </Row>
   );
 }
@@ -419,93 +419,90 @@ function ChargeSheet({ subtotal, tipMath, billNote, charge, figure, onClose: clo
     <Modal visible transparent animationType="none" onRequestClose={onClose}>
       <ModalBackdrop style={s.sheetBackdrop} onPress={() => {}} lift={false}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose}>
-          <Animated.View style={[StyleSheet.absoluteFill, s.sheetDim, { opacity: enter }]} />
+          <Dim opacity={enter} />
         </Pressable>
         <Animated.View style={{ width: '100%', transform: [{ translateY: rise }] }} pointerEvents="box-none">
-          <View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom), maxHeight: win.height - insets.top - Spacing.md }]}>
-            <ModalHeaderRow title={<Text style={modalTitleStyle} numberOfLines={1}>{title}</Text>} onClose={onClose} />
-            <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.section }}>
-      {/* Set like PayModal's two tabs — the same pair of chips picking which of two things the
-          sheet under them is about. Only when adding: what a charge already on the bill is was
-          settled when it was added, or printed on the receipt it was read from. */}
-      {(billNote || (charge && isOnBill(charge, scanned))) && (
-        <NoticeCard
-          icon={<MegaphoneIcon size={18} color={C.text} filled fillColor={C.yellow} />}
-          text={billNote ?? `${chargeLabel(charge!)} of ${rateAndAmount(charge!.amount, subtotal, currency)} is already charged on the bill.`}
-        />
-      )}
-      {!charge && !figure && (
-        <View style={s.modalTabs}>
-          <Button variant="filter" size="small" active={!isDiscount} label="Charge"
-            onPress={() => { lightHaptic(); setIsDiscount(false); }} />
-          <Button variant="filter" size="small" active={isDiscount} label="Discount"
-            onPress={() => { lightHaptic(); setIsDiscount(true); }} />
-        </View>
-      )}
-      {!named && !figure && (
-        <Input
-          style={[s.modalInput, { outlineWidth: 0 } as any]}
-          placeholder={isDiscount ? 'Discount' : 'Charge'} placeholderTextColor={C.textDim} value={name} onChangeText={setName}
-          autoFocus={!charge}
-        />
-      )}
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <FieldLabel>PERCENT</FieldLabel>
-          <AppInput
-            leading={<Text style={s.modalPriceDollar}>%</Text>} style={s.modalPriceBox}
-            value={pct} onChangeText={onPctChange} keyboardType="decimal-pad"
-            placeholder="0" placeholderTextColor={C.textDim}
-            onFocus={() => setFocused('pct')} onBlur={() => setFocused(null)}
+          <SwipeToClose>
+            <View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom), maxHeight: win.height - insets.top - Spacing.md }]}>
+              <ModalHeaderRow title={<Text style={modalTitleStyle} numberOfLines={1}>{title}</Text>} onClose={onClose} />
+              <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.section }}>
+        {/* Set like PayModal's two tabs — the same toggle picking which of two things the
+            sheet under them is about. Only when adding: what a charge already on the bill is was
+            settled when it was added, or printed on the receipt it was read from. */}
+        {(billNote || (charge && isOnBill(charge, scanned))) && (
+          <NoticeCard
+            icon={<MegaphoneIcon size={18} color={C.text} filled fillColor={C.yellow} />}
+            text={billNote ?? `${chargeLabel(charge!)} of ${rateAndAmount(charge!.amount, subtotal, currency)} is already charged on the tab.`}
           />
-        </View>
-        <View style={{ flex: 1 }}>
-          <FieldLabel>AMOUNT</FieldLabel>
-          <AppInput
-            leading={<Text style={s.modalPriceDollar}>{isDiscount ? `-${getCurrencySymbol(getDisplayCurrency())}` : getCurrencySymbol(getDisplayCurrency())}</Text>} style={s.modalPriceBox}
-            value={amount} onChangeText={onAmountChange} keyboardType="decimal-pad"
-            placeholder="0.00" placeholderTextColor={C.textDim}
-            onFocus={() => setFocused('amount')} onBlur={() => setFocused(null)}
+        )}
+        {!charge && !figure && (
+          <SegmentedToggle options={CHARGE_KINDS} value={isDiscount ? 'discount' : 'charge'} onChange={(k) => setIsDiscount(k === 'discount')} />
+        )}
+        {!named && !figure && (
+          <Input
+            style={[s.modalInput, { outlineWidth: 0 } as any]}
+            placeholder={isDiscount ? 'Discount' : 'Charge'} placeholderTextColor={C.textDim} value={name} onChangeText={setName}
+            autoFocus={!charge}
           />
-        </View>
-      </View>
-      {!!tipMath && parsedAmount > 0 && <TipMath subtotal={tipMath.subtotal} discounts={tipMath.discounts} pct={pct} amount={parsedAmount} />}
-      {/* Taking a charge off the bill is the other thing you open one for, so it's here rather
-          than behind a swipe on a line that's only two words wide — in the same right-hand
-          corner every pop-up in the app keeps its buttons, Save last. */}
-      {canPickItem && pickItem && (
-        <>
-          <FieldLabel style={s.tightLabel}>TAKE IT OFF…</FieldLabel>
-          <ScrollView style={{ maxHeight: 200 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
-            {items.map((i) => (
-              <OptionRow key={i.id} selected={i.id === itemId} onPress={() => {
-                setItemId(i.id);
-                // The percentage was of the bill; now it's of this item, so the amount follows.
-                const d = i.price * (parseAmount(pct) || 0) / 100;
-                if (pct && d > 0) setAmount(d.toFixed(2));
-              }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md }}>
-                  <Text style={s.itemOptionName} numberOfLines={1}>{i.name}</Text>
-                  <Text style={s.itemOptionPrice}>{fmt(i.price)}</Text>
-                </View>
-              </OptionRow>
-            ))}
-          </ScrollView>
-        </>
-      )}
-      {/* A sub-option sits over the buttons, never in line with them. */}
-      {canPickItem && (
-        <PressBtn onPress={() => { lightHaptic(); setPickItem(!pickItem); if (pickItem) setItemId(null); }} activeOpacity={0.7} noShadow hitSlop={8} style={{ alignSelf: 'flex-start' }}>
-          <Text style={s.toggleText}>{pickItem ? 'APPLIES TO THE WHOLE BILL' : 'APPLIES TO ONE ITEM?'}</Text>
-        </PressBtn>
-      )}
-      <View style={s.modalBtns}>
-        {((!!charge && !charge.cardOnly) || (!!figure && figure.amount > 0)) && <Button variant="destructive" size="small" label="Remove" onPress={remove} />}
-        <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
-        <Button variant="primary" size="small" label={charge || figure ? 'Save' : 'Add'} onPress={submit} disabled={!changed || (!figure && parsedAmount <= 0) || (pickItem && isDiscount && !itemId)} />
-      </View>
-            </KeyboardAwareScrollView>
+        )}
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <FieldLabel>PERCENT</FieldLabel>
+            <AppInput
+              leading={<Text style={s.modalPriceDollar}>%</Text>} style={s.modalPriceBox}
+              value={pct} onChangeText={onPctChange} keyboardType="decimal-pad"
+              placeholder="0" placeholderTextColor={C.textDim}
+              onFocus={() => setFocused('pct')} onBlur={() => setFocused(null)}
+            />
           </View>
+          <View style={{ flex: 1 }}>
+            <FieldLabel>AMOUNT</FieldLabel>
+            <AppInput
+              leading={<Text style={s.modalPriceDollar}>{isDiscount ? `-${getCurrencySymbol(getDisplayCurrency())}` : getCurrencySymbol(getDisplayCurrency())}</Text>} style={s.modalPriceBox}
+              value={amount} onChangeText={onAmountChange} keyboardType="decimal-pad"
+              placeholder="0.00" placeholderTextColor={C.textDim}
+              onFocus={() => setFocused('amount')} onBlur={() => setFocused(null)}
+            />
+          </View>
+        </View>
+        {!!tipMath && parsedAmount > 0 && <TipMath subtotal={tipMath.subtotal} discounts={tipMath.discounts} pct={pct} amount={parsedAmount} />}
+        {/* Taking a charge off the bill is the other thing you open one for, so it's here rather
+            than behind a swipe on a line that's only two words wide — in the same right-hand
+            corner every pop-up in the app keeps its buttons, Save last. */}
+        {canPickItem && pickItem && (
+          <>
+            <FieldLabel style={s.tightLabel}>TAKE IT OFF…</FieldLabel>
+            <ScrollView style={{ maxHeight: 200 }} showsVerticalScrollIndicator={false} nestedScrollEnabled>
+              {items.map((i) => (
+                <OptionRow key={i.id} selected={i.id === itemId} onPress={() => {
+                  setItemId(i.id);
+                  // The percentage was of the bill; now it's of this item, so the amount follows.
+                  const d = i.price * (parseAmount(pct) || 0) / 100;
+                  if (pct && d > 0) setAmount(d.toFixed(2));
+                }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md }}>
+                    <Text style={s.itemOptionName} numberOfLines={1}>{i.name}</Text>
+                    <Text style={s.itemOptionPrice}>{fmt(i.price)}</Text>
+                  </View>
+                </OptionRow>
+              ))}
+            </ScrollView>
+          </>
+        )}
+        {/* A sub-option sits over the buttons, never in line with them. */}
+        {canPickItem && (
+          <PressBtn onPress={() => { lightHaptic(); setPickItem(!pickItem); if (pickItem) setItemId(null); }} activeOpacity={0.7} noShadow hitSlop={8} style={{ alignSelf: 'flex-start' }}>
+            <Text style={s.toggleText}>{pickItem ? 'APPLIES TO THE WHOLE TAB' : 'APPLIES TO ONE ITEM?'}</Text>
+          </PressBtn>
+        )}
+        <View style={s.modalBtns}>
+          {((!!charge && !charge.cardOnly) || (!!figure && figure.amount > 0)) && <Button variant="destructive" size="small" label="Remove" onPress={remove} />}
+          <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
+          <Button variant="primary" size="small" label={charge || figure ? 'Save' : 'Add'} onPress={submit} disabled={!changed || (!figure && parsedAmount <= 0) || (pickItem && isDiscount && !itemId)} />
+        </View>
+              </KeyboardAwareScrollView>
+            </View>
+          </SwipeToClose>
         </Animated.View>
       </ModalBackdrop>
     </Modal>
@@ -579,7 +576,9 @@ function ReviewContent() {
   const dwell = useRef<ReturnType<typeof setTimeout>>(undefined);
   const setTarget = (id: string | null) => { targetRef.current = id; setCombineTarget(id); };
   useEffect(() => () => clearTimeout(dwell.current), []);
-  const onDragBegin = (index: number) => { dragFrom.current = index; hovered.current = null; setTarget(null); };
+  // Dragging a line to reorder it is a swipe of its own: the bill's card doesn't take it as a swipe to close.
+  const swipe = useSwipeBlock();
+  const onDragBegin = (index: number) => { swipe.blockNow(); dragFrom.current = index; hovered.current = null; setTarget(null); };
   // The line held over (by index, or null for none): arms after the dwell, and moving to another line or off it disarms.
   const hovered = useRef<number | null>(null);
   const onHover = (index: number | null) => {
@@ -739,13 +738,13 @@ function ReviewContent() {
       // The rate it works out at, in the percentages' own column and their own grey — it's read
       // off the figure beside it, not set, so it never reads as something to tap.
       node: (
-        <ChargeLine label="Tax" chip={scanned && parsedTax > 0 ? 'On bill' : undefined} onBill pct={rateOf(parsedTax, subtotal)} amount={parsedTax} onPress={() => setFigureModal('tax')} />
+        <ChargeLine label="Tax" chip={scanned && parsedTax > 0 ? 'On tab' : undefined} onBill pct={rateOf(parsedTax, subtotal)} amount={parsedTax} onPress={() => setFigureModal('tax')} />
       ),
     },
     ...ownCharges.map((c) => ({
       key: c.id,
       node: (
-        <ChargeLine label={chargeLabel(c)} chip={c.itemId ? items.find((i) => i.id === c.itemId)?.name : isOnBill(c, scanned) ? 'On bill' : undefined} onBill={isOnBill(c, scanned)}
+        <ChargeLine label={chargeLabel(c)} chip={c.itemId ? items.find((i) => i.id === c.itemId)?.name : isOnBill(c, scanned) ? 'On tab' : undefined} onBill={isOnBill(c, scanned)}
           pct={rateOf(c.amount, c.itemId ? items.find((i) => i.id === c.itemId)?.price ?? subtotal : subtotal)} amount={c.amount}
           credit={c.isDiscount} onPress={() => setChargeModal({ charge: c })} />
       ),
@@ -757,7 +756,7 @@ function ReviewContent() {
     chargeLines.push({
       key: service.id,
       node: (
-        <ChargeLine label={chargeLabel(service)} chip={isOnBill(service, scanned) ? 'On bill' : 'Included'} onBill pct={rateOf(service.amount, subtotal)} amount={service.amount}
+        <ChargeLine label={chargeLabel(service)} chip={isOnBill(service, scanned) ? 'On tab' : 'Included'} onBill pct={rateOf(service.amount, subtotal)} amount={service.amount}
           onPress={() => setChargeModal({ charge: service })} />
       ),
     });
@@ -866,7 +865,7 @@ function ReviewContent() {
               first, then the receipt's own charges, then the tip (or, where the restaurant has
               charged for service, that charge and the extra on top of it), and last the offer to
               add something the receipt didn't print. */}
-          <Text style={[s.sectionLabel, { marginTop: Spacing.section }]}>BILL BREAKDOWN</Text>
+          <Text style={[s.sectionLabel, { marginTop: Spacing.section }]}>TAB BREAKDOWN</Text>
           <ChargeColumns.Provider value={{ ...cols, report: reportColumn }}>
           <View>
             {itemsMismatch && (
@@ -886,7 +885,7 @@ function ReviewContent() {
             {/* A charge that only applies when paying by card — shown as a plain figure while it's being
                 paid, and not at all on a bill settled in cash. */}
             {extraCharges.filter((c) => c.cardOnly && !c.skipped).map((c) => (
-              <ChargeLine key={c.id} label={chargeLabel(c)} chip="On bill" onBill pct={rateOf(c.amount, subtotal)} amount={c.amount} credit={c.isDiscount}
+              <ChargeLine key={c.id} label={chargeLabel(c)} chip="On tab" onBill pct={rateOf(c.amount, subtotal)} amount={c.amount} credit={c.isDiscount}
                 onPress={() => setChargeModal({ charge: c })} />
             ))}
             {chargeLines.filter((line) => line.key === 'add').map((line) => <View key={line.key}>{line.node}</View>)}
@@ -932,7 +931,7 @@ function ReviewContent() {
       {itemModalVisible && <ItemSheet key={editItem?.id ?? 'new'} editItem={editItem} onClose={closeEdit} />}
       <ChargeModal visible={figureModal !== null} subtotal={figureModal === 'tip' ? tipBase : subtotal}
         tipMath={figureModal === 'tip' ? { subtotal, discounts: discountsTotal } : undefined}
-        billNote={figureModal === 'tax' && scanned && parsedTax > 0 ? `Tax of ${rateAndAmount(parsedTax, subtotal, currency)} is already charged on the bill.` : undefined} onClose={() => setFigureModal(null)}
+        billNote={figureModal === 'tax' && scanned && parsedTax > 0 ? `Tax of ${rateAndAmount(parsedTax, subtotal, currency)} is already charged on the tab.` : undefined} onClose={() => setFigureModal(null)}
         figure={figureModal === 'tax'
           ? { title: 'Edit tax', amount: parsedTax, save: setTax }
           : { title: 'Edit tip', amount: parsedTip, save: setTip }} />
@@ -948,6 +947,11 @@ function ReviewContent() {
 const TIP_FIELD_HEIGHT = 36;
 const ROW_HEIGHT = 36;
 
+
+const CHARGE_KINDS: { key: 'charge' | 'discount'; label: string }[] = [
+  { key: 'charge', label: 'Charge' },
+  { key: 'discount', label: 'Discount' },
+];
 
 const s = StyleSheet.create({
 
@@ -1000,13 +1004,6 @@ const s = StyleSheet.create({
   // Set exactly like a line item's price.
   chargeValue: { color: C.text, ...Type.cardTitle, textAlign: 'right' },
   tipAmount: { height: 36, alignItems: 'flex-end', justifyContent: 'center' },
-  // Set like BalanceChip's settled pill — the same quiet word-in-a-pill, so a chip is one shape
-  // app-wide however small the word in it.
-  chargeChip: { borderRadius: Radius.pill, backgroundColor: C.card, paddingHorizontal: Spacing.sm, paddingVertical: 2 },
-  chargeChipText: { ...Type.caption, color: C.textSub },
-  // Said by the receipt, not by the app: the bill's own colour.
-  chargeChipBill: { backgroundColor: C.successSoft, borderWidth: 1.5, borderColor: C.billBg, paddingVertical: 0 },
-  chargeChipTextBill: { color: C.billFg },
   // The box every typed figure on these lines goes in — tax's and tip's alike, so the two close
   // on one column. Wide enough for a bill's worth of money and no wider, since the percentages
   // beside it want the rest of the line; and shorter than a standing form field, because it sits
@@ -1077,14 +1074,12 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: C.border,
   },
 
-  errorText: { color: C.error, paddingHorizontal: Spacing.screen, paddingBottom: 4, fontSize: 13 },
-  mismatchText: { color: C.error, fontSize: 13, paddingBottom: 8 },
+  errorText: { color: C.errorText, paddingHorizontal: Spacing.screen, paddingBottom: 4, fontSize: 13 },
+  mismatchText: { color: C.errorText, fontSize: 13, paddingBottom: 8 },
 
   // Modals
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   modalCard: { backgroundColor: C.bg, borderRadius: 20, padding: 24, width: '100%', maxWidth: 400, gap: 12 },
   modalTitle: { color: C.text, ...Type.h3, letterSpacing: 0.5 },
-  // Set like PayModal's tab row, so a pair of chips at the top of a pop-up is one thing app-wide.
   mathToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4, alignSelf: 'flex-start' },
   mathToggleText: { ...Type.fieldLabel, color: C.textSub },
   mathBody: { gap: 2, paddingTop: Spacing.xs },
@@ -1096,10 +1091,8 @@ const s = StyleSheet.create({
   itemOptionPrice: { color: C.text, ...Type.cardTitle, minWidth: 52, textAlign: 'right' },
   modalInput: {},
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },
-  sheetDim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   modalInputFocused: { borderColor: C.primary },
   modalPriceBox: { gap: 4 },
-  modalTabs: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   modalPriceDollar: { color: C.textSub, fontSize: 15, fontFamily: 'Poppins_400Regular' },
   addRowFocused: { borderColor: C.primary, borderStyle: 'solid' },
   inputBoxFocused: { borderColor: C.primary },

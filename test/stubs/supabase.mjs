@@ -25,6 +25,7 @@ function thenable(call, resolve) {
     match(m) { call.match = m; return self; },
     in(col, ids) { call.inIds = { col, ids }; return self; },
     eq(col, value) { (call.eq ??= {})[col] = value; return self; },
+    or(filter) { call.or = filter; return self; },
     maybeSingle() { call.single = true; return self; },
     then(ok, fail) {
       calls.push(call);

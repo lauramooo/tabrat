@@ -1,23 +1,33 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { useEffect, useRef, useState } from 'react';
-import { ActionSheetIOS, Alert, Animated, Dimensions, Image, Keyboard, Platform, StyleSheet, View } from 'react-native';
-import { Avatar } from '@/components/Avatar';
-import { CategoryDropdown } from '@/components/CategoryDropdown';
+import { useEffect, useState } from 'react';
+import { ActionSheetIOS, Alert, Animated, Image, Platform, StyleSheet, View } from 'react-native';
 import { ExpenseBasics } from '@/components/ExpenseBasics';
 import { CameraIcon } from '@/components/FigmaIcons';
-import { PersonChip } from '@/components/PersonChip';
+import { RatPicker } from '@/components/RatPicker';
+import { ShareRows } from '@/components/ShareRows';
 import { PressBtn } from '@/components/PressBtn';
-import { Card, ChipDropdown, RemoveChip, CurrencyDropdown, DateRangeField, FieldLabel, GiftPicker, ProgressSummary, type DropdownPosition } from '@/components/design';
+import { ChipDropdown, ConfirmModal, RemoveChip, CurrencyDropdown, DateRangeField, FieldLabel, GiftPicker, ProgressSummary } from '@/components/design';
 import { Text } from '@/components/design/Text';
-import { AppInput } from '@/components/design/AppInput';
 import { C } from '@/constants/colors';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { useSplitStore } from '@/store/useSplitStore';
-import { fmt, getCurrencySymbol, sanitizeNumberInput, splitWithGifts, parseAmount } from '@/utils/calculator';
+import { previewExpenseEdit, useSplitStore } from '@/store/useSplitStore';
+import { fmt, getCurrencySymbol, oddCentNote, splitByWeights, splitWithGifts, parseAmount } from '@/utils/calculator';
 import { fmtDate, parseLocalDate } from '@/utils/date';
-import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
+import { defaultShares } from '@/utils/groupKinds';
+import { useNickname } from '@/utils/nicknames';
+import { reopenedBalances, type Reopened } from '@/utils/revisions';
+import { convertTripTabs, settleUp, statusPayments, useHomeSettleUp, useTripSettleUp } from '@/utils/useSettleUp';
+
+type SplitMode = 'equal' | 'exact' | 'percent' | 'shares';
+const SPLIT_MODES: { value: SplitMode; label: string }[] = [
+  { value: 'equal', label: 'Equally' },
+  { value: 'exact', label: 'Exact amounts' },
+  { value: 'percent', label: 'By percent' },
+  { value: 'shares', label: 'By shares' },
+];
+import { lightHaptic, mediumHaptic } from '@/utils/haptics';
 import { sameName, sortWithMeFirst, useMyName } from '@/utils/sortPeople';
 
 /**
@@ -32,7 +42,7 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
   /** After a save. */
   onDone: () => void;
 }) {
-  const { trips, homes, history, saveTripExpenseDirectly, saveHomeExpenseDirectly, deleteHistory, defaultCurrency } = useSplitStore();
+  const { trips, homes, history, saveTripExpenseDirectly, saveHomeExpenseDirectly, updateRecord, defaultCurrency, expenseCategories, homeExpenseCategories, addExpenseCategory, addHomeExpenseCategory } = useSplitStore();
   const myName = useMyName();
   const trip = trips.find((t) => t.id === tripId);
   const home = homes.find((h) => h.id === homeId);
@@ -46,8 +56,6 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
   const [endDate, setEndDate] = useState('');
   const [category, setCategory] = useState<string | null>(null);
   // The category list opens right under the category field, as wide as it.
-  const [catPos, setCatPos] = useState<DropdownPosition | null>(null);
-  const catRef = useRef<View>(null);
   const [currency, setCurrency] = useState<string>(initialCurrency);
   // A trip expense can be in any of the trip's currencies (and keeps one it was saved in); a home's is its own.
   const currencyOptions = home ? [initialCurrency] : [...new Set([initialCurrency, ...(trip?.currencies ?? []), currency])];
@@ -59,10 +67,21 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
   const [covered, setCovered] = useState<string[]>([]);
   const [coveredBy, setCoveredBy] = useState<string[]>([]);
   const [receiptUri, setReceiptUri] = useState<string | undefined>(undefined);
-  // Split equally, or each person's exact amount (typed in, by name).
-  const [exact, setExact] = useState(false);
-  const [exactText, setExactText] = useState<Record<string, string>>({});
+  // Split equally, or by each person's exact amount, percent, or shares (typed in, by name). A new expense starts on
+  // the group's default split (a couple's 60 / 40) when it has one.
+  const [startShares] = useState(() => (expenseId ? null : defaultShares((trip ?? home)?.defaultSplit, people)));
+  const [mode, setMode] = useState<SplitMode>(startShares ? 'shares' : 'equal');
+  const exact = mode !== 'equal';
+  const [exactText, setExactText] = useState<Record<string, string>>(startShares ?? {});
   const [error, setError] = useState<string | null>(null);
+  // People an edit would quietly un-settle: asked about before it's saved.
+  const [reopened, setReopened] = useState<Reopened[] | null>(null);
+
+  // Where the group stands now, to tell whether an edit changes a settled balance (a home's, over every month).
+  const editing = expenseId ? history.find((r) => r.id === expenseId) : undefined;
+  const now = new Date();
+  const tripSettle = useTripSettleUp(tripId);
+  const homeSettle = useHomeSettleUp(homeId, now.getFullYear(), now.getMonth());
 
   useEffect(() => {
     if (!expenseId) return;
@@ -75,17 +94,18 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
     // Rounded to cents — a total summed from shares can carry float noise (87.30000000000001).
     setAmountText(record.total > 0 ? String(Math.round(record.total * 100) / 100) : '');
     setParticipants(record.people);
-    // Shares that aren't all the same (and aren't a treat) were typed in as exact amounts.
+    // Shares that aren't all the same (and aren't a treat) were typed in as exact amounts. A cent apart is an
+    // even split's odd cent (equalShares), not a typed amount.
     const shares = record.personAmounts ?? [];
-    if (!record.coveredPeople?.length && shares.some((p) => Math.abs(p.amount - shares[0].amount) > 0.005)) {
-      setExact(true);
+    if (!record.coveredPeople?.length && shares.some((p) => Math.abs(p.amount - shares[0].amount) > 0.015)) {
+      setMode('exact');
       setExactText(Object.fromEntries(shares.map((p) => [p.name, String(Math.round(p.amount * 100) / 100)])));
     }
     setPaidByName(record.paidByName ?? null);
     setCovered(record.coveredPeople ?? []);
     setCoveredBy(record.coveredBy ?? []);
     if (record.currency) setCurrency(record.currency);
-    setReceiptUri(record.imageUri);
+    setReceiptUri(record.imageUri ?? record.imageUrl);
   }, []);
 
   const pickReceiptImage = async (fromCamera: boolean) => {
@@ -137,7 +157,6 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
     ? amount / (dayCount * participants.length) : 0;
 
   const toggleParticipant = (n: string) => {
-    selectionHaptic();
     // paidByName is intentionally independent of participants — someone can pay without
     // splitting the cost themselves, so removing them as a participant shouldn't clear them
     // as the payer.
@@ -146,19 +165,78 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
     setCovered((prev) => prev.filter((p) => p !== n));
   };
 
-  // Exact amounts: everyone with an amount is on it, and what's typed has to add up to the total.
-  const exactAmounts = people
-    .map((n) => ({ name: n, amount: parseAmount(exactText[n] ?? '') || 0 }))
-    .filter((e) => e.amount > 0);
-  const exactLeft = amount - exactAmounts.reduce((sum, e) => sum + e.amount, 0);
+  // What's typed per person: amounts, percents or shares. Everyone with one is on it.
+  const typed = people.map((n) => ({ name: n, value: parseAmount(exactText[n] ?? '') || 0 })).filter((e) => e.value > 0);
+  const typedSum = typed.reduce((sum, e) => sum + e.value, 0);
+  // Each person's amount: typed in, or worked out from percents / shares to the cent (adding up exactly).
+  const exactAmounts = mode === 'exact' || typed.length === 0
+    ? typed.map((e) => ({ name: e.name, amount: e.value }))
+    : (() => {
+        const parts = splitByWeights(amount, typed.map((e) => e.value));
+        return typed.map((e, i) => ({ name: e.name, amount: parts[i] }));
+      })();
+  // Exact amounts have to add up to the total; percents to 100. Shares always do.
+  const exactLeft = mode === 'exact' ? amount - typedSum : mode === 'percent' ? 100 - typedSum : 0;
+  const oddCents = mode === 'equal' && covered.length === 0 ? oddCentNote(amount, participants, paidByName, currency) : null;
+
+  // What the store is handed: the same for saving and for checking an edit first.
+  const params = (): Parameters<typeof previewExpenseEdit>[0] => {
+    const on = exact ? exactAmounts.map((e) => e.name) : participants;
+    // A photo that's only the uploaded copy stays as it is (the store keeps imageUrl); a new one is this phone's.
+    const imageUri = receiptUri && receiptUri !== editing?.imageUrl ? receiptUri : editing?.imageUri;
+    return homeId
+      ? { home: {
+          name: name.trim(), receiptDate: startDate, receiptEndDate: endDate || undefined, category,
+          amount, participants: on, paidByName, homeId, exactAmounts: exact ? exactAmounts : undefined, imageUri, editingId: expenseId,
+        } }
+      : { trip: {
+          name: name.trim(), receiptDate: startDate, receiptEndDate: endDate || undefined, category,
+          rawItems: [{ name: name.trim(), price: amount, quantity: 1 }],
+          participants: on, paidByName, tripId: tripId!, currency, imageUri,
+          coveredPeople: exact ? [] : covered, coveredBy: exact ? [] : coveredBy,
+          exactAmounts: exact ? exactAmounts : undefined, editingId: expenseId,
+        } };
+  };
+
+  const commit = () => {
+    const p = params();
+    mediumHaptic();
+    if ('home' in p) saveHomeExpenseDirectly(p.home);
+    else saveTripExpenseDirectly(p.trip);
+    // The photo taken off: both this phone's copy and the uploaded one go.
+    if (editing && !receiptUri && (editing.imageUri || editing.imageUrl)) updateRecord(editing.id, { imageUri: undefined, imageUrl: undefined });
+    setReopened(null);
+    onDone();
+  };
+
+  // Who this edit would un-settle: the group's standing now against what it'd be with the edit in.
+  const wouldReopen = (): Reopened[] => {
+    if (!editing) return [];
+    const draft = previewExpenseEdit(params());
+    if (!draft) return [];
+    if (homeId) {
+      const records = [...homeSettle.homeExpenses.filter((r) => r.id !== editing.id), draft];
+      const payments = [...homeSettle.payments.filter((x) => !x.id.startsWith(`billstatus:${editing.id}:`)), ...statusPayments([draft])];
+      return reopenedBalances(homeSettle.settlement, settleUp(records, payments), homeSettle.payments);
+    }
+    const { convertedTabs, payments, settlement, currency: shown, needsConversion, rates, trip } = tripSettle;
+    const [converted] = convertTripTabs([draft], shown, needsConversion ? rates : null, trip?.currency ?? shown);
+    const records = convertedTabs.map((r) => (r.id === editing.id ? converted : r));
+    const after = [...payments.filter((x) => !x.id.startsWith(`billstatus:${editing.id}:`)), ...statusPayments([converted])];
+    return reopenedBalances(settlement, settleUp(records, after), payments);
+  };
 
   const save = () => {
     if (!name.trim()) { setError('Enter an expense name.'); return; }
     if (!amount || amount <= 0) { setError('Enter an amount.'); return; }
     if (exact) {
-      if (exactAmounts.length === 0) { setError("Enter each rat's amount."); return; }
-      if (Math.abs(exactLeft) > 0.005) {
+      if (typed.length === 0) { setError(mode === 'exact' ? "Enter each rat's amount." : mode === 'percent' ? "Enter each rat's percent." : "Enter each rat's shares."); return; }
+      if (mode === 'exact' && Math.abs(exactLeft) > 0.005) {
         setError(exactLeft > 0 ? `${fmt(exactLeft, currency)} still to assign.` : `The amounts are ${fmt(-exactLeft, currency)} over the total.`);
+        return;
+      }
+      if (mode === 'percent' && Math.abs(exactLeft) > 0.005) {
+        setError(exactLeft > 0 ? `${+exactLeft.toFixed(2)}% still to assign.` : `The percents are ${+(-exactLeft).toFixed(2)}% over 100.`);
         return;
       }
     }
@@ -166,54 +244,10 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
     if (on.length === 0) { setError('Select at least one participant.'); return; }
     if (!exact && covered.length > 0 && coveredBy.length === 0) { setError("Pick who's covering the people being treated."); return; }
     setError(null);
-    mediumHaptic();
-    if (homeId) {
-      saveHomeExpenseDirectly({
-        name: name.trim(), receiptDate: startDate, receiptEndDate: endDate || undefined, category,
-        amount, participants: on, paidByName, homeId, exactAmounts: exact ? exactAmounts : undefined,
-      });
-    } else {
-      if (expenseId) deleteHistory(expenseId);
-      saveTripExpenseDirectly({
-        name: name.trim(),
-        receiptDate: startDate,
-        receiptEndDate: endDate || undefined,
-        category,
-        rawItems: [{ name: name.trim(), price: amount, quantity: 1 }],
-        participants: on,
-        paidByName,
-        tripId: tripId!,
-        currency,
-        imageUri: receiptUri,
-        coveredPeople: exact ? [] : covered,
-        coveredBy: exact ? [] : coveredBy,
-        exactAmounts: exact ? exactAmounts : undefined,
-      });
-    }
-    onDone();
-  };
-
-  const toggleCategories = () => {
-    selectionHaptic();
-    if (catPos) { setCatPos(null); return; }
-    // Below the field, unless it sits in the screen's lower half (the Add expense sheet): its search
-    // brings up the keyboard, which would cover a list opened there, so it opens upward instead.
-    const openAtField = () => catRef.current?.measureInWindow((x, y, w, h) => {
-      const winH = Dimensions.get('window').height;
-      setCatPos(y + h > winH / 2 ? { bottom: winH - y + 4, left: x, width: w } : { top: y + h + 4, left: x, width: w });
-    });
-    // With the keyboard up (the name was being typed) the Add expense sheet is lifted above it, and
-    // drops back as the keyboard goes: measured now, the list would be left hanging where the field
-    // used to be. So the keyboard goes first, and the field is measured once the sheet has settled.
-    if (Keyboard.isVisible()) {
-      let opened = false;
-      const open = () => { if (opened) return; opened = true; sub.remove(); clearTimeout(fallback); setTimeout(openAtField, 60); };
-      const sub = Keyboard.addListener('keyboardDidHide', open);
-      const fallback = setTimeout(open, 600);
-      Keyboard.dismiss();
-      return;
-    }
-    openAtField();
+    // Never change a settled balance without saying so.
+    const reopen = wouldReopen();
+    if (reopen.length > 0) { setReopened(reopen); return; }
+    commit();
   };
 
   /** The amount, name and category. `currencyReveal` (0–1) slides a trip's currency in beside the amount. */
@@ -227,8 +261,9 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
       amountTrailing={currencyOptions.length > 1 && <CurrencyDropdown options={currencyOptions} value={currency} onChange={setCurrency} />}
       trailingReveal={currencyReveal}
       name={name} onChangeName={(v) => { setName(v); setError(null); }} onSubmitName={onSubmitName}
-      category={category} categoryOpen={!!catPos} onPressCategory={toggleCategories} categoryRef={catRef}
-      onClearCategory={() => { selectionHaptic(); setCategory(null); setCatPos(null); }} />
+      categories={homeId ? homeExpenseCategories : expenseCategories}
+      category={category} onChangeCategory={setCategory}
+      onCreateCategory={(cat) => { (homeId ? addHomeExpenseCategory : addExpenseCategory)(cat); setCategory(cat); }} />
   );
 
   // Dates, who paid, who's in (equally or exact amounts), treats, and the receipt.
@@ -259,12 +294,9 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
       {people.length > 0 && (
         <>
           <FieldLabel style={{ marginTop: 20 }}>WHO PAID</FieldLabel>
-          <View style={s.chipsWrap}>
-            {people.map((n, i) => (
-              <PersonChip key={n} name={n} index={i} selected={paidByName === n}
-                onPress={() => { selectionHaptic(); setPaidByName(n); }} />
-            ))}
-          </View>
+          {/* The same bubbles as a bill's Who covered the bill: one payer here, so picking one moves the tick. */}
+          <RatPicker rats={people.map((n, i) => ({ id: n, name: n, index: i }))}
+            selected={paidByName ? [paidByName] : []} onToggle={setPaidByName} />
         </>
       )}
 
@@ -274,39 +306,36 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
           <View style={s.exactHeading}>
             <FieldLabel style={{ flex: 1, marginBottom: 0 }}>{'WHO’S SPLITTING'}</FieldLabel>
             {/* The "All rats" chip's look: split equally (to start with) or exact amounts. */}
-            <ChipDropdown minWidth={170} value={exact ? 'exact' : 'equal'}
-              options={[{ value: 'equal', label: 'Equally' }, { value: 'exact', label: 'Exact amounts' }]}
-              onChange={(v) => { setExact(v === 'exact'); setError(null); }} />
+            <ChipDropdown minWidth={170} value={mode}
+              options={SPLIT_MODES}
+              onChange={(v) => { if (v !== mode) setExactText({}); setMode(v as SplitMode); setError(null); }} />
           </View>
           {/* How much of the total is handed out yet: the bill's assign-step bar. */}
-          {exact && amount > 0 && (
+          {mode === 'exact' && amount > 0 && (
             <ProgressSummary style={s.exactProgress} left={`${fmt(amount - exactLeft, currency)} of ${fmt(amount, currency)}`}
               right={Math.abs(exactLeft) <= 0.005 ? 'All assigned' : exactLeft > 0 ? `${fmt(exactLeft, currency)} left` : `${fmt(-exactLeft, currency)} over`}
               progress={(amount - exactLeft) / amount} over={exactLeft < -0.005} />
           )}
+          {mode === 'percent' && (
+            <ProgressSummary style={s.exactProgress} left={`${+typedSum.toFixed(2)}% of 100%`}
+              right={Math.abs(exactLeft) <= 0.005 ? 'All assigned' : exactLeft > 0 ? `${+exactLeft.toFixed(2)}% left` : `${+(-exactLeft).toFixed(2)}% over`}
+              progress={typedSum / 100} over={exactLeft < -0.005} />
+          )}
           {exact ? (
-            <View style={s.exactList}>
-              {people.map((n, i) => (
-                <Card key={n}>
-                  <Avatar name={n} index={i} size={30} />
-                  <Text style={[s.detailText, { flex: 1 }]} numberOfLines={1}>{n === myName ? `${n} (me)` : n}</Text>
-                  <AppInput
-                    leading={<Text style={s.exactSymbol}>{getCurrencySymbol(currency)}</Text>} style={s.exactInput}
-                    value={exactText[n] ?? ''}
-                    onChangeText={(v) => { setExactText((prev) => ({ ...prev, [n]: sanitizeNumberInput(v) })); setError(null); }}
-                    keyboardType="decimal-pad"
-                    placeholder="0.00"
-                    accessibilityLabel={`${n}'s amount`}
-                  />
-                </Card>
-              ))}
-            </View>
+            <ShareRows people={people} myName={myName} values={exactText}
+              onChange={(n, v) => { setExactText((prev) => ({ ...prev, [n]: v })); setError(null); }}
+              symbol={mode === 'exact' ? getCurrencySymbol(currency) : mode === 'percent' ? '%' : '×'}
+              placeholder={mode === 'exact' ? '0.00' : mode === 'percent' ? '0' : '1'}
+              what={mode === 'exact' ? 'amount' : mode === 'percent' ? 'percent' : 'shares'}
+              // Percents and shares: what that comes to, beside the field.
+              figure={mode !== 'exact' && amount > 0 ? (n) => fmt(exactAmounts.find((e) => e.name === n)?.amount ?? 0, currency) : undefined} />
           ) : (
-            <View style={s.chipsWrap}>
-              {people.map((n, i) => (
-                <PersonChip key={n} name={n} index={i} selected={participants.includes(n)} onPress={() => toggleParticipant(n)} />
-              ))}
-            </View>
+            <>
+              <RatPicker rats={people.map((n, i) => ({ id: n, name: n, index: i }))}
+                selected={participants} onToggle={toggleParticipant} />
+              {/* The odd-cent rule, out loud: shares are exact to the cent and add up to the total. */}
+              {!!oddCents && <Text style={s.oddCents}>{oddCents}</Text>}
+            </>
           )}
         </>
       )}
@@ -332,8 +361,8 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
         </View>
       )}
 
-      {/* -- Receipt attachment -- */}
-      {homeId ? null : receiptUri ? (
+      {/* -- Receipt attachment: proof for anyone checking the number -- */}
+      {receiptUri ? (
         <View style={{ marginTop: 20 }}>
           <PressBtn onPress={attachReceipt} activeOpacity={0.85}>
             <Image source={{ uri: receiptUri }} style={s.receiptThumb} resizeMode="cover" />
@@ -350,15 +379,23 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
     </>
   );
 
-  // The category list: drawn once, at the end of whatever holds the form.
-  const categoryList = (
-    <CategoryDropdown kind={homeId ? 'home' : 'trip'} visible={!!catPos} position={catPos}
-      value={category} onChange={setCategory} onClose={() => setCatPos(null)} />
-  );
-
   const errorText = error ? <Text style={s.errorText}>{error}</Text> : null;
 
-  return { basics, details, categoryList, errorText, save, canSave, closeCategories: () => setCatPos(null) };
+  // Asked before an edit changes a balance someone had settled.
+  const nick = useNickname();
+  const confirmReopen = (
+    <ConfirmModal
+      visible={!!reopened}
+      onClose={() => setReopened(null)}
+      title="This changes a settled balance"
+      body={(reopened ?? []).filter((r) => r.amount > 0).map((r) => `${sameName(r.name, myName) ? 'You' : nick(r.name)} had settled up, and would owe ${fmt(r.amount, currency)} again.`).join('\n')
+        || 'Someone who had settled up would be owed money again.'}
+      confirmLabel="Save anyway"
+      onConfirm={commit}
+    />
+  );
+
+  return { basics, details, errorText, save, canSave, confirmReopen };
 }
 
 const s = StyleSheet.create({
@@ -367,9 +404,7 @@ const s = StyleSheet.create({
 
   // assign.tsx's progress section.
   exactProgress: { marginBottom: Spacing.md },
-  exactList: { gap: Spacing.sm },
   exactSymbol: { ...Type.bodySmall, color: C.textSub },
-  exactInput: { width: 110, height: 40, paddingHorizontal: 10, borderRadius: 10, backgroundColor: C.bg, gap: 4, textAlign: 'right' },
 
   // Receipt attachment
   receiptDropZone: {
@@ -395,9 +430,9 @@ const s = StyleSheet.create({
   perDayDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: C.textDim },
 
   // Participants / who paid
-  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   noParticipantsNote: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 16, paddingHorizontal: 4 },
   noParticipantsText: { flex: 1, ...Type.cardDesc, color: C.textDim, lineHeight: 18 },
 
-  errorText: { color: C.error, textAlign: 'center', ...Type.cardDesc },
+  errorText: { color: C.errorText, textAlign: 'center', ...Type.cardDesc },
+  oddCents: { ...Type.caption, color: C.textDim, marginTop: Spacing.sm },
 });

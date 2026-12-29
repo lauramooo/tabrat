@@ -9,7 +9,7 @@ import { Text } from '@/components/design/Text';
 // The small overlapping avatars under a trip or home's name — shared by the Dashboard and
 // Expenses tabs of both, so the header reads identically whichever tab is showing — and, left-aligned
 // at a larger size, on the trip cards on Home and in the Tabs list.
-export function AvatarStrip({ names, size = 18, align = 'center', ringColor = C.bg, max = 8, colorOrder, style }: {
+export function AvatarStrip({ names, size = 18, align = 'center', ringColor = C.bg, max = 8, colorOrder, avoid, style }: {
   names: string[]; size?: number; align?: 'center' | 'left' | 'right';
   /** Most circles to draw; past it, the last one becomes a "+N" for everyone not shown. */
   max?: number;
@@ -17,6 +17,8 @@ export function AvatarStrip({ names, size = 18, align = 'center', ringColor = C.
   ringColor?: string;
   /** The group's people in order, when `names` is only some of them, so each keeps their own bubble color. */
   colorOrder?: string[];
+  /** The card's colour, skipped in the palette so no bubble matches it (see Avatar). */
+  avoid?: string;
   style?: StyleProp<ViewStyle>;
 }) {
   if (names.length === 0) return null;
@@ -58,6 +60,7 @@ export function AvatarStrip({ names, size = 18, align = 'center', ringColor = C.
           name={name}
           index={colorOrder ? Math.max(colorOrder.indexOf(name), 0) : i}
           size={size}
+          avoid={avoid}
           fontSize={Math.round(size * 0.44)}
           style={[s.avatar, circle, ring, cutout ? undefined : margin(i)]}
         />

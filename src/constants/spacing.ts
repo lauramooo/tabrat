@@ -21,6 +21,13 @@ export const Badge = {
 /** One height for every small button and chip (modal buttons, rat chips, Treat someone, voucher chips). */
 export const SMALL_HEIGHT = 37;
 
+/** The two chip sizes, shared by every chip (rat chips, dashed chips): `md` the standard, `sm` a chip out of focus in a carousel. */
+export const ChipSize = {
+  md: { height: SMALL_HEIGHT, paddingHorizontal: 13, fontSize: 13 },
+  sm: { height: 31, paddingHorizontal: 11, fontSize: 12 },
+} as const;
+export type ChipSizeName = keyof typeof ChipSize;
+
 // Canonical size for every input-like control (text fields, amount fields, date pickers) —
 // same rectangle, same rounded corners, same height everywhere.
 export const InputMetrics = {
@@ -35,3 +42,10 @@ export const InputMetrics = {
  * `gap` is between buttons set side by side.
  */
 export const Footer = { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: 0, dropIntoSafeArea: 16, gap: 10 } as const;
+
+/**
+ * How far a footer laid on the screen's bottom edge keeps its buttons up off it: the home indicator's strip, less
+ * the part they drop into. The same distance is kept above the keyboard when it's up — by a sheet's footer and by
+ * a sheet's own small buttons alike (`sheetBottomPad`).
+ */
+export const footerEdgeGap = (bottomInset: number) => bottomInset - Math.min(bottomInset, Footer.dropIntoSafeArea);

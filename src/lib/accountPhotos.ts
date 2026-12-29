@@ -76,3 +76,11 @@ export async function refreshAccountNames(ids: string[]) {
   for (const row of (data ?? []) as { id: string; display_name: string }[]) names[row.id] = row.display_name.trim();
   useSplitStore.getState().adoptAccountNames(names);
 }
+
+// One linked account's @username, for a rat's page (Rats tab); null for none, or offline.
+export async function fetchAccountUsername(id: string): Promise<string | null> {
+  if (!syncUserId) return null;
+  const { data, error } = await supabase.rpc('account_usernames', { ids: [id] });
+  if (error) { console.warn('[accountUsernames]', error.message); return null; }
+  return ((data ?? []) as { id: string; username: string }[])[0]?.username ?? null;
+}

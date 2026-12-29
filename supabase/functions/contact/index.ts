@@ -1,6 +1,7 @@
-// The Account tab's "Contact us" box: saves the message (support_messages) and emails it to the app
+// The "Contact us" sheet (Home's rat bubble): saves the message (support_messages) and emails it to the app
 // owner through Resend, with Reply-To set to the sender's own email, so answering it from the
-// inbox goes straight back to them. The message is kept even if the email fails.
+// inbox goes straight back to them. The message is kept even if the email fails; a screenshot, if one
+// came with it, only goes in the email.
 //
 // Secrets (supabase secrets set …):
 //   RESEND_API_KEY      — from resend.com
@@ -17,6 +18,8 @@ const corsHeaders = {
 };
 
 const MAX_LENGTH = 5000;
+// A screenshot arrives as base64 JPEG; about 4 MB of image is plenty for a phone screenshot.
+const MAX_SCREENSHOT_CHARS = 6_000_000;
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...corsHeaders } });
@@ -43,12 +46,15 @@ Deno.serve(async (req) => {
   if (userError || !user) return json({ error: 'Unauthorized' }, 401);
 
   let message = '';
+  let screenshot: string | null = null;
   try {
     const body = await req.json();
     message = typeof body?.message === 'string' ? body.message.trim() : '';
+    if (typeof body?.screenshot === 'string' && body.screenshot) screenshot = body.screenshot;
   } catch { /* falls through to the empty check */ }
   if (!message) return json({ error: 'Write a message first.' }, 400);
   if (message.length > MAX_LENGTH) return json({ error: `Keep it under ${MAX_LENGTH} characters.` }, 400);
+  if (screenshot && screenshot.length > MAX_SCREENSHOT_CHARS) return json({ error: 'That screenshot is too big. Try a smaller one.' }, 400);
 
   const admin = createClient(url, serviceRoleKey);
   const { data: row, error: insertError } = await admin.from('support_messages')
@@ -73,6 +79,7 @@ Deno.serve(async (req) => {
         subject: `Tab Rat: message from ${name}${handle}`,
         text: `${message}\n\n— ${name}${handle}${user.email ? `, ${user.email}` : ''}`,
         html: `<p style="white-space:pre-wrap">${escapeHtml(message)}</p><p style="color:#888">— ${escapeHtml(name + handle)}${user.email ? `, ${escapeHtml(user.email)}` : ''}</p>`,
+        ...(screenshot ? { attachments: [{ filename: 'screenshot.jpg', content: screenshot }] } : {}),
       }),
     });
     if (res.ok) await admin.from('support_messages').update({ emailed: true }).eq('id', row.id);

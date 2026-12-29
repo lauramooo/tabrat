@@ -8,19 +8,21 @@ import { AppInput } from './AppInput';
 /**
  * A `RemovableChip` being typed into: the same dotted pill, its words a field, and the small blue price chip
  * inside it a field too, with a $ in front — so adding or changing an add-on happens in the chip itself.
- * It takes a row of its own, full width, while it's open.
+ * Without `onPrice` it's just the words (a new category). It takes a row of its own, full width, while it's open.
  */
 export function EditableChip({ text, price, onText, onPrice, placeholder, onFocus, onBlur, onSubmit }: {
-  text: string; price: string; onText: (v: string) => void; onPrice: (v: string) => void; placeholder?: string;
+  text: string; price?: string; onText: (v: string) => void; onPrice?: (v: string) => void; placeholder?: string;
   onFocus?: () => void; onBlur?: () => void; onSubmit?: () => void;
 }) {
   return (
     <View style={s.chip}>
       <AppInput style={s.text} value={text} onChangeText={onText} placeholder={placeholder} autoFocus
         returnKeyType="done" onSubmitEditing={onSubmit} onFocus={onFocus} onBlur={onBlur} />
-      <AppInput style={s.badge} value={price} onChangeText={(v) => onPrice(sanitizeNumberInput(v))}
-        keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel="Price"
-        leading={<DollarIcon color={C.homeFg} size={11} />} onFocus={onFocus} onBlur={onBlur} />
+      {onPrice && (
+        <AppInput style={s.badge} value={price ?? ''} onChangeText={(v) => onPrice(sanitizeNumberInput(v))}
+          keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel="Price"
+          leading={<DollarIcon color={C.homeFg} size={11} />} onFocus={onFocus} onBlur={onBlur} />
+      )}
     </View>
   );
 }

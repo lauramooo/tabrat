@@ -27,7 +27,7 @@ export type ActivityEntry = {
 /**
  * A log of what's happened, newest first: a line per thing, the avatar of who did it (or the badge of
  * what it's about), the date at the right — plain rows, no cards. Under a rat's receipt on a bill or a
- * group, and the page behind Home's bell, so they all read the same.
+ * group, and the Activity tab, so they all read the same.
  */
 export function ActivityLog({ entries, label = 'ACTIVITY', style }: { entries: ActivityEntry[]; label?: string; style?: ComponentStyle }) {
   if (entries.length === 0) return null;

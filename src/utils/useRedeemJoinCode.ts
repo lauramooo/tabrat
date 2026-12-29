@@ -17,8 +17,10 @@ export function useRedeemJoinCode() {
     const joined = kind === 'trip' ? trips.find((t) => t.id === itemId)?.name
       : kind === 'home' ? homes.find((h) => h.id === itemId)?.name
       : history.find((r) => r.id === itemId)?.restaurantName;
+    // A bill is a "tab" wherever it's worded.
+    const noun = kind === 'bill' ? 'tab' : kind;
     logActivity({
-      kind, tier: 'self', text: `You joined ${joined ?? `a ${kind}`}`,
+      kind, tier: 'self', text: `You joined ${joined ?? `a ${noun}`}`, title: joined ?? `A ${noun}`, sub: `You joined a ${noun}`,
       target: kind === 'bill' ? undefined : { type: kind, id: itemId },
     });
     const go = replace ? router.replace : router.push;

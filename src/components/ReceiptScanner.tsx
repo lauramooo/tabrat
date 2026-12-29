@@ -1,18 +1,19 @@
 import { ScanIcon } from '@/components/FigmaIcons';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { manipulableImage } from '@/utils/manipulableImage';
 import * as ImagePicker from 'expo-image-picker';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionSheetIOS, Alert, AppState, Image, PanResponder, Platform,
   StyleSheet, View,
 } from 'react-native';
-import { Button, ChevronSize, CloseButton, ConfirmModal, FooterBar } from '@/components/design';
+import { Button, ChevronSize, CloseButton, ConfirmModal, FooterBar, useSwipeBlock } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { FoundList, PinnedRat, ScanStatus, ScanSweep, type FoundItem } from '@/components/ScanningOverlay';
 import { useSplitStore } from '@/store/useSplitStore';
-import { getStorageItem, setStorageItem } from '@/app/settings';
+import { getStorageItem, setStorageItem } from '@/utils/profileStorage';
 import { supabase } from '@/lib/supabase';
 import { readReceiptRows } from '@/utils/receiptText';
 import { prepareScanNotice, scanBack, scanLeft } from '@/utils/scanNotice';
@@ -135,6 +136,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
   const [base64, setBase64] = useState<string | null>(null);
   const [replaceVisible, setReplaceVisible] = useState(false);
   const [loading, setLoading] = useState(false);
+  const swipeBlock = useSwipeBlock();
   const [error, setError] = useState<string | null>(null);
   const [consentVisible, setConsentVisible] = useState(false);
   const scanAbortRef = useRef<AbortController | null>(null);
@@ -516,10 +518,10 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
 
     try {
       // The manipulator's own view of the file, not <Image onLoad>'s — see the crop comment below.
-      const probe = await ImageManipulator.manipulate(uri).renderAsync();
-      const iw = probe.width;
-      const ih = probe.height;
-      let context = ImageManipulator.manipulate(uri);
+      const photo = await manipulableImage(uri);
+      const iw = photo.width;
+      const ih = photo.height;
+      let context = ImageManipulator.manipulate(photo.source);
       let outW = iw;
       let outH = ih;
 
@@ -741,6 +743,8 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
               <View
                 ref={containerRef}
                 collapsable={false}
+                // A drag on the photo crops it (a corner, or the photo slid and pinched): never a swipe closing the tab's card.
+                onTouchStart={swipeBlock.blockNow}
                 // Whole points: a photo drawn into a frame that ends part way through a pixel is resampled, which
                 // on a phone reads as soft.
                 style={[styles.imageWrapper, photoFit && { width: Math.round(photoFit.displayW), height: Math.round(photoFit.displayH) }]}
@@ -775,11 +779,6 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
                     ))}
                   </>
                 )}
-                {!photoFailed && cropReady && !userAdjustedCrop && (
-                  <View pointerEvents="none" style={styles.cropTipWrap}>
-                    <Text style={styles.tipPill}>Drag the corners or pinch the photo to crop</Text>
-                  </View>
-                )}
               </View>
               <View style={styles.imageClearBtn}>
                 <CloseButton size="medium" accessibilityLabel="Remove photo" onPress={clearImage} />
@@ -790,6 +789,10 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
 
         {error ? (
           <Text variant="bodySmall" style={styles.errorText}>{error}</Text>
+        ) : !photoFailed && !loading ? (
+          // Under the photo, not on it: cropping is optional, and the whole receipt stays in view. It stays
+          // once you start cropping, so the photo above never changes size mid-drag.
+          <Text style={styles.cropHint}>Drag the corners or pinch to crop, or scan it as it is</Text>
         ) : null}
       </View>
 
@@ -817,7 +820,7 @@ export function ReceiptScanner({ onScanned, onCancel, onPhoto, reuse = false }: 
         onClose={() => setReplaceVisible(false)}
         onConfirm={startScan}
         title="Replace your items?"
-        body="The new scan replaces this bill's items and who they're assigned to."
+        body="The new scan replaces this tab's items and who they're assigned to."
         cancelLabel="Keep items"
         confirmLabel="Rescan"
       />
@@ -872,11 +875,12 @@ const styles = StyleSheet.create({
     lineHeight: 14,
   },
 
-  errorText: { color: C.error, textAlign: 'center', paddingHorizontal: 8 },
-  // Shown over the photo until the user first moves a crop corner. Centered so it never sits on
-  // top of a corner handle; pointerEvents none so it can't block a drag either.
+  errorText: { color: C.errorText, textAlign: 'center', paddingHorizontal: 8 },
+  // The crop hint as the photo crop's own (PhotoCropModal's `hint`), centred under the photo.
+  cropHint: { ...Type.cardDesc, color: C.textDim, textAlign: 'center' },
+  // A note laid over the photo (it couldn't be opened). Centered; pointerEvents none so it can't block a drag.
   cropTipWrap: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, justifyContent: 'center', alignItems: 'center', padding: 24 },
-  // Yellow photo-tip pill, shared by the import-screen tip and the crop tip on the photo.
+  // Yellow photo-tip pill, shared by the import-screen tip and the can't-open note on the photo.
   tipPill: {
     ...Type.labelMedium,
     color: C.text,

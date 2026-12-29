@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Dimensions, StyleSheet, View } from 'react-native';
-import { Button, Card, EditSheet, ConfirmModal, CurrencyField, DateRangeField, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
+import { Button, EditSheet, ConfirmModal, CurrencyField, DateRangeField, FieldLabel, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { CategoriesField, RatsField } from '@/components/GroupEditFields';
@@ -11,6 +11,11 @@ import { sortWithMeFirst } from '@/utils/sortPeople';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 import { AppInput } from '@/components/design/AppInput';
+import { GroupNameField } from '@/components/GroupPhotoButton';
+import type { PickedPhoto } from '@/components/PhotoSourceModal';
+import { saveTripPhoto } from '@/lib/accountPhotos';
+import type { TripKind } from '@/types';
+import { tripKind } from '@/utils/groupKinds';
 
 
 const SCREEN_H = Dimensions.get('window').height;
@@ -18,7 +23,7 @@ const SCREEN_H = Dimensions.get('window').height;
 /** The edit form for a trip: its name, dates, people, currencies and budgets. */
 export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePreview }: {
   visible: boolean;
-  trip: { id: string; name: string; emoji: string; startDate: string; endDate?: string; people?: string[]; currencies?: string[]; currency?: string; budget?: number; groupBudget?: number; personLinks?: Record<string, string> } | null;
+  trip: { id: string; name: string; emoji: string; kind?: TripKind; photoUri?: string | null; startDate: string; endDate?: string; people?: string[]; currencies?: string[]; currency?: string; budget?: number; groupBudget?: number; personLinks?: Record<string, string> } | null;
   myName: string;
   onClose: () => void;
   onSave: (data: { name: string; emoji: string; startDate: string; endDate: string; people: string[]; currencies: string[]; budget?: number; groupBudget?: number }) => void;
@@ -33,6 +38,8 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
   const [people, setPeople] = useState<string[]>([]);
   const [myBudget, setMyBudget] = useState('');
   const [groupBudget, setGroupBudget] = useState('');
+  // A photo picked (or deleted, null) here, kept on Save; undefined = the group's own.
+  const [photo, setPhoto] = useState<PickedPhoto | null | undefined>(undefined);
   const { history, expenseCategories, addExpenseCategory, updateExpenseCategory, removeExpenseCategory } = useSplitStore();
   const [deleteCatConfirm, setDeleteCatConfirm] = useState<string | null>(null);
 
@@ -53,6 +60,7 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
       setCurrencies(trip.currencies ?? (trip.currency ? [trip.currency] : ['USD']));
       setPeople(sortWithMeFirst(trip.people ?? [], myName));
       setMyBudget(trip.budget ? String(trip.budget) : ''); setGroupBudget(trip.groupBudget ? String(trip.groupBudget) : '');
+      setPhoto(undefined);
     } else if (!visible) {
       onLivePreview?.(null);
     }
@@ -67,11 +75,11 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
     setCurrencies((prev) => prev.includes(code) ? (prev.length > 1 ? prev.filter((c) => c !== code) : prev) : [...prev, code]);
   };
 
-  const changed = !!trip && JSON.stringify([name, emoji, startDate, endDate, currencies, people, myBudget, groupBudget]) !== JSON.stringify([
+  const changed = !!trip && (photo !== undefined || JSON.stringify([name, emoji, startDate, endDate, currencies, people, myBudget, groupBudget]) !== JSON.stringify([
     trip.name ?? '', trip.emoji ?? '✈️', trip.startDate ?? '', trip.endDate ?? '',
     trip.currencies ?? (trip.currency ? [trip.currency] : ['USD']), sortWithMeFirst(trip.people ?? [], myName),
     trip.budget ? String(trip.budget) : '', trip.groupBudget ? String(trip.groupBudget) : '',
-  ]);
+  ]));
 
   if (!visible) return null;
 
@@ -83,8 +91,8 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
       title={<Text style={s.title}>Edit group</Text>}
     >
       <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ maxHeight: SCREEN_H * 0.6 }}>
-        <FieldLabel>NAME</FieldLabel>
-        <Input value={name} onChangeText={setName} placeholder="Trip name" placeholderTextColor={C.textDim} style={s.field} />
+        <GroupNameField kind={tripKind(trip ?? undefined)} photoUri={photo === undefined ? trip?.photoUri : photo?.uri}
+          onPhoto={setPhoto} name={name} onChangeName={setName} />
 
         <FieldLabel>DATES</FieldLabel>
         <DateRangeField startDate={startDate} endDate={endDate} onChange={(st, en) => { setStartDate(st); setEndDate(en); }} style={s.field} />
@@ -128,6 +136,7 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
           onPress={() => {
             if (!name.trim()) return;
             mediumHaptic();
+            if (trip && photo !== undefined) saveTripPhoto(trip.id, photo);
             const myBudgetNum = parseAmount(myBudget);
             const groupBudgetNum = parseAmount(groupBudget);
             onSave({
@@ -149,7 +158,7 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
         setDeleteCatConfirm(null);
       }}
       title="Delete category?"
-      body={`This category is used on ${deleteCatCount} expense${deleteCatCount !== 1 ? 's' : ''} in this trip. ${deleteCatCount !== 1 ? "Those expenses won't be deleted — they'll" : "That expense won't be deleted — it'll"} just be uncategorized.`}
+      body={`This category is used on ${deleteCatCount} expense${deleteCatCount !== 1 ? 's' : ''} in this group. ${deleteCatCount !== 1 ? "Those expenses won't be deleted — they'll" : "That expense won't be deleted — it'll"} just be uncategorized.`}
       confirmLabel="Delete"
       confirmVariant="destructive"
     />

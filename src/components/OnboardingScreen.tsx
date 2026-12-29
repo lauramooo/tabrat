@@ -5,12 +5,12 @@ import { Button, FooterBar, HELPER_GAP, Chevron, CloseButton, CurrencyField, DRO
 import { HangingTailArt, HANGING_TAIL, PEEKING_RAT, PeekingRatArt } from '@/components/FigmaIcons';
 import { CheckMark } from '@/components/design/CircleButtons';
 import { PayPreferencesFields, usePayPreferences } from '@/components/PayPreferences';
-import { PhotoSourceModal } from '@/components/PhotoSourceModal';
+import { PhotoSourceModal, type PhotoAnchor } from '@/components/PhotoSourceModal';
 import { ProfilePhotoButton } from '@/components/ProfilePhotoButton';
 import { C } from '@/constants/colors';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/app/settings';
+import { PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/utils/profileStorage';
 import { uploadProfilePhoto } from '@/lib/accountPhotos';
 import { supabase } from '@/lib/supabase';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -53,6 +53,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
   const [photoBase64, setPhotoBase64] = useState<string | null>(null);
   const [currency, setCurrency] = useState('USD');
   const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
+  const [photoAnchor, setPhotoAnchor] = useState<PhotoAnchor | null>(null);
   const pay = usePayPreferences();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -166,7 +167,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
             {page === 0 ? (
               <>
                 <View style={s.photoWrap}>
-                  <ProfilePhotoButton photoUri={photoUri} size={84} onPress={() => { selectionHaptic(); setPhotoSheetVisible(true); }} />
+                  <ProfilePhotoButton photoUri={photoUri} size={84} onPress={(a) => { selectionHaptic(); setPhotoAnchor(a); setPhotoSheetVisible(true); }} />
                 </View>
 
                 {/* The photo is on the left, so the rat (on the right) sits beside it, not under it. */}
@@ -242,21 +243,21 @@ export function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
         </FooterBar>
       </View>
 
-      <PhotoSourceModal visible={photoSheetVisible} title="Profile photo" onClose={() => setPhotoSheetVisible(false)}
+      <PhotoSourceModal visible={photoSheetVisible} anchor={photoAnchor} title="Profile photo" photoUri={photoUri} single onClose={() => setPhotoSheetVisible(false)}
         onPicked={(p) => { setPhotoUri(p.uri); setPhotoBase64(p.base64); }}
         onRemove={photoUri ? () => { setPhotoUri(null); setPhotoBase64(null); } : undefined} />
     </SafeAreaView>
   );
 }
 
-type UsernameStatus = null | 'checking' | 'available' | 'taken' | 'invalid' | 'unknown';
+export type UsernameStatus = null | 'checking' | 'available' | 'taken' | 'invalid' | 'unknown';
 
 /**
  * Checks the username against everyone else's as it's typed, a moment after typing stops (the
  * `is_username_available` RPC — the unique index on profiles is still the final word at save).
  * `null` while it's shorter than the minimum.
  */
-function useUsernameStatus(handle: string): UsernameStatus {
+export function useUsernameStatus(handle: string): UsernameStatus {
   // The last answer, kept with the username it was for, so an answer for an older one never shows.
   const [result, setResult] = useState<{ handle: string; status: 'available' | 'taken' | 'unknown' } | null>(null);
   const valid = handle.length >= 3 && HANDLE_PATTERN.test(handle);
@@ -275,22 +276,22 @@ function useUsernameStatus(handle: string): UsernameStatus {
 }
 
 /** A red line under a field that needs fixing, with the red X. */
-function FieldProblem({ text }: { text: string }) {
+export function FieldProblem({ text }: { text: string }) {
   return (
     <View style={s.helper}>
       <CloseButton size="small" restFill={C.error} />
-      <Text style={[s.helperText, { color: C.error }]}>{text}</Text>
+      <Text style={[s.helperText, { color: C.errorText }]}>{text}</Text>
     </View>
   );
 }
 
 /** The line under the username field: the length rule while it's being typed in, then whether it's free. */
-function UsernameHelper({ status, focused }: { status: UsernameStatus; focused: boolean }) {
+export function UsernameHelper({ status, focused }: { status: UsernameStatus; focused: boolean }) {
   if (status === 'available') {
     return (
       <View style={s.helper}>
         <CheckMark size="small" color={C.text} fillColor={C.successBg} />
-        <Text style={[s.helperText, { color: C.success }]}>Username available</Text>
+        <Text style={[s.helperText, { color: C.successText }]}>Username available</Text>
       </View>
     );
   }
@@ -343,7 +344,7 @@ const s = StyleSheet.create({
 
   photoWrap: { alignSelf: 'flex-start', marginTop: BELOW_SUBTITLE },
 
-  errorText: { color: C.error, fontSize: 13, fontFamily: 'Poppins_400Regular', marginTop: 12 },
+  errorText: { color: C.errorText, fontSize: 13, fontFamily: 'Poppins_400Regular', marginTop: 12 },
 
   skipHidden: { opacity: 0 },
 });

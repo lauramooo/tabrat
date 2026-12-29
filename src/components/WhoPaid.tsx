@@ -98,7 +98,7 @@ export function WhoPaid({ people, payers, total, onChange, onVoucher, onGift, ex
 
   return (
     <View>
-      <FieldLabel>WHO COVERED THE BILL</FieldLabel>
+      <FieldLabel>WHO COVERED THE TAB</FieldLabel>
       <RatPicker
         rats={people.map((person, i) => ({ id: person.id, name: person.name, index: i }))}
         selected={picked}
@@ -211,7 +211,7 @@ function UnevenOptions({ people, total, choice, draft, onDraft, onChoice, onSave
                 <Text style={s.name} numberOfLines={1}>{person.name}</Text>
                 {/* Once someone's down, the rest of the bill is one tap on anyone else who hasn't put anything in. */}
                 {left > 0.005 && given > 0 && !(num(values, person.id) > 0) && (
-                  <Button variant="secondary" size="small" label={`+ ${unit(left)}`}
+                  <Button variant="secondary" size="small" label={`+ ${unit(left)}`} style={{ alignSelf: 'center' }}
                     onPress={() => { selectionHaptic(); setValue(person.id, mode === 'percent' ? pctText(left) : left.toFixed(2)); }} />
                 )}
                 <View style={s.amount}>

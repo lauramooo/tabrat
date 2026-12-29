@@ -247,6 +247,47 @@ export function splitWithGifts(
   return applyGifts(participants.map((name) => ({ name, amount: share })), covered, coveredBy);
 }
 
+/**
+ * A total split evenly to the cent, so the shares add up exactly. Whatever cents don't divide evenly go one
+ * each to the payer first (they're owed a cent less, nobody else pays more), then down the list. The form
+ * says so under the split (`oddCentNote`).
+ */
+export function equalShares(total: number, participants: string[], payer?: string | null): Array<{ name: string; amount: number }> {
+  if (participants.length === 0) return [];
+  const order = payer && participants.includes(payer) ? [payer, ...participants.filter((p) => p !== payer)] : participants;
+  const parts = splitByWeights(total, order.map(() => 1));
+  return participants.map((name) => ({ name, amount: parts[order.indexOf(name)] }));
+}
+
+/** "Ana covers the extra 2¢" — who an even split's leftover cents fall to; null when it divides evenly. */
+export function oddCentNote(total: number, participants: string[], payer: string | null | undefined, currency?: string): string | null {
+  if (participants.length < 2 || !(total > 0)) return null;
+  const shares = equalShares(total, participants, payer);
+  const low = Math.min(...shares.map((x) => x.amount));
+  const extra = shares.filter((x) => x.amount > low + 0.001);
+  if (extra.length === 0) return null;
+  const cent = currency && ['JPY', 'KRW'].includes(currency) ? 'unit' : '¢';
+  const payerTakes = payer && extra.length === 1 && extra[0].name === payer;
+  return `${fmt(low, currency)} each${payerTakes ? `; ${payer} covers the extra 1${cent}` : `; ${extra.map((x) => x.name).join(', ')} ${extra.length === 1 ? 'covers' : 'each cover'} an extra 1${cent}`}`;
+}
+
+/**
+ * A total shared out in proportion to `weights` (percents, shares — any positive numbers), to the cent and
+ * adding up exactly: each gets their rounded-down part, and the leftover cents go to whoever was rounded
+ * down most (the first of them on a tie).
+ */
+export function splitByWeights(total: number, weights: number[]): number[] {
+  const sum = weights.reduce((a, w) => a + (w > 0 ? w : 0), 0);
+  if (sum <= 0) return weights.map(() => 0);
+  const totalCents = Math.round(total * 100);
+  const exact = weights.map((w) => (w > 0 ? (totalCents * w) / sum : 0));
+  const floors = exact.map((x) => Math.floor(x + 1e-9));
+  let left = totalCents - floors.reduce((a, b) => a + b, 0);
+  const order = exact.map((x, i) => ({ i, frac: x - floors[i] })).sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (const { i } of order) { if (left <= 0) break; if (weights[i] > 0) { floors[i] += 1; left -= 1; } }
+  return floors.map((c) => c / 100);
+}
+
 // Derived from the shared currency list (src/constants/currencies.ts) rather than a separate
 // hardcoded map — previously this had its own drifted-out-of-sync copy of symbols that was
 // missing most of the currencies selectable elsewhere in the app, so picking one of those showed
@@ -302,11 +343,13 @@ export interface Settlement {
 type SettlementTab = { personAmounts?: Array<{ name: string; amount: number }>; paidByName?: string };
 
 /**
- * How "who owes who" is worked out: everyone's overall balance is settled in as few payments as
- * possible, so nobody both pays and gets paid — which can route money through someone they
- * didn't directly share a bill with.
+ * How "who owes who" is worked out. Simplified (the default), everyone's overall balance is settled
+ * in as few payments as possible, so nobody both pays and gets paid — which can route money through
+ * someone they didn't directly share a bill with. Not simplified (a group's "Simplify debts" off),
+ * each pair settles only what they shared, netted against each other: more payments, but every one
+ * traces back to an expense the two were on together.
  */
-export function calculateTripSettlement(tabs: SettlementTab[]): Settlement[] {
+export function calculateTripSettlement(tabs: SettlementTab[], { simplify = true }: { simplify?: boolean } = {}): Settlement[] {
   // owed[a][b] = how much a owes b, before netting against what b owes a
   const owed: Record<string, Record<string, number>> = {};
   const order: string[] = [];
@@ -333,7 +376,7 @@ export function calculateTripSettlement(tabs: SettlementTab[]): Settlement[] {
       else if (net < -0.005) pairs.push({ from: b, to: a, amount: -net });
     }
   }
-  return minimizePayments(pairs);
+  return simplify ? minimizePayments(pairs) : pairs;
 }
 
 // Collapses debts into each person's overall balance, then pays the biggest debtor to the biggest
@@ -417,6 +460,8 @@ export interface LedgerLine {
   paymentId?: string;
   /** A payment still waiting for the person paid to confirm it. */
   pending?: boolean;
+  /** How a payment was made, when not through a pay app: cash, another way, or let go. */
+  method?: 'cash' | 'other' | 'forgiven';
   /** A payment that settles one expense (a bill's own paid mark): that expense's record id and name, so the statement can show it under that line. */
   forId?: string;
   forName?: string;
@@ -427,7 +472,7 @@ export interface LedgerLine {
 // lines add up to exactly what they still owe overall.
 export function personLedger(
   records: Array<SettlementTab & { id?: string; restaurantName?: string; total?: number; date: string; receiptDate?: string; payers?: Array<{ personId: string; amount: number }>; fullPeople?: Array<{ id: string; name: string }> }>,
-  payments: Array<{ id?: string; from: string; to: string; amount: number; date: string; confirmed?: boolean }>,
+  payments: Array<{ id?: string; from: string; to: string; amount: number; date: string; confirmed?: boolean; method?: 'cash' | 'other' | 'forgiven' }>,
   person: string,
 ): LedgerLine[] {
   const lines: LedgerLine[] = [];
@@ -462,7 +507,9 @@ export function personLedger(
     lines.push({
       forId,
       forName: forId ? records.find((r) => r.id === forId)?.restaurantName || 'Expense' : undefined,
-      name: 'Settled',
+      // How the statement says it was settled, so "why is this zero?" answers itself.
+      name: p.method === 'forgiven' ? 'Let go' : p.method === 'cash' ? 'Paid in cash' : p.method === 'other' ? 'Settled outside the app' : 'Settled',
+      method: p.method,
       date: expenseISODate({ date: p.date }),
       at: new Date(p.date).getTime(),
       paidBy: [p.from],

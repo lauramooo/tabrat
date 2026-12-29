@@ -1,4 +1,5 @@
 import { useRef, useState, type ComponentProps } from 'react';
+import { useNickname } from '@/utils/nicknames';
 import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
@@ -10,7 +11,7 @@ import { CheckMark, Chevron } from './CircleButtons';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import type { SettlePayment } from '@/types';
+import type { PaymentMethod, SettlePayment } from '@/types';
 import { fmt, getCurrencySymbol, sanitizeNumberInput, type Settlement, parseAmount } from '@/utils/calculator';
 import { fmtMonthDay } from '@/utils/date';
 import { selectionHaptic } from '@/utils/haptics';
@@ -24,6 +25,7 @@ import { EmptyHint } from './EmptyHint';
 import { PendingPaymentRows } from './PendingPaymentRows';
 import { SettleReceiptContent, settleReceiptText } from './Receipts';
 import { ShareImageModal } from './ShareImageModal';
+import { SegmentedToggle } from './SegmentedToggle';
 import { Text } from './Text';
 import { AppInput } from './AppInput';
 
@@ -132,16 +134,20 @@ export function WhoOwesWho({ heading, title, subtitle, people, myName, currency,
 
 type Who = { people: string[]; myName: string; currency?: string };
 
+/** " · in cash" — how a recorded payment was made, after its date. */
+export const methodNote = (m?: PaymentMethod) => (m === 'cash' ? ' · in cash' : m === 'other' ? ' · outside the app' : m === 'forgiven' ? ' · let go' : '');
+
 /** "Lei owes Mom", "You owe Mom", "Lei owes you" — and "Lei settled with Mom". */
-function sentence({ from, to }: { from: string; to: string }, myName: string, verb: 'owes' | 'settled') {
+function sentence({ from, to }: { from: string; to: string }, myName: string, verb: 'owes' | 'settled', nick: (n: string) => string) {
   const isMe = (name: string) => !!myName && sameName(name, myName);
   const plain = { owes: 'owe', settled: 'settled' }[verb];
-  return `${isMe(from) ? `You ${plain}` : `${from} ${verb}`}${verb === 'settled' ? ' with' : ''} ${isMe(to) ? 'you' : to}`;
+  return `${isMe(from) ? `You ${plain}` : `${nick(from)} ${verb}`}${verb === 'settled' ? ' with' : ''} ${isMe(to) ? 'you' : nick(to)}`;
 }
 
 function DebtCard({ debt, people, myName, currency, onPress, onSettle, onSwipeOpen }: Who & {
   debt: Settlement; onPress: () => void; onSettle: () => void; onSwipeOpen: (ref: Swipeable) => void;
 }) {
+  const nick = useNickname();
   const swipeRef = useRef<Swipeable>(null);
   const { swipeProps, guard } = useSwipeGuard(swipeRef, () => { if (swipeRef.current) onSwipeOpen(swipeRef.current); });
   return (
@@ -153,7 +159,7 @@ function DebtCard({ debt, people, myName, currency, onPress, onSettle, onSwipeOp
       )}>
       <Card onPress={guard(onPress)} pressBorderColor={AVATAR_PALETTE[Math.max(people.indexOf(debt.from), 0) % AVATAR_PALETTE.length].bg}>
         <DebtBubbles from={debt.from} to={debt.to} people={people} />
-        <Text style={s.title} numberOfLines={2}>{sentence(debt, myName, 'owes')}</Text>
+        <Text style={s.title} numberOfLines={2}>{sentence(debt, myName, 'owes', nick)}</Text>
         <Text style={s.amount}>{fmt(debt.amount, currency)}</Text>
       </Card>
     </Swipeable>
@@ -163,13 +169,14 @@ function DebtCard({ debt, people, myName, currency, onPress, onSettle, onSwipeOp
 export function PaidCard({ payment, people, myName, currency, onUndo, onSwipeOpen }: Who & {
   payment: SettlePayment; onUndo?: () => void; onSwipeOpen?: (ref: Swipeable) => void;
 }) {
+  const nick = useNickname();
   const swipeRef = useRef<Swipeable>(null);
   const card = (
     <Card style={s.paidCard}>
       <DebtBubbles from={payment.from} to={payment.to} people={people} />
       <View style={s.paidText}>
-        <Text style={s.paidTitle} numberOfLines={2}>{sentence(payment, myName, 'settled')}</Text>
-        <Text style={s.date}>{fmtMonthDay(payment.date)}</Text>
+        <Text style={s.paidTitle} numberOfLines={2}>{sentence(payment, myName, 'settled', nick)}</Text>
+        <Text style={s.date}>{fmtMonthDay(payment.date)}{methodNote(payment.method)}</Text>
       </View>
       <View style={s.paidAmountRow}>
         <CheckMark selected={false} color={C.success} />
@@ -199,37 +206,77 @@ function SettleModal({ onClose, ...form }: ComponentProps<typeof SettleForm> & {
   );
 }
 
+/** How a payment was made, for the settle form's switch: through a pay app (unset), cash, or another way. */
+const METHODS: { key: 'app' | 'cash' | 'other'; label: string }[] = [
+  { key: 'app', label: 'Pay app' },
+  { key: 'cash', label: 'Cash' },
+  { key: 'other', label: 'Other way' },
+];
+
 /**
- * One debt to settle: who and how much, then a field showing what's due (type less to settle part of
- * it) beside the button. Money changes hands outside the app — this only records it. Shared by the Settle pop-up and
- * the Settle tab of a rat's sheet, so the two look the same.
+ * One debt to settle: who and how much, then a field showing what's due (type less to settle part of it, or
+ * more — the difference then turns around) beside the button, and how it was paid. Money changes hands outside
+ * the app — this only records it. The person owed can also let it go: it clears the debt, and nobody is told.
+ * Shared by the Settle pop-up and the Settle tab of a rat's sheet, so the two look the same.
  */
-export function SettleForm({ debt, people, myName, currency, onSettle }: Who & {
+export function SettleForm({ debt, people, myName, currency, onSettle, onForgive, noMethod }: Who & {
   debt: Settlement;
-  onSettle: (amount: number) => void;
+  /** Without "how it was paid" (Home's balance sheet): recorded as paid by app. */
+  noMethod?: boolean;
+  onSettle: (amount: number, method?: PaymentMethod) => void;
+  /** Offered only to the person owed: clears the debt as a write-off. */
+  onForgive?: () => void;
 }) {
+  const nick = useNickname();
   const [text, setText] = useState('');
+  const [method, setMethod] = useState<'app' | 'cash' | 'other'>('app');
+  const [forgiving, setForgiving] = useState(false);
   const typed = parseAmount(text);
-  const amount = typed > 0 ? Math.min(typed, debt.amount) : debt.amount;
+  const amount = typed > 0 ? typed : debt.amount;
   const partial = amount < debt.amount - 0.005;
+  const over = amount - debt.amount;
+  const isMe = (name: string) => !!myName && sameName(name, myName);
+  const canForgive = !!onForgive && isMe(debt.to);
   return (
     <View style={s.form}>
       <View style={s.summary}>
         <DebtBubbles from={debt.from} to={debt.to} people={people} size={28} />
-        <Text style={s.title} numberOfLines={2}>{sentence(debt, myName, 'owes')}</Text>
+        <Text style={s.title} numberOfLines={2}>{sentence(debt, myName, 'owes', nick)}</Text>
         <Text style={s.amount}>{fmt(debt.amount, currency)}</Text>
       </View>
-      <View style={s.actions}>
-        <AppInput
-          leading={<Text style={s.sign}>{getCurrencySymbol(currency ?? 'USD')}</Text>} style={s.input}
-          value={text}
-          onChangeText={(v) => setText(sanitizeNumberInput(v))}
-          keyboardType="decimal-pad"
-          placeholder={debt.amount.toFixed(2)}
-        />
-        <Button variant="primary" size="small" label={partial ? 'Settle partial' : 'Mark settled'}
-          icon={<CheckMark selected={false} color={C.text} />} onPress={() => { setText(''); onSettle(amount); }} />
-      </View>
+      {forgiving ? (
+        <>
+          <Text style={s.note}>Let {isMe(debt.from) ? 'yourself' : nick(debt.from)} off {fmt(debt.amount, currency)}? It clears the debt here, and nobody is told.</Text>
+          <View style={[s.actions, { justifyContent: 'flex-end' }]}>
+            <Button variant="secondary" size="small" label="Cancel" onPress={() => setForgiving(false)} />
+            <Button variant="primary" size="small" label="Let it go" onPress={() => { setForgiving(false); onForgive?.(); }} />
+          </View>
+        </>
+      ) : (
+        <>
+          {!noMethod && <SegmentedToggle compact options={METHODS} value={method} onChange={setMethod} />}
+          <View style={s.actions}>
+            <AppInput
+              leading={<Text style={s.sign}>{getCurrencySymbol(currency ?? 'USD')}</Text>} style={s.input}
+              value={text}
+              onChangeText={(v) => setText(sanitizeNumberInput(v))}
+              keyboardType="decimal-pad"
+              placeholder={debt.amount.toFixed(2)}
+            />
+            <Button variant="primary" size="small" label={partial ? 'Settle partial' : 'Mark settled'}
+              icon={<CheckMark selected={false} color={C.text} />}
+              onPress={() => { setText(''); onSettle(amount, method === 'app' ? undefined : method); }} />
+          </View>
+          {/* Paying more than owed isn't refused or lost: the extra is owed back the other way. */}
+          {over > 0.005 && (
+            <Text style={s.note}>{fmt(over, currency)} more than owed, so {isMe(debt.to) ? 'you' : nick(debt.to)} will owe {isMe(debt.from) ? 'you' : nick(debt.from)} {fmt(over, currency)}.</Text>
+          )}
+          {canForgive && (
+            <Button variant="secondary" size="small" label="Let it go" style={s.forgive}
+              onPress={() => { selectionHaptic(); setForgiving(true); }} />
+          )}
+        </>
+      )}
     </View>
   );
 }
@@ -253,4 +300,6 @@ const s = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   input: { flex: 1, gap: Spacing.sm, height: 36, paddingHorizontal: Spacing.md, ...Type.note },
   sign: { ...Type.pillLabel, color: C.textSub },
+  note: { ...Type.caption, color: C.textSub },
+  forgive: { alignSelf: 'flex-start' },
 });

@@ -1,4 +1,6 @@
 import { PressBtn } from '@/components/PressBtn';
+import { UndoDeleteChip } from '@/components/UndoDeleteChip';
+import { deleteWithUndo } from '@/utils/deletedExpense';
 import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { PersonLinksProvider } from '@/components/PersonLinks';
 import { BillTypeIcon, ExpenseIcon, TrashIcon } from '@/components/FigmaIcons';
@@ -17,8 +19,9 @@ import { EditHomeModal } from '@/components/EditHomeModal';
 import { saveHomePhoto } from '@/lib/accountPhotos';
 import { resetGroupScroll, useGroupScroll } from '@/utils/useGroupScroll';
 import { resetHomeMonth, useHomeMonth } from '@/utils/useHomeMonth';
-import { useHomeSettleUp } from '@/utils/useSettleUp';
-import { GroupActionsMenu } from '@/components/GroupActionsMenu';
+import { expenseInMonth, useHomeSettleUp } from '@/utils/useSettleUp';
+import { groupLook, homeKind } from '@/utils/groupKinds';
+import { GroupBudget } from '@/components/GroupBudget';
 import { ShareCodeModal } from '@/components/ShareCodeModal';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
@@ -34,6 +37,7 @@ import type { SplitRecord } from '@/types';
 import { Text } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
 import { useServerRefresh } from '@/utils/useServerRefresh';
+import { usePullToRefresh } from '@/utils/usePullToRefresh';
 
 const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -168,7 +172,7 @@ export default function HomeExpensesScreen() {
   const { id: homeId } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const myName = useMyName();
-  const { homes, history, homeExpenseCategories, deleteHistory, updateHome, closeHome, reopenHome, deleteHome } = useSplitStore();
+  const { homes, history, homeExpenseCategories, updateHome, closeHome, reopenHome, deleteHome } = useSplitStore();
 
   const home = homes.find((h) => h.id === homeId);
   const [quickEditExp, setQuickEditExp] = useState<SplitRecord | null>(null);
@@ -182,10 +186,10 @@ export default function HomeExpensesScreen() {
 
   // Opening the home is when its expense list should catch up with what everyone else added.
   useServerRefresh();
+  const refreshControl = usePullToRefresh({ underStatusBar: true });
   useEffect(() => () => resetGroupScroll(homeId!), [homeId]);
   const [scopePerson, setScopePerson] = useState('');
 
-  const [actionsMenu, setActionsMenu] = useState(false);
   const [shareModal, setShareModal] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [editVisible, setEditVisible] = useState(false);
@@ -197,14 +201,15 @@ export default function HomeExpensesScreen() {
     [history, homeId],
   );
 
+  // The month in view's: the list, chart and budget go month by month, while the balance carries over.
   const monthExpenses = useMemo(() =>
-    homeExpenses.filter((r) => {
-      const iso = expenseISODate(r);
-      const [y, mo] = iso.split('-').map(Number);
-      return y === viewYear && mo - 1 === viewMonth;
-    }),
+    homeExpenses.filter((r) => expenseInMonth(r, viewYear, viewMonth)),
     [homeExpenses, viewYear, viewMonth],
   );
+  const { myBudgetSpent, groupBudgetSpent } = useMemo(() => ({
+    myBudgetSpent: monthExpenses.reduce((sum, r) => sum + (r.personAmounts?.find((p) => p.name === myName)?.amount ?? 0), 0),
+    groupBudgetSpent: monthExpenses.reduce((sum, r) => sum + r.total, 0),
+  }), [monthExpenses, myName]);
 
   const scopedExpenses = useMemo(() =>
     scopePerson ? monthExpenses.filter((e) => personShare(e, scopePerson) > 0) : monthExpenses,
@@ -257,7 +262,7 @@ export default function HomeExpensesScreen() {
       <PersonLinksProvider value={home.personLinks ?? {}}>
       <Stack.Screen options={{ headerShown: false }} />
 
-      <ScrollView {...groupScroll.scrollProps} contentContainerStyle={[s.scrollContent, groupScroll.contentStyle]} showsVerticalScrollIndicator={false}>
+      <ScrollView {...groupScroll.scrollProps} refreshControl={refreshControl} contentContainerStyle={[s.scrollContent, groupScroll.contentStyle]} showsVerticalScrollIndicator={false}>
         <GroupPageTop
           kind="Home"
           name={home.name}
@@ -265,7 +270,15 @@ export default function HomeExpensesScreen() {
           people={homePeople} photoUri={home.photoUri}
           myName={myName} settlement={settlement} currency={home.currency ?? 'USD'}
           active="expenses" groupId={homeId}
-          onBack={() => router.back()} onMore={() => setActionsMenu(true)}
+          onBack={() => router.back()} actions={{
+            closeLabel: "Mark as settled",
+            closed: home.status === 'closed',
+            onEdit: () => setEditVisible(true),
+            onShare: () => setShareModal(true),
+            onCloseGroup: () => closeHome(home.id),
+            onReopen: () => reopenHome(home.id),
+            onDelete: () => setDeleteConfirm(true),
+          }}
           onChangePhoto={(photo) => saveHomePhoto(home.id, photo)}
         />
 
@@ -295,6 +308,10 @@ export default function HomeExpensesScreen() {
           </View>
         )}
 
+        {/* ── Budget: the month in view's ── */}
+        <GroupBudget budget={home.budget} groupBudget={home.groupBudget} mySpent={myBudgetSpent} groupSpent={groupBudgetSpent}
+          currency={home.currency ?? 'USD'} scopePerson={scopePerson} myName={myName} />
+
         <View style={s.section}>
           {scopedExpenses.length === 0 ? (
             <View style={s.emptySection}>
@@ -312,7 +329,7 @@ export default function HomeExpensesScreen() {
                         exp={exp}
                         catColor={catColorByLabel.get(exp.expenseCategory ?? 'Other')}
                         scopePerson={scopePerson}
-                        onDelete={() => { lightHaptic(); deleteHistory(exp.id); }}
+                        onDelete={() => { lightHaptic(); deleteWithUndo(exp.id); }}
                         onEdit={() => { selectionHaptic(); setQuickEditExp(exp); }}
                         onOpen={(ref) => {
                           if (activeSwipeable.current && activeSwipeable.current !== ref) activeSwipeable.current.close();
@@ -331,21 +348,10 @@ export default function HomeExpensesScreen() {
       </ScrollView>
 
 
-      <GroupActionsMenu
-        visible={actionsMenu}
-        onDismiss={() => setActionsMenu(false)}
-        closeLabel="Mark as settled"
-        closed={home.status === 'closed'}
-        onEdit={() => setEditVisible(true)}
-        onShare={() => setShareModal(true)}
-        onCloseGroup={() => closeHome(home.id)}
-        onReopen={() => reopenHome(home.id)}
-        onDelete={() => setDeleteConfirm(true)}
-      />
       <ShareCodeModal
         visible={shareModal}
         onClose={() => setShareModal(false)}
-        title="Share home"
+        title={`Share ${groupLook(homeKind(home)).noun}`}
         code={home.joinCode}
         message={joinInviteMessage('home', home.joinCode ?? '', home.name)}
       />
@@ -354,7 +360,7 @@ export default function HomeExpensesScreen() {
         onClose={() => setDeleteConfirm(false)}
         onConfirm={() => { mediumHaptic(); setDeleteConfirm(false); deleteHome(home.id); router.back(); }}
         title={`Delete ${home.name}?`}
-        body="This will remove the home and all its expenses. This cannot be undone."
+        body={`This will remove the ${groupLook(homeKind(home)).noun} and all its expenses. This cannot be undone.`}
         confirmLabel="Delete"
         confirmVariant="destructive"
       />
@@ -384,6 +390,8 @@ export default function HomeExpensesScreen() {
       <ClaimRatModal kind="home" id={home.id} names={home.members} links={home.personLinks} />
 
       </PersonLinksProvider>
+      {/* Undo after deleting an expense, here or from its edit pop-up. */}
+      <UndoDeleteChip />
     </SafeAreaView>
   );
 }
@@ -410,7 +418,6 @@ const s = StyleSheet.create({
 
 
   // Modal
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 20 },
   modalSheet: { flexShrink: 1, backgroundColor: C.bg, borderRadius: 20, padding: 20, maxHeight: '88%' },
   modalTitle: { ...Type.h3, color: C.text, marginBottom: 12 },
 

@@ -9,8 +9,10 @@ import { getCurrencySymbol, sanitizeNumberInput } from '@/utils/calculator';
  * over an invisible copy of its text, which gives it its width, so the amount stays centred as it grows.
  * The currency symbol is small and muted, on the amount's baseline, so the amount is what you see.
  */
-export function BigAmountInput({ value, onChangeText, currency, autoFocus, onSubmitEditing, trailing }: {
+export function BigAmountInput({ value, onChangeText, currency, autoFocus, onSubmitEditing, trailing, placeholder = '0.00' }: {
   value: string; onChangeText: (v: string) => void; currency: string;
+  /** Shown while empty (a payment's: the whole amount, which is what an empty field pays). */
+  placeholder?: string;
   autoFocus?: boolean; onSubmitEditing?: () => void;
   /** After the amount (a trip's CurrencyDropdown, as beside the donut's total). */
   trailing?: React.ReactNode;
@@ -20,13 +22,13 @@ export function BigAmountInput({ value, onChangeText, currency, autoFocus, onSub
     <View style={s.row}>
       <Text style={s.symbol}>{getCurrencySymbol(currency)}</Text>
       <View>
-        <Text style={[text, s.sizer]}>{value || '0.00'}</Text>
+        <Text style={[text, s.sizer]}>{value || placeholder}</Text>
         <TextInput
           style={[text, s.input, { outlineWidth: 0 } as any]}
           value={value}
           onChangeText={(v) => onChangeText(sanitizeNumberInput(v))}
           keyboardType="decimal-pad"
-          placeholder="0.00"
+          placeholder={placeholder}
           placeholderTextColor={C.textDim}
           autoFocus={autoFocus}
           returnKeyType="done"

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getStorageItem, setStorageItem } from '@/app/settings';
+import { getStorageItem, setStorageItem } from '@/utils/profileStorage';
 
 const CACHE_KEY_PREFIX = 'exchange_rates_';
 // Rates update roughly daily — no point refetching more often than that.

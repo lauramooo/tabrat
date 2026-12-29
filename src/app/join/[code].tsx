@@ -34,8 +34,8 @@ export default function JoinScreen() {
         {error ? (
           <>
             <Text style={s.title}>{"Couldn't join"}</Text>
-            <Text style={s.body}>{`The tab code ${code} didn't work — it may have changed. Ask for a new link, or enter the code from the "Join with tab code" button on the Tabs page.`}</Text>
-            <Button variant="primary" size="big" label="Go to tabs" onPress={() => router.replace('/tabs' as any)} style={{ alignSelf: 'stretch' }} />
+            <Text style={s.body}>{`The tab code ${code} didn't work — it may have changed. Ask for a new link, or enter the code from Join a tab in the + menu.`}</Text>
+            <Button variant="primary" size="big" label="Go home" onPress={() => router.replace('/' as any)} style={{ alignSelf: 'stretch' }} />
           </>
         ) : (
           <Text style={s.body}>Joining…</Text>

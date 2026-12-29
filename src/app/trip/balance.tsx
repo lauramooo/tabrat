@@ -6,7 +6,6 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GroupPageTop } from '@/components/GroupPageTop';
 import { GroupSettleBar } from '@/components/GroupSettleBar';
-import { GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { useGroupScroll } from '@/utils/useGroupScroll';
 import { requestGroupEdit } from '@/utils/pendingGroupEdit';
 import { ConfirmModal, EmptyHint, EveryoneRows, MissingPayerNotice, PayModal, SyncNotice } from '@/components/design';
@@ -24,6 +23,8 @@ import { Text } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
 import { openTripExpense } from '@/utils/openExpense';
 import { useServerRefresh } from '@/utils/useServerRefresh';
+import { usePullToRefresh } from '@/utils/usePullToRefresh';
+import { groupLook, tripKind } from '@/utils/groupKinds';
 
 export default function TripBalanceScreen() {
   const { tripId: id, openRat } = useLocalSearchParams<{ tripId: string; openRat?: string }>();
@@ -32,7 +33,6 @@ export default function TripBalanceScreen() {
   const { deleteTrip, addTripPayment, removeTripPayment, updateTripPayment, closeTrip } = useSplitStore();
   const groupScroll = useGroupScroll(id!);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
-  const [actionsModal, setActionsModal] = useState(false);
   const [shareModal, setShareModal] = useState(false);
   // The person whose sheet is open.
   const [personSheet, setPersonSheet] = useState<string | null>(openRat ?? null);
@@ -43,6 +43,7 @@ export default function TripBalanceScreen() {
 
   // Who owes who is only as current as the last pull — so take one on the way in.
   useServerRefresh();
+  const refreshControl = usePullToRefresh({ underStatusBar: true });
 
   // Back from an expense opened in the person sheet — reopen it.
   useFocusEffect(useCallback(() => {
@@ -81,7 +82,7 @@ export default function TripBalanceScreen() {
       <PersonLinksProvider value={trip.personLinks ?? {}}>
       <Stack.Screen options={{ headerShown: false }} />
 
-      <ScrollView {...groupScroll.scrollProps} style={s.scroll} contentContainerStyle={[s.content, groupScroll.contentStyle]} showsVerticalScrollIndicator={false}>
+      <ScrollView {...groupScroll.scrollProps} refreshControl={refreshControl} style={s.scroll} contentContainerStyle={[s.content, groupScroll.contentStyle]} showsVerticalScrollIndicator={false}>
         <GroupPageTop
           kind="Trip"
           name={trip.name}
@@ -89,7 +90,14 @@ export default function TripBalanceScreen() {
           people={tripPeople} photoUri={trip.photoUri}
           myName={myName} settlement={settlement} currency={tripCurrency}
           active="balance" groupId={id!}
-          onBack={() => router.back()} onMore={() => setActionsModal(true)}
+          onBack={() => router.back()} actions={{
+            closeLabel: "Mark as settled",
+            // The edit form lives on the Expenses tab underneath, which opens it on the way back.
+            onEdit: () => { requestGroupEdit(trip.id); router.back(); },
+            onShare: () => setShareModal(true),
+            onCloseGroup: () => { closeTrip(trip.id); router.dismiss(2); },
+            onDelete: () => setDeleteConfirm(true),
+          }}
           onPressMine={setPersonSheet}
           onChangePhoto={(photo) => saveTripPhoto(trip.id, photo)}
         />
@@ -115,13 +123,14 @@ export default function TripBalanceScreen() {
             </>
           ) : (
             <EveryoneRows
-              heading={heading} kind="Trip" photoUri={trip.photoUri}
+              heading={heading} kind={tripKind(trip)} photoUri={trip.photoUri}
               title={trip.name}
               subtitle={dates}
               people={tripPeople} myName={myName} currency={tripCurrency}
               receipts={receipts} settlement={settlement}
               ledgerOf={(person) => personLedger(records, myTripPayments, person)}
               about={{ kind: 'trip', id: trip.id, name: trip.name }}
+              onOpenExpense={(expenseId) => { const record = tabs.find((t) => t.id === expenseId); if (record) openTripExpense(router, record, id!); }}
             />
           )}
         </View>
@@ -133,9 +142,9 @@ export default function TripBalanceScreen() {
       {/* Set as a bill's footer: mark settled (by line or all at once), nudge, share. */}
       <GroupSettleBar groupId={trip.id} title={trip.name} subtitle={dates} people={debtPeople} myName={myName} currency={tripCurrency}
         settlement={settlement} payments={myTripPayments}
-        onPay={(debt, amount) => addTripPayment(id!, debt.from, debt.to, toOwn(amount), myName)}
+        onPay={(debt, amount, method) => addTripPayment(id!, debt.from, debt.to, toOwn(amount), myName, method)}
         onRemovePayment={(pid) => removeTripPayment(pid)}
-        receipts={{ kind: 'Trip', photoUri: trip.photoUri, people: tripPeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myTripPayments, person) }} />
+        receipts={{ kind: 'Trip', groupKind: tripKind(trip), photoUri: trip.photoUri, people: tripPeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myTripPayments, person) }} />
 
       {personSheet && (
         <PayModal
@@ -160,26 +169,16 @@ export default function TripBalanceScreen() {
           onEditPayment={(pid, amount) => { mediumHaptic(); updateTripPayment(pid, toOwn(amount)); }}
           onRemovePayment={(pid) => { mediumHaptic(); removeTripPayment(pid); }}
           onClose={() => setPersonSheet(null)}
-          onConfirm={(t, amount) => { mediumHaptic(); addTripPayment(id!, t.from, t.to, toOwn(amount), myName); }}
+          onConfirm={(t, amount, method) => { mediumHaptic(); addTripPayment(id!, t.from, t.to, toOwn(amount), myName, method); }}
+          onForgive={(t) => { mediumHaptic(); addTripPayment(id!, t.from, t.to, toOwn(t.amount), myName, 'forgiven'); }}
         />
       )}
 
-      {/* ── Actions menu ── */}
-      <GroupActionsMenu
-        visible={actionsModal}
-        onDismiss={() => setActionsModal(false)}
-        closeLabel="Mark as settled"
-        // The edit form lives on the Expenses tab underneath, which opens it on the way back.
-        onEdit={() => { requestGroupEdit(trip.id); router.back(); }}
-        onShare={() => setShareModal(true)}
-        onCloseGroup={() => { closeTrip(trip.id); router.dismiss(2); }}
-        onDelete={() => setDeleteConfirm(true)}
-      />
 
       <ShareCodeModal
         visible={shareModal}
         onClose={() => setShareModal(false)}
-        title="Share trip"
+        title={`Share ${groupLook(tripKind(trip)).noun}`}
         code={trip.joinCode}
         message={joinInviteMessage('trip', trip.joinCode ?? '', trip.name)}
       />
@@ -194,7 +193,7 @@ export default function TripBalanceScreen() {
           // Past this page and the trip's expenses under it, back to wherever the trip was opened from.
           router.dismiss(2);
         }}
-        title="Delete trip?"
+        title={`Delete ${groupLook(tripKind(trip)).noun}?`}
         body={`This will permanently remove "${trip.name}" and all its expenses.`}
         confirmLabel="Delete"
         confirmVariant="destructive"

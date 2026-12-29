@@ -1,11 +1,13 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useRef } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { BillCard } from '@/components/BillCard';
 import { useExpenseForm } from '@/components/ExpenseForm';
+import { ExpenseHistory } from '@/components/ExpenseHistory';
+import { deleteWithUndo } from '@/utils/deletedExpense';
 import { ReceiptIcon, TrashIcon } from '@/components/FigmaIcons';
-import { Button, ConfirmModal, FullModal, KeyboardAwareScrollView, ModalButtons, useSheetRise } from '@/components/design';
+import { Button, FullModal, KeyboardAwareScrollView, ModalButtons, useSheetRise, PopupScrollView } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
@@ -24,9 +26,9 @@ export default function GroupExpenseScreen() {
     tripId?: string; homeId?: string; expenseId?: string; mode?: string;
   }>();
   const router = useRouter();
-  const { trips, homes, history, deleteHistory, linkTabToTrip, linkTabToHome } = useSplitStore();
+  const flagButtons = useRef<View>(null);
+  const { trips, homes, history, linkTabToTrip, linkTabToHome } = useSplitStore();
   const { bills: billBalances } = useMyBalances();
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const trip = trips.find((t) => t.id === tripId);
   const home = homes.find((h) => h.id === homeId);
 
@@ -59,22 +61,22 @@ export default function GroupExpenseScreen() {
 
   if (mode === 'link') {
     return (
-      <FullModal title="From my bills" enter={sheet.enter} onClose={goBack}>
-        <ScrollView style={s.scroll} contentContainerStyle={s.linkList} showsVerticalScrollIndicator={false}>
+      <FullModal title="From my tabs" enter={sheet.enter} onClose={goBack}>
+        <PopupScrollView style={s.scroll} contentContainerStyle={s.linkList} showsVerticalScrollIndicator={false}>
           <Text style={s.linkHint}>
-            {home ? 'Bills you have already split.' : 'Bills you have already split. Anyone already marked settled stays settled.'}
+            {home ? 'Tabs you have already split.' : 'Tabs you have already split. Anyone already marked settled stays settled.'}
           </Text>
           {linkable.length === 0 && (
             <View style={s.linkEmpty}>
               <ReceiptIcon size={40} color={C.textDim} />
-              <Text style={s.linkMeta}>No standalone bills to link</Text>
+              <Text style={s.linkMeta}>No standalone tabs to link</Text>
             </View>
           )}
           {linkable.map((bill) => (
             <BillCard key={bill.id} bill={bill} balance={billBalances.find((b) => b.bill.id === bill.id)}
               closed={bill.status === 'closed'} onPress={() => link(bill)} />
           ))}
-        </ScrollView>
+        </PopupScrollView>
       </FullModal>
     );
   }
@@ -82,32 +84,27 @@ export default function GroupExpenseScreen() {
   return (
     <FullModal title="Edit expense" enter={sheet.enter} onClose={goBack}>
       <View style={s.scroll}>
-        <KeyboardAwareScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <KeyboardAwareScrollView style={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} keepInView={flagButtons}>
           {form.basics()}
           {form.details}
+          {/* "I didn't have this" and what's been changed — the answer to "why did mine change?". */}
+          {!!expenseId && <ExpenseHistory recordId={expenseId} buttonsRef={flagButtons} />}
+          <View style={{ height: 16 }} />
         </KeyboardAwareScrollView>
         <LinearGradient colors={[`${C.bg}00`, C.bg]} style={s.fade} />
       </View>
       {form.errorText}
       <ModalButtons style={s.footer}>
         {/* PayModal's Delete and Save pair. */}
+        {/* Deletes at once; the page underneath offers Undo (UndoDeleteChip). */}
         {!!expenseId && (
           <Button variant="destructive" size="small" label="Delete" icon={<TrashIcon color={C.text} size={13} />}
-            onPress={() => setConfirmDelete(true)} />
+            onPress={() => { mediumHaptic(); deleteWithUndo(expenseId); goBack(); }} />
         )}
         <Button variant="primary" size="small" label="Update" onPress={form.save} />
       </ModalButtons>
 
-      <ConfirmModal
-        visible={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
-        title="Delete expense?"
-        body="This will remove it from the trip."
-        confirmLabel="Delete"
-        confirmVariant="destructive"
-        onConfirm={() => { mediumHaptic(); setConfirmDelete(false); deleteHistory(expenseId!); goBack(); }}
-      />
-      {form.categoryList}
+      {form.confirmReopen}
     </FullModal>
   );
 }

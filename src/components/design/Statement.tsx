@@ -129,6 +129,6 @@ const s = StyleSheet.create({
   // Leader dots from the name (and its ÷n chip) to the amount.
   leaderBox: { flex: 1, overflow: 'hidden', height: 21 },
   leader: { width: 2000, fontFamily: 'DMMono_400Regular', fontSize: 14, lineHeight: 21, color: C.textDim },
-  received: { color: C.successBg },
-  made: { color: C.error },
+  received: { color: C.successText },
+  made: { color: C.errorText },
 });

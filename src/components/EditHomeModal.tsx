@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Dimensions, StyleSheet, View } from 'react-native';
-import { Button, EditSheet, ConfirmModal, DateRangeField, FieldLabel, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
+import { Button, EditSheet, ConfirmModal, DateRangeField, FieldLabel, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { CategoriesField, RatsField } from '@/components/GroupEditFields';
+import { GroupNameField } from '@/components/GroupPhotoButton';
+import type { PickedPhoto } from '@/components/PhotoSourceModal';
+import { saveHomePhoto } from '@/lib/accountPhotos';
+import type { HomeKind } from '@/types';
+import { homeKind } from '@/utils/groupKinds';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -23,7 +28,7 @@ export function EditHomeModal({
   onClose,
   onSave,
 }: {
-  home: { id: string; name: string; emoji: string; members: string[]; createdAt: string; endDate?: string; personLinks?: Record<string, string> };
+  home: { id: string; name: string; emoji: string; kind?: HomeKind; photoUri?: string | null; members: string[]; createdAt: string; endDate?: string; personLinks?: Record<string, string> };
   onClose: () => void;
   onSave: (name: string, emoji: string, members: string[], startDate: string, endDate: string) => void;
 }) {
@@ -34,6 +39,8 @@ export function EditHomeModal({
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [deleteCatConfirm, setDeleteCatConfirm] = useState<string | null>(null);
+  // A photo picked (or deleted, null) here, kept on Save; undefined = the group's own.
+  const [photo, setPhoto] = useState<PickedPhoto | null | undefined>(undefined);
 
   useEffect(() => {
     setName(home.name ?? '');
@@ -43,7 +50,7 @@ export function EditHomeModal({
     setEndDate(home.endDate ? toDay(home.endDate) : '');
   }, []);
 
-  const changed = JSON.stringify([name, emoji, members, startDate, endDate]) !== JSON.stringify([
+  const changed = photo !== undefined || JSON.stringify([name, emoji, members, startDate, endDate]) !== JSON.stringify([
     home.name ?? '', home.emoji ?? '🏠', home.members, home.createdAt ? toDay(home.createdAt) : '', home.endDate ? toDay(home.endDate) : '',
   ]);
 
@@ -61,8 +68,8 @@ export function EditHomeModal({
     <>
     <EditSheet visible onClose={onClose} title={<Text style={s.title}>Edit group</Text>}>
       <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ maxHeight: SCREEN_H * 0.6 }}>
-        <FieldLabel>NAME</FieldLabel>
-        <Input value={name} onChangeText={setName} placeholder="Home name" placeholderTextColor={C.textDim} style={s.field} />
+        <GroupNameField kind={homeKind(home)} photoUri={photo === undefined ? home.photoUri : photo?.uri}
+          onPhoto={setPhoto} name={name} onChangeName={setName} />
 
         <FieldLabel>DATES</FieldLabel>
         <DateRangeField startDate={startDate} endDate={endDate} onChange={(st, en) => { setStartDate(st); setEndDate(en); }} style={s.field} />
@@ -83,7 +90,7 @@ export function EditHomeModal({
       <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
         <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
         <Button variant="primary" size="small" label="Save" disabled={!changed}
-          onPress={() => { if (!name.trim()) return; mediumHaptic(); onSave(name.trim(), emoji, members, startDate !== toDay(home.createdAt ?? '') ? startDate : '', endDate); onClose(); }}
+          onPress={() => { if (!name.trim()) return; mediumHaptic(); if (photo !== undefined) saveHomePhoto(home.id, photo); onSave(name.trim(), emoji, members, startDate !== toDay(home.createdAt ?? '') ? startDate : '', endDate); onClose(); }}
         />
       </View>
     </EditSheet>
@@ -97,7 +104,7 @@ export function EditHomeModal({
         setDeleteCatConfirm(null);
       }}
       title="Delete category?"
-      body={`This category is used on ${deleteCatCount} expense${deleteCatCount !== 1 ? 's' : ''} in this home. ${deleteCatCount !== 1 ? "Those expenses won't be deleted — they'll" : "That expense won't be deleted — it'll"} just be uncategorized.`}
+      body={`This category is used on ${deleteCatCount} expense${deleteCatCount !== 1 ? 's' : ''} in this group. ${deleteCatCount !== 1 ? "Those expenses won't be deleted — they'll" : "That expense won't be deleted — it'll"} just be uncategorized.`}
       confirmLabel="Delete"
       confirmVariant="destructive"
     />

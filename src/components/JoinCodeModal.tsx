@@ -111,5 +111,5 @@ export function JoinCodeModal({ visible, onClose }: { visible: boolean; onClose:
 
 const s = StyleSheet.create({
   title: { ...Type.h3, color: C.text },
-  errorText: { ...Type.cardDesc, color: C.error },
+  errorText: { ...Type.cardDesc, color: C.errorText },
 });

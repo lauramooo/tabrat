@@ -2,11 +2,13 @@ import { effectivePayers } from '@/utils/billPayments';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { ActivityItem, ExtraCharge, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentStatus, Person, ReceiptItem, SettlePayment, SplitRecord, Trip } from '@/types';
-import { applyGifts, calculateSplits, cardChargeName, chargesTotal, fmt, setDisplayCurrency, splitWithGifts } from '@/utils/calculator';
+import type { ActivityItem, ExtraCharge, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentMethod, PaymentStatus, Person, ReceiptItem, SettlePayment, SplitRecord, Trip } from '@/types';
+import { describeChanges, withRevision } from '@/utils/revisions';
+import { applyGifts, calculateSplits, cardChargeName, chargesTotal, equalShares, fmt, setDisplayCurrency, splitWithGifts } from '@/utils/calculator';
 import { fmtDate } from '@/utils/date';
 import { cleanScannedItem, extrasTotal, joinUnits, splitIntoUnits, unitCount } from '@/utils/items';
 import { generateJoinCode } from '@/utils/joinCode';
+import { article, groupLook, homeKind, renameInSplit, tripKind } from '@/utils/groupKinds';
 import { sameName } from '@/utils/sortPeople';
 import {
   syncDeleteFriend, syncDeleteHome, syncDeleteHomePaymentsFor, syncDeleteSplitRecord,
@@ -73,6 +75,9 @@ interface SplitState {
   activitySeenAt: number;
   logActivity: (item: Omit<ActivityItem, 'id' | 'at'> & { id?: string }) => void;
   markActivitySeen: () => void;
+  /** Payments someone else recorded to you whose notice (Home's card, Activity) you've closed or answered. */
+  dismissedPaymentNotices: string[];
+  dismissPaymentNotices: (ids: string[]) => void;
 
   setImage: (uri: string | null, base64: string | null) => void;
   /** `doubt` is why the scan couldn't be fully trusted, if it couldn't — see `scanDoubt`. */
@@ -126,6 +131,14 @@ interface SplitState {
   saveSplit: () => void;
   clearHistory: () => void;
   deleteHistory: (id: string) => void;
+  /** Puts back an expense or bill just deleted (the Undo chip). */
+  restoreHistory: (record: SplitRecord) => void;
+  /** "I didn't have this": `name` flags their share on an expense, with an optional note; resolving takes the flag off. */
+  raiseDispute: (recordId: string, name: string, note?: string) => void;
+  resolveDispute: (recordId: string, name: string) => void;
+  /** A trip or home's "Simplify debts" switch. */
+  /** A trip, home or bill's view-only web link token, once set_share_link has made (or removed) it. */
+  setShareToken: (kind: 'trip' | 'home' | 'bill', id: string, token: string | null) => void;
   loadSplit: (record: SplitRecord, viewMode?: boolean) => void;
   // Open/closed status for saved tabs (settle-up state, not just "exists in history").
   updateRecord: (id: string, patch: { restaurantName?: string; receiptDate?: string; receiptEndDate?: string; expenseCategory?: string; imageUri?: string; imageUrl?: string; joinCode?: string }) => void;
@@ -134,7 +147,7 @@ interface SplitState {
   // Per-person settle-up tracking on a saved tab ("mark as paid").
   setPersonPaid: (tabId: string, personId: string, paid: boolean, amountPaid?: number) => void;
   homes: Home[];
-  addHome: (name: string, emoji: string, members: string[], currency?: string) => string;
+  addHome: (name: string, emoji: string, members: string[], currency?: string, extra?: Pick<Home, 'kind' | 'budget' | 'groupBudget' | 'defaultSplit'>) => string;
   updateHome: (id: string, name: string, emoji: string, members: string[], startDate?: string, endDate?: string) => void;
   deleteHome: (id: string) => void;
   closeHome: (id: string) => void;
@@ -150,6 +163,9 @@ interface SplitState {
     homeId: string;
     /** Each person's exact share, in place of splitting `amount` equally between `participants`. */
     exactAmounts?: { name: string; amount: number }[];
+    imageUri?: string;
+    /** Editing: the expense being changed, which keeps its id, its history and who's paid. */
+    editingId?: string;
   }) => void;
   friends: Person[];
   addFriend: (name: string) => void;
@@ -170,22 +186,27 @@ interface SplitState {
   setAccountPhotos: (photos: Record<string, string>) => void;
   removeFriend: (id: string) => void;
   updateFriend: (id: string, name: string) => void;
-  addTrip: (name: string, emoji: string, startDate: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number) => string;
+  /** Your own name for a rat; blank clears it. Only you see it (utils/nicknames.tsx). */
+  setFriendNickname: (id: string, nickname: string) => void;
+  addTrip: (name: string, emoji: string, startDate: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number, extra?: Pick<Trip, 'kind' | 'endDate' | 'defaultSplit'>) => string;
   updateTrip: (id: string, name: string, emoji: string, startDate: string, endDate?: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number) => void;
   setTripPhoto: (id: string, photoUri: string | null) => void;
   setHomePhoto: (id: string, photoUri: string | null) => void;
   deleteTrip: (id: string) => void;
   // `recordedBy` is the name of whoever is marking it — see newPayment below.
-  addTripPayment: (tripId: string, from: string, to: string, amount: number, recordedBy: string) => string;
+  addTripPayment: (tripId: string, from: string, to: string, amount: number, recordedBy: string, method?: PaymentMethod) => string;
   removeTripPaymentsFor: (tripId: string, from: string, to: string) => void;
   confirmTripPayment: (id: string) => void;
   updateTripPayment: (id: string, amount: number) => void;
   removeTripPayment: (id: string) => void;
-  addHomePayment: (homeId: string, from: string, to: string, amount: number, recordedBy: string) => string;
+  /** A removed payment put back as it was (Undo after "I wasn't paid"). */
+  restoreTripPayment: (payment: SettlePayment & { tripId: string }) => void;
+  addHomePayment: (homeId: string, from: string, to: string, amount: number, recordedBy: string, method?: PaymentMethod) => string;
   removeHomePaymentsFor: (homeId: string, from: string, to: string) => void;
   confirmHomePayment: (id: string) => void;
   updateHomePayment: (id: string, amount: number) => void;
   removeHomePayment: (id: string) => void;
+  restoreHomePayment: (payment: SettlePayment & { homeId: string }) => void;
   closeTrip: (id: string) => void;
   reopenTrip: (id: string) => void;
   // `toTripCurrency` converts an amount in the bill's currency into the trip's — only needed when
@@ -218,6 +239,8 @@ interface SplitState {
     coveredBy?: string[];
     /** Each person's exact share, in place of splitting the total equally (no gifts then). */
     exactAmounts?: { name: string; amount: number }[];
+    /** Editing: the expense being changed, which keeps its id, its history and who's paid. */
+    editingId?: string;
   }) => void;
   startTripEntry: (tripId: string) => void;
   setActiveTripId: (id: string | null) => void;
@@ -351,14 +374,14 @@ function relinkPerson(kind: 'trip' | 'home', id: string, from: string, to: strin
   const history = s.history.map((r) => byId.get(r.id) ?? r);
 
   if (kind === 'trip') {
-    const trip = { ...(group as Trip), people: names.map(swap), personLinks };
+    const trip = { ...(group as Trip), people: names.map(swap), personLinks, defaultSplit: renameInSplit(group.defaultSplit, current, name) };
     const payments = s.tripPayments.filter((p) => p.tripId === id).map((p) => [p, renameOnPayment(p, current, name)] as const).filter(([a, b]) => a !== b).map(([, b]) => b);
     const paid = new Map(payments.map((p) => [p.id, p]));
     useSplitStore.setState({ trips: s.trips.map((t) => (t.id === id ? trip : t)), history, tripPayments: s.tripPayments.map((p) => paid.get(p.id) ?? p) });
     syncUpsertTrip(trip);
     payments.forEach(syncUpsertTripPayment);
   } else {
-    const home = { ...(group as Home), members: names.map(swap), personLinks };
+    const home = { ...(group as Home), members: names.map(swap), personLinks, defaultSplit: renameInSplit(group.defaultSplit, current, name) };
     const payments = (s.homePayments ?? []).filter((p) => p.homeId === id).map((p) => [p, renameOnPayment(p, current, name)] as const).filter(([a, b]) => a !== b).map(([, b]) => b);
     const paid = new Map(payments.map((p) => [p.id, p]));
     useSplitStore.setState({ homes: s.homes.map((h) => (h.id === id ? home : h)), history, homePayments: (s.homePayments ?? []).map((p) => paid.get(p.id) ?? p) });
@@ -399,9 +422,159 @@ function relinkEverywhere(from: string, to: string, userId: string) {
   }
 }
 
-function newPayment(from: string, to: string, amount: number, recordedBy: string): SettlePayment {
+function newPayment(from: string, to: string, amount: number, recordedBy: string, method?: PaymentMethod): SettlePayment {
   // Recording a payment settles it: nobody has to confirm it.
-  return { id: uid(), from, to, amount, date: new Date().toISOString(), ...(recordedBy && { recordedBy }), confirmed: true };
+  return { id: uid(), from, to, amount, date: new Date().toISOString(), ...(recordedBy && { recordedBy }), confirmed: true, ...(method && { method }) };
+}
+
+/** How a recorded payment reads on Activity: paid, paid in cash, sorted another way, or let go. */
+function paymentWords(from: string, to: string, method?: PaymentMethod) {
+  if (method === 'forgiven') return { title: `${to} let ${from} off`, sub: 'Let go' };
+  return { title: `${from} paid ${to}`, sub: method === 'cash' ? 'Paid in cash' : method === 'other' ? 'Sorted outside the app' : 'Settled' };
+}
+
+/**
+ * An edited trip/home expense, rebuilt by the form as a new record, put back in the old one's place: the same id
+ * (so its history, flags and link carry on), when it was first saved, and who's already paid — kept as the amount
+ * they handed over, so a bigger share reopens the difference instead of being marked paid. The change goes into
+ * its history.
+ */
+function asEditOf(prev: SplitRecord, next: SplitRecord): SplitRecord {
+  const oldStatus = new Map((prev.paymentStatuses ?? []).flatMap((st) => {
+    const name = prev.fullPeople?.find((p) => p.id === st.personId)?.name;
+    if (!name) return [];
+    const oldShare = prev.personAmounts?.find((a) => a.name === name)?.amount ?? 0;
+    return [[name, { ...st, handed: st.paid ? (st.amountPaid || oldShare) : st.amountPaid }] as const];
+  }));
+  const paymentStatuses = (next.fullPeople ?? []).map((p, i) => {
+    const old = oldStatus.get(p.name);
+    const fresh = next.paymentStatuses?.[i] ?? { personId: p.id, paid: false, amountPaid: 0 };
+    if (!old || old.handed < 0.005) return fresh;
+    const share = next.personAmounts?.find((a) => a.name === p.name)?.amount ?? 0;
+    return { personId: p.id, paid: fresh.paid || old.handed >= share - 0.005, amountPaid: old.handed, ...(old.paidAt && { paidAt: old.paidAt }) };
+  });
+  const merged: SplitRecord = {
+    ...next,
+    id: prev.id, date: prev.date, ownerId: prev.ownerId, joinCode: prev.joinCode, shareToken: prev.shareToken,
+    // The uploaded photo stays while it's still the same picture.
+    imageUrl: next.imageUri && next.imageUri !== prev.imageUri ? undefined : prev.imageUrl,
+    imageUri: next.imageUri,
+    revisions: prev.revisions, disputes: prev.disputes,
+    paymentStatuses,
+  };
+  return withRevision(merged, describeChanges(prev, merged), syncUserName ?? '');
+}
+
+type HomeExpenseParams = Parameters<SplitState['saveHomeExpenseDirectly']>[0];
+type TripExpenseParams = Parameters<SplitState['saveTripExpenseDirectly']>[0];
+
+// A home expense the form describes, as the record it saves.
+function buildHomeExpense({ name, receiptDate, receiptEndDate, category, amount, participants, paidByName, homeId, exactAmounts, imageUri }: HomeExpenseParams): SplitRecord {
+  const personIds = participants.map(() => uid());
+  const personAmounts = exactAmounts
+    ? participants.map((pName) => ({ name: pName, amount: exactAmounts.find((e) => e.name === pName)?.amount ?? 0 }))
+    : equalShares(amount, participants, paidByName);
+  const record: SplitRecord = {
+    id: uid(),
+    date: new Date().toISOString(),
+    restaurantName: name || undefined,
+    receiptDate: receiptDate ? (fmtDate(receiptDate) || receiptDate) : undefined,
+    receiptEndDate: receiptEndDate || undefined,
+    total: amount,
+    people: participants,
+    itemCount: 1,
+    items: [{ id: uid(), name, price: amount, quantity: 1, assignedTo: personIds }],
+    fullPeople: participants.map((pName, i) => ({ id: personIds[i], name: pName })),
+    extraCharges: [],
+    tax: 0,
+    tip: 0,
+    imageUri,
+    paidByName: paidByName || undefined,
+    homeId,
+    personAmounts,
+    expenseCategory: category || undefined,
+    status: 'open',
+    currency: useSplitStore.getState().homes.find((h) => h.id === homeId)?.currency ?? 'USD',
+    paymentStatuses: participants.map((_, i) => ({ personId: personIds[i], paid: false, amountPaid: 0 })),
+    source: 'manual',
+  };
+
+  return record;
+}
+
+// A trip expense the form describes, as the record it saves (none without a line).
+function buildTripExpense({ name, receiptDate, receiptEndDate, category, rawItems, participants, paidByName, tripId, currency: expCurrency, imageUri, coveredPeople, coveredBy, exactAmounts }: TripExpenseParams): SplitRecord | null {
+  if (rawItems.length === 0) return null;
+  const total = rawItems.reduce((s, i) => s + i.price, 0);
+  const personIds = participants.map(() => uid());
+  const gifted = !exactAmounts && coveredPeople?.length && coveredBy?.length ? { coveredPeople, coveredBy } : undefined;
+  const personAmounts = exactAmounts
+    ? participants.map((pName) => ({ name: pName, amount: exactAmounts.find((e) => e.name === pName)?.amount ?? 0 }))
+    : gifted ? splitWithGifts(total, participants, gifted.coveredPeople, gifted.coveredBy) : equalShares(total, participants, paidByName);
+  const record: SplitRecord = {
+    id: uid(),
+    date: new Date().toISOString(),
+    restaurantName: name || undefined,
+    receiptDate: receiptDate ? (fmtDate(receiptDate) || receiptDate) : undefined,
+    receiptEndDate: receiptEndDate || undefined,
+    total,
+    people: participants,
+    itemCount: rawItems.length,
+    items: rawItems.map((i) => ({ id: uid(), ...i, assignedTo: personIds })),
+    fullPeople: participants.map((pName, i) => ({ id: personIds[i], name: pName })),
+    extraCharges: [],
+    tax: 0,
+    tip: 0,
+    imageUri,
+    paidByName: paidByName || undefined,
+    tripId,
+    personAmounts,
+    ...gifted,
+    expenseCategory: category || undefined,
+    status: 'open',
+    currency: expCurrency ?? useSplitStore.getState().trips.find((t) => t.id === tripId)?.currency ?? 'USD',
+    payers: paidByName
+      ? [{ personId: personIds[participants.indexOf(paidByName)] ?? personIds[0], amount: total }]
+      : undefined,
+    // People treated as a gift owe nothing, so they start settled — otherwise the expense
+    // could never close, since nobody would ever mark them paid.
+    paymentStatuses: participants.map((pName, i) => ({ personId: personIds[i], paid: !!gifted?.coveredPeople.includes(pName), amountPaid: 0 })),
+    source: 'manual',
+  };
+
+  return record;
+}
+
+/** What saving the form would make of the expense it's editing — without saving — so a change to a settled balance can be warned about first. */
+export function previewExpenseEdit(params: { home: HomeExpenseParams } | { trip: TripExpenseParams }): SplitRecord | null {
+  const editingId = 'home' in params ? params.home.editingId : params.trip.editingId;
+  const prev = editingId ? useSplitStore.getState().history.find((r) => r.id === editingId) : undefined;
+  const next = 'home' in params ? buildHomeExpense(params.home) : buildTripExpense(params.trip);
+  return prev && next ? asEditOf(prev, next) : next;
+}
+
+/** Saves a trip/home expense the form built: a new one goes on top; an edit replaces the one it was. */
+function saveFormExpense(record: SplitRecord, editingId?: string) {
+  const s = useSplitStore.getState();
+  const prev = editingId ? s.history.find((r) => r.id === editingId) : undefined;
+  if (!prev) {
+    useSplitStore.setState({ history: [record, ...s.history].slice(0, 50) });
+    syncUpsertSplitRecord(record);
+    logSavedExpense(record);
+    return;
+  }
+  const edited = asEditOf(prev, record);
+  useSplitStore.setState({ history: s.history.map((r) => (r.id === prev.id ? edited : r)) });
+  syncUpsertSplitRecord(edited);
+  const changes = edited.revisions?.at(-1);
+  if (edited.revisions !== prev.revisions && changes) {
+    const name = edited.restaurantName || 'an expense';
+    s.logActivity({
+      kind: 'expense', tier: 'self', text: `You edited ${name}: ${changes.changes.join(', ')}`,
+      title: name, sub: `You edited it · ${changes.changes[0]}`, amount: edited.total, currency: edited.currency,
+      target: edited.tripId ? { type: 'trip', id: edited.tripId } : edited.homeId ? { type: 'home', id: edited.homeId } : undefined,
+    });
+  }
 }
 
 const linkedPaymentPrefix = (billId: string) => `bill:${billId}:`;
@@ -415,13 +588,17 @@ function logSavedExpense(r: SplitRecord) {
   const home = r.homeId ? homes.find((h) => h.id === r.homeId) : undefined;
   const group = trip ?? home;
   if (!group) {
-    logActivity({ id: `exp:${r.id}`, kind: 'bill', tier: 'self', text: r.restaurantName ? `You added the bill ${r.restaurantName}` : 'You added a bill' });
+    logActivity({
+      id: `exp:${r.id}`, kind: 'bill', tier: 'self', text: r.restaurantName ? `You added the tab ${r.restaurantName}` : 'You added a tab',
+      title: r.restaurantName || 'A tab', sub: 'You added a tab', amount: r.total, currency: r.currency,
+    });
     return;
   }
   const name = r.restaurantName || r.items?.[0]?.name || 'an expense';
   logActivity({
     id: `exp:${r.id}`, kind: 'expense', tier: 'self',
     text: `You added ${name}, ${fmt(r.total, r.currency)}, to ${group.name}`,
+    title: name, sub: group.name, amount: r.total, currency: r.currency ?? group.currency,
     target: trip ? { type: 'trip', id: trip.id } : { type: 'home', id: group.id },
   });
 }
@@ -478,6 +655,9 @@ export const useSplitStore = create<SplitState>()(
       pinned: {},
       activity: [],
       activitySeenAt: 0,
+      dismissedPaymentNotices: [],
+      // The newest 200 are plenty: a notice only shows for a payment from the last few weeks.
+      dismissPaymentNotices: (ids) => set((s) => ({ dismissedPaymentNotices: [...new Set([...ids, ...(s.dismissedPaymentNotices ?? [])])].slice(0, 200) })),
 
       logActivity: (item) => set((s) => {
         const id = item.id ?? uid();
@@ -826,11 +1006,60 @@ export const useSplitStore = create<SplitState>()(
         syncDeleteSplitRecord(id);
       },
 
+      restoreHistory: (record) => {
+        if (get().history.some((r) => r.id === record.id)) return;
+        // Back where it sat, by when it was saved (the list is newest first).
+        set((s) => {
+          const at = s.history.findIndex((r) => r.date < record.date);
+          const history = [...s.history];
+          history.splice(at < 0 ? history.length : at, 0, record);
+          return { history };
+        });
+        syncUpsertSplitRecord(record);
+      },
+
+      raiseDispute: (recordId, name, note) => {
+        const r = get().history.find((x) => x.id === recordId);
+        if (!r) return;
+        const dispute = { name, at: new Date().toISOString(), ...(note?.trim() && { note: note.trim().slice(0, 280) }) };
+        const updated: SplitRecord = { ...r, disputes: [...(r.disputes ?? []).filter((d) => !sameName(d.name, name)), dispute] };
+        set((s) => ({ history: s.history.map((x) => (x.id === recordId ? updated : x)) }));
+        syncUpsertSplitRecord(updated);
+        get().logActivity({
+          kind: 'expense', tier: 'self', text: `You flagged ${r.restaurantName || 'an expense'}: "I didn't have this"${dispute.note ? ` — ${dispute.note}` : ''}`,
+          title: r.restaurantName || 'An expense', sub: 'You flagged your share', amount: r.total, currency: r.currency,
+          target: r.tripId ? { type: 'trip', id: r.tripId } : r.homeId ? { type: 'home', id: r.homeId } : undefined,
+        });
+      },
+
+      resolveDispute: (recordId, name) => {
+        const r = get().history.find((x) => x.id === recordId);
+        if (!r?.disputes?.some((d) => sameName(d.name, name))) return;
+        // An empty list, not undefined, so taking the last flag off reaches everyone.
+        const updated: SplitRecord = { ...r, disputes: r.disputes.filter((d) => !sameName(d.name, name)) };
+        set((s) => ({ history: s.history.map((x) => (x.id === recordId ? updated : x)) }));
+        syncUpsertSplitRecord(updated);
+      },
+
+      setShareToken: (kind, id, token) => {
+        const shareToken = token ?? undefined;
+        if (kind === 'trip') set((s) => ({ trips: s.trips.map((t) => (t.id === id ? { ...t, shareToken } : t)) }));
+        else if (kind === 'home') set((s) => ({ homes: s.homes.map((h) => (h.id === id ? { ...h, shareToken } : h)) }));
+        else set((s) => ({ history: s.history.map((r) => (r.id === id ? { ...r, shareToken } : r)) }));
+      },
+
       updateRecord: (id, patch) => {
         const normalizedPatch = patch.receiptDate
           ? { ...patch, receiptDate: fmtDate(patch.receiptDate) || patch.receiptDate }
           : patch;
-        set((s) => ({ history: s.history.map((r) => r.id === id ? { ...r, ...normalizedPatch } : r) }));
+        set((s) => ({
+          history: s.history.map((r) => {
+            if (r.id !== id) return r;
+            const next = { ...r, ...normalizedPatch };
+            // Name, dates and category go into its history; photos and codes don't.
+            return withRevision(next, describeChanges(r, next), syncUserName ?? '');
+          }),
+        }));
         const updated = get().history.find((r) => r.id === id);
         if (updated) syncUpsertSplitRecord(updated);
       },
@@ -867,12 +1096,13 @@ export const useSplitStore = create<SplitState>()(
         if (updated) syncUpsertSplitRecord(updated);
       },
 
-      addHome: (name, emoji, members, currency = DEFAULT_CURRENCY) => {
+      addHome: (name, emoji, members, currency = DEFAULT_CURRENCY, extra) => {
         const id = uid();
-        const home: Home = { id, name, emoji, members, createdAt: new Date().toISOString(), currency, joinCode: generateJoinCode(), personLinks: linksFor(members, undefined, get().friends) };
+        const home: Home = { id, name, emoji, members, createdAt: new Date().toISOString(), currency, joinCode: generateJoinCode(), personLinks: linksFor(members, undefined, get().friends), ...extra };
         set((s) => ({ homes: [home, ...s.homes] }));
         syncUpsertHome(home);
-        get().logActivity({ kind: 'home', tier: 'self', text: `You created the home ${name}`, target: { type: 'home', id } });
+        const { noun } = groupLook(homeKind(home));
+        get().logActivity({ kind: 'home', tier: 'self', text: `You created the ${noun} ${name}`, title: name, sub: `You created ${article(noun)} ${noun}`, target: { type: 'home', id } });
         return id;
       },
 
@@ -909,46 +1139,15 @@ export const useSplitStore = create<SplitState>()(
         if (updated) syncUpsertHome(updated);
       },
 
-      saveHomeExpenseDirectly: ({ name, receiptDate, receiptEndDate, category, amount, participants, paidByName, homeId, exactAmounts }) => {
-        const n = participants.length || 1;
-        const share = amount / n;
-        const personIds = participants.map(() => uid());
-        const personAmounts = exactAmounts
-          ? participants.map((pName) => ({ name: pName, amount: exactAmounts.find((e) => e.name === pName)?.amount ?? 0 }))
-          : participants.map((pName) => ({ name: pName, amount: share }));
-        const record: SplitRecord = {
-          id: uid(),
-          date: new Date().toISOString(),
-          restaurantName: name || undefined,
-          receiptDate: receiptDate ? (fmtDate(receiptDate) || receiptDate) : undefined,
-          receiptEndDate: receiptEndDate || undefined,
-          total: amount,
-          people: participants,
-          itemCount: 1,
-          items: [{ id: uid(), name, price: amount, quantity: 1, assignedTo: personIds }],
-          fullPeople: participants.map((pName, i) => ({ id: personIds[i], name: pName })),
-          extraCharges: [],
-          tax: 0,
-          tip: 0,
-          paidByName: paidByName || undefined,
-          homeId,
-          personAmounts,
-          expenseCategory: category || undefined,
-          status: 'open',
-          currency: get().homes.find((h) => h.id === homeId)?.currency ?? 'USD',
-          paymentStatuses: participants.map((_, i) => ({ personId: personIds[i], paid: false, amountPaid: 0 })),
-          source: 'manual',
-        };
-        set((s) => ({ history: [record, ...s.history].slice(0, 50) }));
-        syncUpsertSplitRecord(record);
-        logSavedExpense(record);
+      saveHomeExpenseDirectly: (params) => {
+        saveFormExpense(buildHomeExpense(params), params.editingId);
       },
 
       addFriend: (name) => {
         const friend: Person = { id: uid(), name: name.trim() };
         set((s) => ({ friends: [...s.friends, friend] }));
         syncUpsertFriend(friend);
-        get().logActivity({ kind: 'rat', tier: 'self', text: `You added ${friend.name} as a rat`, target: { type: 'rats' } });
+        get().logActivity({ kind: 'rat', tier: 'self', text: `You added ${friend.name} as a rat`, title: friend.name, sub: 'You added a rat', target: { type: 'rats' } });
       },
 
       linkFriend: (name, userId) => {
@@ -957,7 +1156,7 @@ export const useSplitStore = create<SplitState>()(
         const friend: Person = { id: uid(), name: name.trim(), userId };
         set((s) => ({ friends: [...s.friends, friend] }));
         syncUpsertFriend(friend);
-        get().logActivity({ kind: 'rat', tier: 'self', text: `You added ${friend.name} as a rat`, target: { type: 'rats' } });
+        get().logActivity({ kind: 'rat', tier: 'self', text: `You added ${friend.name} as a rat`, title: friend.name, sub: 'You added a rat', target: { type: 'rats' } });
         relinkEverywhere(friend.name, friend.name, userId);
       },
 
@@ -1034,13 +1233,21 @@ export const useSplitStore = create<SplitState>()(
         if (updated) syncUpsertFriend(updated);
       },
 
-      addTrip: (name, emoji, startDate, people, currency = DEFAULT_CURRENCY, currencies, budget, groupBudget) => {
+      setFriendNickname: (id, nickname) => {
+        const nick = nickname.trim() || undefined;
+        set((s) => ({ friends: s.friends.map((f) => f.id === id ? { ...f, nickname: nick } : f) }));
+        const updated = get().friends.find((f) => f.id === id);
+        if (updated) syncUpsertFriend(updated);
+      },
+
+      addTrip: (name, emoji, startDate, people, currency = DEFAULT_CURRENCY, currencies, budget, groupBudget, extra) => {
         const id = uid();
         const currList = currencies && currencies.length > 0 ? currencies : [currency];
-        const trip: Trip = { id, name, emoji, startDate, createdAt: new Date().toISOString(), people, status: 'open', currency: currList[0], currencies: currList, budget, groupBudget, joinCode: generateJoinCode(), personLinks: linksFor(people ?? [], undefined, get().friends) };
+        const trip: Trip = { id, name, emoji, startDate, createdAt: new Date().toISOString(), people, status: 'open', currency: currList[0], currencies: currList, budget, groupBudget, joinCode: generateJoinCode(), personLinks: linksFor(people ?? [], undefined, get().friends), ...extra };
         set((s) => ({ trips: [trip, ...s.trips] }));
         syncUpsertTrip(trip);
-        get().logActivity({ kind: 'trip', tier: 'self', text: `You created the trip ${name}`, target: { type: 'trip', id } });
+        const { noun } = groupLook(tripKind(trip));
+        get().logActivity({ kind: 'trip', tier: 'self', text: `You created the ${noun} ${name}`, title: name, sub: `You created ${article(noun)} ${noun}`, target: { type: 'trip', id } });
         return id;
       },
 
@@ -1080,11 +1287,12 @@ export const useSplitStore = create<SplitState>()(
         syncDeleteTripPaymentsFor(id);
       },
 
-      addTripPayment: (tripId, from, to, amount, recordedBy) => {
-        const payment = { ...newPayment(from, to, amount, recordedBy), tripId };
+      addTripPayment: (tripId, from, to, amount, recordedBy, method) => {
+        const payment = { ...newPayment(from, to, amount, recordedBy, method), tripId };
         set((s) => ({ tripPayments: [...s.tripPayments, payment] }));
         syncUpsertTripPayment(payment);
-        get().logActivity({ kind: 'payment', tier: 'self', text: `You marked ${fmt(amount, get().trips.find((t) => t.id === tripId)?.currency)} settled from ${from} to ${to}`, target: { type: 'trip', id: tripId } });
+        const currency = get().trips.find((t) => t.id === tripId)?.currency;
+        get().logActivity({ kind: 'payment', tier: 'self', text: method === 'forgiven' ? `You let ${from} off ${fmt(amount, currency)}` : `You marked ${fmt(amount, currency)} settled from ${from} to ${to}`, ...paymentWords(from, to, method), amount, currency, target: { type: 'trip', id: tripId } });
         return payment.id;
       },
 
@@ -1096,6 +1304,11 @@ export const useSplitStore = create<SplitState>()(
       updateTripPayment: (id, amount) => {
         set((s) => ({ tripPayments: s.tripPayments.map((p) => (p.id === id ? { ...p, amount } : p)) }));
         syncUpdateTripPaymentAmount(id, amount);
+      },
+
+      restoreTripPayment: (payment) => {
+        set((s) => ({ tripPayments: [...s.tripPayments.filter((p) => p.id !== payment.id), payment] }));
+        syncUpsertTripPayment(payment);
       },
 
       removeTripPayment: (id) => {
@@ -1113,11 +1326,12 @@ export const useSplitStore = create<SplitState>()(
         syncDeleteTripPaymentsFor(tripId, from, to);
       },
 
-      addHomePayment: (homeId, from, to, amount, recordedBy) => {
-        const payment = { ...newPayment(from, to, amount, recordedBy), homeId };
+      addHomePayment: (homeId, from, to, amount, recordedBy, method) => {
+        const payment = { ...newPayment(from, to, amount, recordedBy, method), homeId };
         set((s) => ({ homePayments: [...(s.homePayments ?? []), payment] }));
         syncUpsertHomePayment(payment);
-        get().logActivity({ kind: 'payment', tier: 'self', text: `You marked ${fmt(amount, get().homes.find((h) => h.id === homeId)?.currency)} settled from ${from} to ${to}`, target: { type: 'home', id: homeId } });
+        const currency = get().homes.find((h) => h.id === homeId)?.currency;
+        get().logActivity({ kind: 'payment', tier: 'self', text: method === 'forgiven' ? `You let ${from} off ${fmt(amount, currency)}` : `You marked ${fmt(amount, currency)} settled from ${from} to ${to}`, ...paymentWords(from, to, method), amount, currency, target: { type: 'home', id: homeId } });
         return payment.id;
       },
 
@@ -1129,6 +1343,11 @@ export const useSplitStore = create<SplitState>()(
       updateHomePayment: (id, amount) => {
         set((s) => ({ homePayments: (s.homePayments ?? []).map((p) => (p.id === id ? { ...p, amount } : p)) }));
         syncUpdateHomePaymentAmount(id, amount);
+      },
+
+      restoreHomePayment: (payment) => {
+        set((s) => ({ homePayments: [...(s.homePayments ?? []).filter((p) => p.id !== payment.id), payment] }));
+        syncUpsertHomePayment(payment);
       },
 
       removeHomePayment: (id) => {
@@ -1265,47 +1484,9 @@ export const useSplitStore = create<SplitState>()(
         syncProfileCategories({ homeExpenseCategories: get().homeExpenseCategories });
       },
 
-      saveTripExpenseDirectly: ({ name, receiptDate, receiptEndDate, category, rawItems, participants, paidByName, tripId, currency: expCurrency, imageUri, coveredPeople, coveredBy, exactAmounts }) => {
-        if (rawItems.length === 0) return;
-        const total = rawItems.reduce((s, i) => s + i.price, 0);
-        const personIds = participants.map(() => uid());
-        const gifted = !exactAmounts && coveredPeople?.length && coveredBy?.length ? { coveredPeople, coveredBy } : undefined;
-        const personAmounts = exactAmounts
-          ? participants.map((pName) => ({ name: pName, amount: exactAmounts.find((e) => e.name === pName)?.amount ?? 0 }))
-          : splitWithGifts(total, participants, gifted?.coveredPeople, gifted?.coveredBy);
-        const record: SplitRecord = {
-          id: uid(),
-          date: new Date().toISOString(),
-          restaurantName: name || undefined,
-          receiptDate: receiptDate ? (fmtDate(receiptDate) || receiptDate) : undefined,
-          receiptEndDate: receiptEndDate || undefined,
-          total,
-          people: participants,
-          itemCount: rawItems.length,
-          items: rawItems.map((i) => ({ id: uid(), ...i, assignedTo: personIds })),
-          fullPeople: participants.map((pName, i) => ({ id: personIds[i], name: pName })),
-          extraCharges: [],
-          tax: 0,
-          tip: 0,
-          imageUri,
-          paidByName: paidByName || undefined,
-          tripId,
-          personAmounts,
-          ...gifted,
-          expenseCategory: category || undefined,
-          status: 'open',
-          currency: expCurrency ?? get().trips.find((t) => t.id === tripId)?.currency ?? 'USD',
-          payers: paidByName
-            ? [{ personId: personIds[participants.indexOf(paidByName)] ?? personIds[0], amount: total }]
-            : undefined,
-          // People treated as a gift owe nothing, so they start settled — otherwise the expense
-          // could never close, since nobody would ever mark them paid.
-          paymentStatuses: participants.map((pName, i) => ({ personId: personIds[i], paid: !!gifted?.coveredPeople.includes(pName), amountPaid: 0 })),
-          source: 'manual',
-        };
-        set((s) => ({ history: [record, ...s.history].slice(0, 50) }));
-        syncUpsertSplitRecord(record);
-        logSavedExpense(record);
+      saveTripExpenseDirectly: (params) => {
+        const record = buildTripExpense(params);
+        if (record) saveFormExpense(record, params.editingId);
       },
 
       startTripEntry: (tripId) => {
@@ -1352,7 +1533,7 @@ export const useSplitStore = create<SplitState>()(
     {
       name: 'split-history',
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: (state) => ({ history: state.history, trips: state.trips, tripPayments: state.tripPayments, homePayments: state.homePayments, homes: state.homes, friends: state.friends, accountPhotos: state.accountPhotos, expenseCategories: state.expenseCategories, homeExpenseCategories: state.homeExpenseCategories, itemCategories: state.itemCategories, defaultCurrency: state.defaultCurrency, pinned: state.pinned, activity: state.activity, activitySeenAt: state.activitySeenAt, imageUri: state.imageUri, imageUrl: state.imageUrl, imageBase64: state.imageBase64 }),
+      partialize: (state) => ({ history: state.history, trips: state.trips, tripPayments: state.tripPayments, homePayments: state.homePayments, homes: state.homes, friends: state.friends, accountPhotos: state.accountPhotos, expenseCategories: state.expenseCategories, homeExpenseCategories: state.homeExpenseCategories, itemCategories: state.itemCategories, defaultCurrency: state.defaultCurrency, pinned: state.pinned, activity: state.activity, activitySeenAt: state.activitySeenAt, dismissedPaymentNotices: state.dismissedPaymentNotices, imageUri: state.imageUri, imageUrl: state.imageUrl, imageBase64: state.imageBase64 }),
     },
   ),
 );

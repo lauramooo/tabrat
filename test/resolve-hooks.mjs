@@ -17,7 +17,7 @@ const REPLACED = new Map([
   ['react-native', stub('react-native.mjs')],
   ['@react-native-async-storage/async-storage', stub('async-storage.mjs')],
   ['@/lib/supabase', stub('supabase.mjs')],
-  ['@/app/settings', stub('app-settings.mjs')],
+  ['@/utils/profileStorage', stub('profile-storage.mjs')],
   ['@/lib/accountPhotos', stub('side-effects.mjs')],
   ['@/lib/reminders', stub('side-effects.mjs')],
 ]);

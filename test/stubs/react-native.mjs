@@ -15,3 +15,6 @@ export const AppState = {
     for (const fn of AppState.listeners) fn(state);
   },
 };
+
+// The share sheet: records what was handed to it.
+export const Share = { shared: [], share(content) { Share.shared.push(content); return Promise.resolve({ action: 'sharedAction' }); } };
