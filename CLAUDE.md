@@ -45,6 +45,8 @@ npx eas-cli build --platform ios --profile production --auto-submit   # new buil
 npx eas-cli update --channel production --environment production --message "…"  # JS-only fix → installed builds, no review
 ```
 
+**Held back until the next build: `expo-contacts`.** It's installed, but `package.json`'s `expo.autolinking.exclude` leaves it out and its plugin entry is out of `app.json`, so the fingerprint still matches build 17 (`f9ef0165…`) and updates reach it; `src/utils/deviceContacts.ts` already skips contacts on a build without it. Before the next `eas build`, drop the exclude and put the plugin back: `["expo-contacts", { "contactsPermission": "Tab Rat searches your contacts so you can add them as rats." }]`.
+
 `modules/` holds the app's own native code (autolinked; a change there is a native change). `runtimeVersion` uses the `fingerprint` policy, so an update only reaches builds whose native code matches; anything touching native config (app.json ios/android settings, new native packages) needs a build. External TestFlight testers ("family and friends") only get a new build after it's added to that group in App Store Connect.
 
 ## Architecture
