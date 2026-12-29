@@ -123,7 +123,7 @@ export async function pullRemoteStateAndReplace(userId: string) {
     budget: t.budget ?? undefined, groupBudget: t.group_budget ?? undefined,
     joinCode: t.join_code ?? undefined, personLinks: t.person_links ?? undefined, ownerId: t.user_id ?? undefined,
     shareToken: t.share_token ?? undefined,
-    kind: t.kind ?? undefined, defaultSplit: t.default_split ?? undefined,
+    kind: t.kind ?? undefined, defaultSplit: t.default_split ?? undefined, households: t.households ?? undefined,
     photoUri: t.photo_url ?? (isUploadedUrl(localTripPhotos.get(t.id)) ? undefined : localTripPhotos.get(t.id)),
   }));
   const localHomePhotos = new Map(useSplitStore.getState().homes.map((h) => [h.id, h.photoUri]));
@@ -133,7 +133,7 @@ export async function pullRemoteStateAndReplace(userId: string) {
     joinCode: h.join_code ?? undefined, personLinks: h.person_links ?? undefined, ownerId: h.user_id ?? undefined,
     shareToken: h.share_token ?? undefined,
     kind: h.kind ?? undefined, budget: h.budget ?? undefined, groupBudget: h.group_budget ?? undefined,
-    defaultSplit: h.default_split ?? undefined,
+    defaultSplit: h.default_split ?? undefined, households: h.households ?? undefined,
     photoUri: h.photo_url ?? (isUploadedUrl(localHomePhotos.get(h.id)) ? undefined : localHomePhotos.get(h.id)),
   }));
   const mappedFriends: Person[] = (friends.data ?? []).map((f) => ({ id: f.id, name: f.name, userId: f.linked_user_id ?? undefined, nickname: f.nickname ?? undefined }));

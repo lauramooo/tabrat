@@ -22,7 +22,7 @@ import { errorMessage } from '@/utils/errors';
  * nobody's set Tab Rat on this debt.
  */
 export function HoldNudges({ debt }: { debt: MyDebt }) {
-  const row = useAutoNudges((st) => st.rows.find((r) => r.toUser === syncUserId && r.kind === debt.kind && r.itemId === debt.itemId && (!debt.userId || r.fromUser === debt.userId)));
+  const row = useAutoNudges((st) => st.rows.find((r) => r.toUser === syncUserId && r.kind === debt.kind && r.itemId === debt.itemId && (!debt.userId || debt.userIds.includes(r.fromUser))));
   const [payday, setPayday] = useState('');
   const [error, setError] = useState('');
   if (!row) return null;

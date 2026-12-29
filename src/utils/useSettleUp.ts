@@ -3,7 +3,8 @@ import { useSplitStore } from '@/store/useSplitStore';
 import { calculateTripSettlement, fmt, toSettlementTabs, type Settlement } from '@/utils/calculator';
 import { convertToBase, useExchangeRates } from '@/utils/currency';
 import { expenseISODate } from '@/utils/date';
-import { sameName } from '@/utils/sortPeople';
+import { fromNames, toNames, type Households } from '@/utils/households';
+import { sameName, useMyName } from '@/utils/sortPeople';
 import type { SettlePayment, SplitRecord } from '@/types';
 
 // Everything "who owes who" is built from, for one trip or one home month — shared by the
@@ -73,9 +74,9 @@ export function convertTripTabs(tabs: SplitRecord[], currency: string, rates: Re
   });
 }
 
-/** Who owes who after recorded payments — the same numbers every dashboard shows. */
-export function settleUp(records: SplitRecord[], payments: { from: string; to: string; amount: number }[]) {
-  return calculateTripSettlement([...toSettlementTabs(records), ...paymentTabs(payments)]);
+/** Who owes who after recorded payments — the same numbers every dashboard shows. `households` settle as one, by `me` when you're in it. */
+export function settleUp(records: SplitRecord[], payments: { from: string; to: string; amount: number }[], households?: Households, me?: string | null) {
+  return calculateTripSettlement([...toSettlementTabs(records), ...paymentTabs(payments)], { households, me });
 }
 
 export function expenseInMonth(r: SplitRecord, year: number, month: number) {
@@ -90,8 +91,8 @@ export function myBalance(settlement: Settlement[], me: string) {
   const oweTo = new Set<string>(), owedFrom = new Set<string>();
   if (me) {
     for (const t of settlement) {
-      if (sameName(t.from, me)) { owe += t.amount; oweTo.add(t.to.toLowerCase()); }
-      if (sameName(t.to, me)) { owed += t.amount; owedFrom.add(t.from.toLowerCase()); }
+      if (sameName(t.from, me)) { owe += t.amount; toNames(t).forEach((n) => oweTo.add(n.toLowerCase())); }
+      if (sameName(t.to, me)) { owed += t.amount; fromNames(t).forEach((n) => owedFrom.add(n.toLowerCase())); }
     }
   }
   return { owe, owed, oweRats: oweTo.size, owedRats: owedFrom.size };
@@ -100,6 +101,7 @@ export function myBalance(settlement: Settlement[], me: string) {
 export function useTripSettleUp(tripId: string | undefined) {
   const { trips, history, tripPayments, tripViewCurrency, setTripViewCurrency } = useSplitStore();
   const trip = trips.find((t) => t.id === tripId);
+  const me = useMyName();
   const own = trip?.currency ?? 'USD';
 
   // Newest first, the order the dashboard lists them in.
@@ -142,7 +144,7 @@ export function useTripSettleUp(tripId: string | undefined) {
   ], [ownPayments, convertedTabs, rates, currency, own]);
 
   const settlementInput = useMemo(() => [...toSettlementTabs(convertedTabs), ...paymentTabs(payments)], [convertedTabs, payments]);
-  const settlement = useMemo(() => calculateTripSettlement(settlementInput), [settlementInput]);
+  const settlement = useMemo(() => calculateTripSettlement(settlementInput, { households: trip?.households, me }), [settlementInput, trip?.households, me]);
 
   // Payments are stored, and budgets set, in the trip's own currency.
   const toOwn = (amount: number) => convertToBase(amount, currency, own, ownRates);
@@ -161,6 +163,7 @@ export function useTripSettleUp(tripId: string | undefined) {
 export function useHomeSettleUp(homeId: string | undefined, year: number, month: number) {
   const { homes, history, homePayments } = useSplitStore();
   const home = homes.find((h) => h.id === homeId);
+  const me = useMyName();
 
   const homeExpenses = useMemo(() => history
     .filter((r) => r.homeId === homeId)
@@ -176,7 +179,7 @@ export function useHomeSettleUp(homeId: string | undefined, year: number, month:
   ], [homePayments, homeId, homeExpenses]);
 
   const settlementInput = useMemo(() => [...toSettlementTabs(homeExpenses), ...paymentTabs(payments)], [homeExpenses, payments]);
-  const settlement = useMemo(() => calculateTripSettlement(settlementInput), [settlementInput]);
+  const settlement = useMemo(() => calculateTripSettlement(settlementInput, { households: home?.households, me }), [settlementInput, home?.households, me]);
 
   return { home, homeExpenses, monthExpenses, payments, settlementInput, settlement };
 }

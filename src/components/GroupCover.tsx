@@ -1,26 +1,22 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AvatarStrip } from '@/components/AvatarStrip';
-import { CameraIcon } from '@/components/FigmaIcons';
-import { measureAnchor, PhotoSourceModal, type PhotoAnchor, type PickedPhoto } from '@/components/PhotoSourceModal';
-import { PressBtn } from '@/components/PressBtn';
 import { Chevron, ChevronSize, MoreActions, type FanItem } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { COVER_BODY_HEIGHT, COVER_HEADER_HEIGHT as HEADER_HEIGHT } from '@/constants/cover';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { selectionHaptic } from '@/utils/haptics';
 
 const ROUND_BUTTON = 32;
 const BACK_SIZE = ChevronSize.big;
 
 // The top of a trip or home's page: its cover photo (or the type's color) running up behind the
-// status bar, with the back button top left, the camera (photo) button and ⋮ menu top right and, bottom left, a
+// status bar, with the back button top left, the ⋮ menu top right (its photo is changed in Edit group) and, bottom left, a
 // type chip, the name and its dates, with the people's bubbles on the right.
-export function GroupCover({ kind, name, dateText, subtitle, people, photoUri, bg, fg, art, fallback, onBack, moreItems, onChangePhoto }: {
+export function GroupCover({ kind, name, dateText, subtitle, people, photoUri, bg, fg, art, onBack, moreItems }: {
   /** Trip or home, in the chip. */
   kind: string;
   name: string;
@@ -33,18 +29,11 @@ export function GroupCover({ kind, name, dateText, subtitle, people, photoUri, b
   bg: string; fg: string;
   /** Drawn on the colored cover while there's no photo, edge to edge and sitting on its bottom. */
   art?: React.ReactNode;
-  /** What View photo shows while there's no photo. */
-  fallback?: React.ComponentProps<typeof PhotoSourceModal>['fallback'];
   onBack: () => void;
   /** What the ⋮ fans out. */
   moreItems: FanItem[];
-  /** null = remove the photo. */
-  onChangePhoto: (photo: PickedPhoto | null) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const [sheetVisible, setSheetVisible] = useState(false);
-  const [anchor, setAnchor] = useState<PhotoAnchor | null>(null);
-  const cameraRef = useRef<View>(null);
   // Remembers a photo that failed to load (a stale web blob: URI after reload) — falls back to the color.
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
   const showPhoto = !!photoUri && photoUri !== failedPhoto;
@@ -66,10 +55,6 @@ export function GroupCover({ kind, name, dateText, subtitle, people, photoUri, b
       </View>
 
       <View style={[s.actions, { top: insets.top + (HEADER_HEIGHT - ROUND_BUTTON) / 2 }]}>
-        <PressBtn ref={cameraRef} collapsable={false} style={s.round} onPress={() => { selectionHaptic(); measureAnchor(cameraRef, (a) => { setAnchor(a); setSheetVisible(true); }); }} hitSlop={4} activeOpacity={0.7} noShadow
-          accessibilityLabel={photoUri ? 'Change photo' : 'Add photo'}>
-          <CameraIcon color={C.text} size={18} />
-        </PressBtn>
         <MoreActions round items={moreItems} />
       </View>
 
@@ -81,9 +66,6 @@ export function GroupCover({ kind, name, dateText, subtitle, people, photoUri, b
         </View>
         <AvatarStrip names={people} size={26} align="left" max={5} ringColor="transparent" style={s.bubbles} />
       </View>
-
-      <PhotoSourceModal shape="cover" visible={sheetVisible} anchor={anchor} title={`${kind} photo`} photoUri={photoUri} fallback={fallback} onClose={() => setSheetVisible(false)}
-        onPicked={onChangePhoto} onRemove={photoUri ? () => onChangePhoto(null) : undefined} />
     </View>
   );
 }
@@ -93,8 +75,7 @@ const s = StyleSheet.create({
   // Faint, so it stays a backdrop under the name rather than competing with it.
   art: { position: 'absolute', left: 0, right: 0, bottom: 0, opacity: 0.3 },
   back: { position: 'absolute', left: Spacing.screen },
-  actions: { position: 'absolute', right: Spacing.md, flexDirection: 'row', gap: Spacing.sm },
-  round: { width: ROUND_BUTTON, height: ROUND_BUTTON, borderRadius: ROUND_BUTTON / 2, backgroundColor: C.bg, justifyContent: 'center', alignItems: 'center' },
+  actions: { position: 'absolute', right: Spacing.md },
   bottom: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: Spacing.md, paddingHorizontal: Spacing.screen, paddingBottom: Spacing.lg },
   text: { flex: 1, alignItems: 'flex-start', gap: 2 },
   chip: { backgroundColor: C.bg, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 2, marginBottom: 4 },

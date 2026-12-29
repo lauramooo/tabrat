@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Avatar } from '@/components/Avatar';
+import { HouseholdAvatar } from '@/components/HouseholdAvatar';
 import { AutoNudgeToggle } from '@/components/AutoNudgeToggle';
 import { BellIcon, SendIcon } from '@/components/FigmaIcons';
 import { useSendText } from '@/components/ShareCodeModal';
@@ -21,6 +21,7 @@ import { fmt } from '@/utils/calculator';
 import { fmtMonthDay } from '@/utils/date';
 import { errorMessage } from '@/utils/errors';
 import { mediumHaptic } from '@/utils/haptics';
+import { fromNames, owesText, toNames } from '@/utils/households';
 import { useNickname } from '@/utils/nicknames';
 import { sameName, useMyName } from '@/utils/sortPeople';
 import type { Settlement } from '@/utils/calculator';
@@ -71,7 +72,7 @@ function sendUnsent(unsent: React.RefObject<MyDebt[] | null>, sender: React.RefO
 /** Squeak!'s line: who got nudged, about how much, on which tabs. */
 function squeakText(debts: MyDebt[], nick: (name: string) => string) {
   const amount = fmt(debts.reduce((n, d) => n + d.debt.amount, 0), debts[0]?.currency);
-  const names = joinNames([...new Set(debts.map((d) => nick(d.debt.from)))]);
+  const names = joinNames([...new Set(debts.flatMap((d) => fromNames(d.debt).map(nick)))]);
   const tabs = joinNames([...new Set(debts.map((d) => d.itemName))]);
   return `${names} got ${debts.length === 1 ? 'a nudge' : 'nudges'} about ${amount} for ${tabs}.`;
 }
@@ -223,7 +224,7 @@ export function SettleUpOn({ owedToMe, iOwe, others = [], withRat, onOpen, onClo
   owedToMe: MyDebt[]; iOwe: MyDebt[]; others?: MyDebt[]; withRat?: string;
   onOpen?: (d: MyDebt) => void; onClose: () => void;
 }) {
-  const withThem = (d: MyDebt) => !withRat || sameName(d.debt.from, withRat) || sameName(d.debt.to, withRat);
+  const withThem = (d: MyDebt) => !withRat || [...fromNames(d.debt), ...toNames(d.debt)].some((n) => sameName(n, withRat));
   const owed = owedToMe.filter(withThem);
   const owe = iOwe.filter(withThem);
   const all = [...owed, ...owe, ...others];
@@ -274,15 +275,15 @@ function NudgeStep({ debts, onSent }: { debts: MyDebt[]; onSent: (debts: MyDebt[
 /** One rat on the Nudge step, in the green of what you're owed. */
 function NudgeLine({ d, onInvite }: { d: MyDebt; onInvite?: () => void }) {
   const nick = useNickname();
+  const myName = useMyName();
   const nudging = useNudgeState([d]);
-  const index = Math.max(d.people.indexOf(d.debt.from), 0);
   return (
     <View style={[s.card, s.nudgeCard]}>
       <View style={s.top}>
-        <Avatar name={d.debt.from} index={index} size={48} avoid={C.billBg} />
+        <HouseholdAvatar names={fromNames(d.debt)} indexOf={(n) => d.people.indexOf(n)} size={48} avoid={C.billBg} />
         <View style={s.text}>
           <View style={s.headRow}>
-            <Text style={s.name} numberOfLines={2}>{`${nick(d.debt.from)} owes you`}</Text>
+            <Text style={s.name} numberOfLines={2}>{owesText(d.debt, { me: myName, nick })}</Text>
             <Text style={s.amount} numberOfLines={1}>{fmt(d.debt.amount, d.currency)}</Text>
           </View>
           <Text style={s.sub} numberOfLines={1}>{d.itemName}</Text>
@@ -313,12 +314,12 @@ const SIDE_AMOUNT: Record<DebtSide, string> = { owe: C.errorText, owed: C.succes
 function DebtRow({ d, side, onPress }: { d: MyDebt; side: DebtSide; onPress: () => void }) {
   const mine = side === 'owe';
   const nick = useNickname();
-  const other = mine ? d.debt.to : d.debt.from;
-  const index = Math.max(d.people.indexOf(other), 0);
+  const myName = useMyName();
+  const others = mine ? toNames(d.debt) : fromNames(d.debt);
   return (
     // A guest's bubble kept off the sheet's colour.
-    <ListRow lead={<Avatar name={other} index={index} size={RAT_BUBBLE} avoid={C.bg} />} onPress={onPress}
-      title={mine ? `You owe ${nick(other)}` : side === 'between' ? `${nick(d.debt.from)} owes ${nick(d.debt.to)}` : `${nick(other)} owes you`}
+    <ListRow lead={<HouseholdAvatar names={others} indexOf={(n) => d.people.indexOf(n)} size={RAT_BUBBLE} avoid={C.bg} />} onPress={onPress}
+      title={owesText(d.debt, { me: myName, nick })}
       sub={d.itemName}
       right={(
         <View style={s.rowRight}>

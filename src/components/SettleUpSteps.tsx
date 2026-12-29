@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Animated, { Easing, cancelAnimation, interpolate, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from 'react-native-reanimated';
 import { StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
+import { HouseholdAvatar } from '@/components/HouseholdAvatar';
 import { BillTypeIcon, HomeTypeIcon, PayAppLogoIcon, PencilIcon, TripTypeIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { HoldNudges, useSettleDebt } from '@/components/SettleDebtsModal';
@@ -13,6 +14,7 @@ import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { fmt, parseAmount } from '@/utils/calculator';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
+import { fromNames, owesText, toNames, togetherName } from '@/utils/households';
 import { useNickname } from '@/utils/nicknames';
 import { prettyHandle, useAllPayMethods, type PayMethod } from '@/utils/payMethods';
 import { sameName, useMyName } from '@/utils/sortPeople';
@@ -46,6 +48,7 @@ export function SettleDebtStep({ d, mine, between, background = C.bg, onPaid, on
   onWhy: () => void;
 }) {
   const nick = useNickname();
+  const myName = useMyName();
   const settle = useSettleDebt();
   const index = (name: string) => Math.max(d.people.indexOf(name), 0);
   const owed = d.debt.amount;
@@ -66,8 +69,7 @@ export function SettleDebtStep({ d, mine, between, background = C.bg, onPaid, on
   // How the person you owe gets paid, or a way to ask them.
   const about = { kind: d.kind, id: d.itemId, name: d.itemName };
   const ask = useAskHowToPay(d.currency, about);
-  const [payee] = usePayTargets(mine ? [{ name: d.debt.to, amount: owed }] : [], index,
-    d.userId ? [{ name: d.debt.to, userId: d.userId }] : []);
+  const [payee] = usePayTargets(mine ? [{ name: d.debt.to, amount: owed, all: d.debt.toAll }] : [], index, d.accounts);
   const all = useAllPayMethods(payee?.userId);
   const methods: PayOption[] = (all.length ? all : payee?.method ? [{ ...payee.method, preferred: true }] : []).sort((a, b) => Number(b.preferred) - Number(a.preferred));
   const canAsk = mine && !methods.length && !!payee && (!!payee.userId || !!payee.guest);
@@ -75,12 +77,12 @@ export function SettleDebtStep({ d, mine, between, background = C.bg, onPaid, on
   return (
     <View style={s.whole}>
       <View style={s.pair}>
-        <Avatar name={d.debt.from} index={index(d.debt.from)} size={72} avoid={background} />
+        <HouseholdAvatar names={fromNames(d.debt)} indexOf={index} size={72} avoid={background} />
         <CrumbTrail />
-        <Avatar name={d.debt.to} index={index(d.debt.to)} size={72} avoid={background} />
+        <HouseholdAvatar names={toNames(d.debt)} indexOf={index} size={72} avoid={background} />
       </View>
       <View style={s.what}>
-        <Text style={s.who} numberOfLines={1}>{mine ? `You owe ${nick(d.debt.to)}` : between ? `${nick(d.debt.from)} owes ${nick(d.debt.to)}` : `${nick(d.debt.from)} owes you`}</Text>
+        <Text style={s.who} numberOfLines={1}>{owesText(d.debt, { me: myName, nick })}</Text>
         {text === null ? (
           <View style={s.amountRow}>
             <Text style={s.big} numberOfLines={1} adjustsFontSizeToFit>{fmt(owed, d.currency)}</Text>
@@ -104,7 +106,9 @@ export function SettleDebtStep({ d, mine, between, background = C.bg, onPaid, on
             onPress={() => { lightHaptic(); onWhy(); }} />
           {canAsk && <AskHowToPayButton onPress={() => { void ask(payee); }} />}
           {/* For what you owe, how they get paid: an app each (their favourite first), its logo and handle; tapped, the handle's copied. */}
-          {mine && methods.map((m) => <PayHandleButton key={m.app} method={m} />)}
+          {mine && methods.map((m) => <PayHandleButton key={m.app} method={m} whose={payee?.label ? nick(payee.name) : undefined} />)}
+          {/* A household: paying any of them pays them all, so the others' apps too. */}
+          {mine && d.accounts.filter((x) => x.name !== payee?.name).map((x) => <PayHandles key={x.userId} userId={x.userId} whose={nick(x.name)} />)}
           {extra}
         </View>
       )}
@@ -152,11 +156,16 @@ function Crumb({ at, t }: { at: number; t: SharedValue<number> }) {
   return <Animated.View style={[s.crumb, style]} />;
 }
 
+/** Every app one rat of a household gets paid with. */
+function PayHandles({ userId, whose }: { userId: string; whose: string }) {
+  return useAllPayMethods(userId).map((m) => <PayHandleButton key={m.app} method={m} whose={whose} />);
+}
+
 /** One app they get paid with, as View receipt's button beside it: the app's logo and the handle. Tapped, the handle's copied. */
-function PayHandleButton({ method }: { method: PayMethod }) {
+function PayHandleButton({ method, whose }: { method: PayMethod; /** Said before the handle, when there's more than one rat to pay. */ whose?: string }) {
   const { copied, copy } = useCopy();
   return (
-    <Button variant="secondary" size="small" keepCase label={prettyHandle(method.handle)} icon={<PayAppLogoIcon app={method.app} size={14} />}
+    <Button variant="secondary" size="small" keepCase label={whose ? `${whose} · ${prettyHandle(method.handle)}` : prettyHandle(method.handle)} icon={<PayAppLogoIcon app={method.app} size={14} />}
       copied={copied} onPress={() => { void copy(method.handle); }} />
   );
 }
@@ -173,9 +182,9 @@ export function PaidStep({ paid, onDone, onUndo }: { paid: SettledPayment; onDon
   const toMe = !!myName && sameName(d.debt.to, myName);
   return (
     <DoneStep title={left > 0.005 ? `${fmt(left, d.currency)} to go` : 'All settled!'}
-      text={mine ? `You marked ${fmt(amount, d.currency)} to ${nick(d.debt.to)} settled for ${d.itemName}.`
-        : toMe ? `You marked ${fmt(amount, d.currency)} from ${nick(d.debt.from)} settled for ${d.itemName}.`
-        : `You marked ${fmt(amount, d.currency)} from ${nick(d.debt.from)} to ${nick(d.debt.to)} settled for ${d.itemName}.`}
+      text={mine ? `You marked ${fmt(amount, d.currency)} to ${togetherName(toNames(d.debt), nick)} settled for ${d.itemName}.`
+        : toMe ? `You marked ${fmt(amount, d.currency)} from ${togetherName(fromNames(d.debt), nick)} settled for ${d.itemName}.`
+        : `You marked ${fmt(amount, d.currency)} from ${togetherName(fromNames(d.debt), nick)} to ${togetherName(toNames(d.debt), nick)} settled for ${d.itemName}.`}
       onDone={onDone} onUndo={paid.undo ? onUndo : undefined} />
   );
 }
@@ -283,7 +292,7 @@ const s = StyleSheet.create({
   footnote: { marginBottom: 0 },
   noMoney: { ...Type.caption, color: C.textTint, textAlign: 'center', marginBottom: -Spacing.sm },
   // The tab and Ask how to pay (or Nudge) on one line.
-  chips: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: Spacing.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: Spacing.sm },
 
 
   // Big words in the middle of the yellow sheet, as Squeak! has them.

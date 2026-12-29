@@ -120,10 +120,20 @@
     });
     return out;
   }
+  // Rats who share money settle as one, under the first of them (src/utils/households.ts).
+  function householdOf(name) {
+    var k = String(name).trim().toLowerCase();
+    return (data.households || []).find(function (h) { return h.length > 1 && h.some(function (n) { return n.trim().toLowerCase() === k; }); });
+  }
+  function payerFor(name) { var h = householdOf(name); return h ? h[0] : name; }
+  function together(name) { var h = householdOf(name) || [name]; return h.length < 2 ? h.join('') : h.slice(0, -1).join(', ') + ' & ' + h[h.length - 1]; }
   function settle(expenses, payments) {
     var tabs = [];
     expenses.forEach(function (e) { tabs = tabs.concat(entriesOf(e)); });
     payments.forEach(function (p) { tabs.push({ paidByName: p.from, personAmounts: [{ name: p.to, amount: p.amount }] }); });
+    tabs = tabs.map(function (t) {
+      return { paidByName: t.paidByName && payerFor(t.paidByName), personAmounts: (t.personAmounts || []).map(function (a) { return { name: payerFor(a.name), amount: a.amount }; }) };
+    });
     var owed = {}, order = [];
     function note(n) { if (order.indexOf(n) < 0) order.push(n); }
     tabs.forEach(function (t) {
@@ -221,7 +231,7 @@
       if (codes.length > 1 && s.length) html += '<p class="muted">In ' + esc(code) + '</p>';
       s.forEach(function (t) {
         any = true;
-        html += '<div class="card row"><span><b>' + esc(t.from) + '</b> owes <b>' + esc(t.to) + '</b></span><span class="amt">' + money(t.amount, code) + '</span></div>';
+        html += '<div class="card row"><span><b>' + esc(together(t.from)) + '</b> ' + (householdOf(t.from) ? 'owe' : 'owes') + ' <b>' + esc(together(t.to)) + '</b></span><span class="amt">' + money(t.amount, code) + '</span></div>';
       });
     });
     if (!any) html += '<div class="notice">All settled up.</div>';

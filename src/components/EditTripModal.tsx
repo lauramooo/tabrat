@@ -4,6 +4,8 @@ import { Button, EditSheet, ConfirmModal, CurrencyField, DateRangeField, FieldLa
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { CategoriesField, RatsField } from '@/components/GroupEditFields';
+import { HouseholdsField } from '@/components/HouseholdsField';
+import { keepHouseholds } from '@/utils/households';
 import { InputMetrics } from '@/constants/spacing';
 import { useSplitStore } from '@/store/useSplitStore';
 import { getCurrencySymbol, sanitizeNumberInput, parseAmount } from '@/utils/calculator';
@@ -23,10 +25,10 @@ const SCREEN_H = Dimensions.get('window').height;
 /** The edit form for a trip: its name, dates, people, currencies and budgets. */
 export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePreview }: {
   visible: boolean;
-  trip: { id: string; name: string; emoji: string; kind?: TripKind; photoUri?: string | null; startDate: string; endDate?: string; people?: string[]; currencies?: string[]; currency?: string; budget?: number; groupBudget?: number; personLinks?: Record<string, string> } | null;
+  trip: { id: string; name: string; emoji: string; kind?: TripKind; photoUri?: string | null; startDate: string; endDate?: string; people?: string[]; currencies?: string[]; currency?: string; budget?: number; groupBudget?: number; personLinks?: Record<string, string>; households?: string[][] } | null;
   myName: string;
   onClose: () => void;
-  onSave: (data: { name: string; emoji: string; startDate: string; endDate: string; people: string[]; currencies: string[]; budget?: number; groupBudget?: number }) => void;
+  onSave: (data: { name: string; emoji: string; startDate: string; endDate: string; people: string[]; currencies: string[]; budget?: number; groupBudget?: number; households: string[][] }) => void;
   /** Lets the screen header (rendered outside this modal) preview name/date edits live, before Save is pressed. Called with null when the modal is closed. */
   onLivePreview?: (preview: { name: string; startDate: string; endDate: string } | null) => void;
 }) {
@@ -36,6 +38,7 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
   const [endDate, setEndDate] = useState('');
   const [currencies, setCurrencies] = useState<string[]>(['USD']);
   const [people, setPeople] = useState<string[]>([]);
+  const [households, setHouseholds] = useState<string[][]>([]);
   const [myBudget, setMyBudget] = useState('');
   const [groupBudget, setGroupBudget] = useState('');
   // A photo picked (or deleted, null) here, kept on Save; undefined = the group's own.
@@ -59,6 +62,7 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
       setStartDate(trip.startDate ?? ''); setEndDate(trip.endDate ?? '');
       setCurrencies(trip.currencies ?? (trip.currency ? [trip.currency] : ['USD']));
       setPeople(sortWithMeFirst(trip.people ?? [], myName));
+      setHouseholds(trip.households ?? []);
       setMyBudget(trip.budget ? String(trip.budget) : ''); setGroupBudget(trip.groupBudget ? String(trip.groupBudget) : '');
       setPhoto(undefined);
     } else if (!visible) {
@@ -75,10 +79,10 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
     setCurrencies((prev) => prev.includes(code) ? (prev.length > 1 ? prev.filter((c) => c !== code) : prev) : [...prev, code]);
   };
 
-  const changed = !!trip && (photo !== undefined || JSON.stringify([name, emoji, startDate, endDate, currencies, people, myBudget, groupBudget]) !== JSON.stringify([
+  const changed = !!trip && (photo !== undefined || JSON.stringify([name, emoji, startDate, endDate, currencies, people, myBudget, groupBudget, households]) !== JSON.stringify([
     trip.name ?? '', trip.emoji ?? '✈️', trip.startDate ?? '', trip.endDate ?? '',
     trip.currencies ?? (trip.currency ? [trip.currency] : ['USD']), sortWithMeFirst(trip.people ?? [], myName),
-    trip.budget ? String(trip.budget) : '', trip.groupBudget ? String(trip.groupBudget) : '',
+    trip.budget ? String(trip.budget) : '', trip.groupBudget ? String(trip.groupBudget) : '', trip.households ?? [],
   ]));
 
   if (!visible) return null;
@@ -98,7 +102,8 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
         <DateRangeField startDate={startDate} endDate={endDate} onChange={(st, en) => { setStartDate(st); setEndDate(en); }} style={s.field} />
 
         <FieldLabel>RATS</FieldLabel>
-        <RatsField names={people} onChange={setPeople} links={trip?.personLinks} />
+        <RatsField names={people} onChange={(next) => { setPeople(next); setHouseholds((prev) => keepHouseholds(prev, next) ?? []); }} links={trip?.personLinks} />
+        <HouseholdsField people={people} households={households} onChange={setHouseholds} />
 
         <FieldLabel>CURRENCY</FieldLabel>
         <View style={{ marginBottom: 16 }}>
@@ -140,7 +145,7 @@ export function EditTripModal({ visible, trip, myName, onClose, onSave, onLivePr
             const myBudgetNum = parseAmount(myBudget);
             const groupBudgetNum = parseAmount(groupBudget);
             onSave({
-              name: name.trim(), emoji, startDate, endDate, people, currencies,
+              name: name.trim(), emoji, startDate, endDate, people, currencies, households,
               budget: myBudgetNum > 0 ? myBudgetNum : undefined,
               groupBudget: groupBudgetNum > 0 ? groupBudgetNum : undefined,
             });

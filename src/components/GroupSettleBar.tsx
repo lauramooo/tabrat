@@ -6,6 +6,7 @@ import { EveryoneReceiptContent, everyoneReceiptText, PersonReceiptContent, pers
 import { ShareImageModal } from '@/components/design/ShareImageModal';
 import type { GroupKind, PaymentMethod, SettlePayment } from '@/types';
 import type { LedgerLine, PersonReceipt, Settlement } from '@/utils/calculator';
+import { owesText, togetherName } from '@/utils/households';
 import { useMyBalances } from '@/utils/useMyBalances';
 import { useMyDebts } from '@/utils/useMyDebts';
 import { canUndoPayment } from '@/utils/useSettleUp';
@@ -49,7 +50,7 @@ const paidRows = (payments: SettlePayment[], people: string[], myName: string): 
 export function useGroupPaymentRows({ people, myName, settlement, payments, onPay, onRemovePayment }: Pick<Props, 'people' | 'myName' | 'settlement' | 'payments' | 'onPay' | 'onRemovePayment'>) {
   const history = useMemo(() => [...payments].sort((a, b) => b.date.localeCompare(a.date)), [payments]);
   const settleRows: SheetRow[] = settlement.map((d) => ({
-    key: `${d.from}→${d.to}`, name: d.from, index: Math.max(people.indexOf(d.from), 0), sub: `${d.from} owes ${d.to}`, amount: d.amount,
+    key: `${d.from}→${d.to}`, name: d.from, index: Math.max(people.indexOf(d.from), 0), sub: owesText(d), amount: d.amount,
   }));
   const settledRows = paidRows(history, people, myName);
   const debtOf = (key: string) => settlement.find((d) => `${d.from}→${d.to}` === key);
@@ -117,7 +118,7 @@ export function GroupSettleBar(props: Props) {
       {sharing && (
         <ShareImageModal title="Share receipt" onClose={() => setSharing(false)}
           fileName={(key) => (key ? `${key}-receipt.png` : 'rats-summary.png')}
-          rats={{ names: shareable.map((p) => ({ id: p, name: p, index: receipts.people.indexOf(p) })), myName }}
+          rats={{ names: shareable.map((p) => ({ id: p, name: p, index: receipts.people.indexOf(p), household: receipts.byPerson[p].members?.map((n) => ({ name: n, index: receipts.people.indexOf(n) })) })), myName }}
           variants={[
             {
               key: '', label: 'All',
@@ -125,7 +126,7 @@ export function GroupSettleBar(props: Props) {
               text: everyoneReceiptText(receipts.people, receipts.byPerson, settlement, currency, title, subtitle),
             },
             ...shareable.map((p) => ({
-              key: p, label: p,
+              key: p, label: togetherName(receipts.byPerson[p].members ?? [p]),
               content: <PersonReceiptContent person={p} index={receipts.people.indexOf(p)} people={receipts.people} receipt={receipts.byPerson[p]} ledger={receipts.ledgerOf(p)} currency={currency} title={title} subtitle={subtitle} />,
               text: personReceiptText(p, receipts.byPerson[p], receipts.ledgerOf(p), currency, title, subtitle),
             })),

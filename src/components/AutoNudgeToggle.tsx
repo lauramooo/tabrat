@@ -11,6 +11,7 @@ import { fmtDate } from '@/utils/date';
 import { errorMessage } from '@/utils/errors';
 import { selectionHaptic } from '@/utils/haptics';
 import { useMyName } from '@/utils/sortPeople';
+import { fromNames, togetherName } from '@/utils/households';
 import type { MyDebt } from '@/utils/useMyDebts';
 
 /**
@@ -28,7 +29,7 @@ export function AutoNudgeToggle({ debts }: { debts: MyDebt[] }) {
   const on = reachable.every((d) => !!nudgeFor(rows, d));
   const held = reachable.flatMap((d) => {
     const r = nudgeFor(rows, d);
-    return r?.pausedUntil ? [`${d.debt.from} asked for time: ${r.pausedReason === 'payday' ? 'payday' : 'held'} on ${fmtDate(new Date(r.pausedUntil))}`] : [];
+    return r?.pausedUntil ? [`${togetherName(fromNames(d.debt))} asked for time: ${r.pausedReason === 'payday' ? 'payday' : 'held'} on ${fmtDate(new Date(r.pausedUntil))}`] : [];
   });
   const change = async (next: boolean) => {
     selectionHaptic();

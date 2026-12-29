@@ -22,7 +22,7 @@ export const BUBBLE_ROW_TOP = 6;
  * name. `scope` is a rat's id, or '' for all rats. The Split tab's Balances and the share sheet both use it.
  */
 export function RatBubbles({ names, scope, onPick, myName }: {
-  names: { id: string; name: string; /** Their colour; their place in the list when left out. */ index?: number }[]; scope: string; onPick: (id: string) => void; myName?: string | null;
+  names: { id: string; name: string; /** Their colour; their place in the list when left out. */ index?: number; /** A household: everyone in it, as one bubble. */ household?: { name: string; index: number }[] }[]; scope: string; onPick: (id: string) => void; myName?: string | null;
 }) {
   const pick = (id: string) => { selectionHaptic(); onPick(id); };
   return (
@@ -35,7 +35,7 @@ export function RatBubbles({ names, scope, onPick, myName }: {
         const i = n.index ?? n.i;
         const on = scope === n.id;
         return (
-          <RatBubble key={n.id} name={n.name} index={i} ring={on} emphasis={on ? 'on' : 'off'} onPress={() => pick(n.id)}
+          <RatBubble key={n.id} name={n.name} index={i} household={n.household} ring={on} emphasis={on ? 'on' : 'off'} onPress={() => pick(n.id)}
             reserveCaption caption={myName && sameName(n.name, myName) ? 'you' : undefined} />
         );
       })}

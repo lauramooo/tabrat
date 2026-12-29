@@ -17,6 +17,7 @@ import { fmt, getCurrencySymbol, oddCentNote, splitByWeights, splitWithGifts, pa
 import { fmtDate, parseLocalDate } from '@/utils/date';
 import { defaultShares } from '@/utils/groupKinds';
 import { useNickname } from '@/utils/nicknames';
+import { betweenHouseholds, membersOf, togetherName } from '@/utils/households';
 import { reopenedBalances, type Reopened } from '@/utils/revisions';
 import { convertTripTabs, settleUp, statusPayments, useHomeSettleUp, useTripSettleUp } from '@/utils/useSettleUp';
 
@@ -217,13 +218,13 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
     if (homeId) {
       const records = [...homeSettle.homeExpenses.filter((r) => r.id !== editing.id), draft];
       const payments = [...homeSettle.payments.filter((x) => !x.id.startsWith(`billstatus:${editing.id}:`)), ...statusPayments([draft])];
-      return reopenedBalances(homeSettle.settlement, settleUp(records, payments), homeSettle.payments);
+      return reopenedBalances(homeSettle.settlement, settleUp(records, payments, home?.households, myName), betweenHouseholds(homeSettle.payments, home?.households, myName));
     }
     const { convertedTabs, payments, settlement, currency: shown, needsConversion, rates, trip } = tripSettle;
     const [converted] = convertTripTabs([draft], shown, needsConversion ? rates : null, trip?.currency ?? shown);
     const records = convertedTabs.map((r) => (r.id === editing.id ? converted : r));
     const after = [...payments.filter((x) => !x.id.startsWith(`billstatus:${editing.id}:`)), ...statusPayments([converted])];
-    return reopenedBalances(settlement, settleUp(records, after), payments);
+    return reopenedBalances(settlement, settleUp(records, after, trip?.households, myName), betweenHouseholds(payments, trip?.households, myName));
   };
 
   const save = () => {
@@ -388,7 +389,7 @@ export function useExpenseForm({ tripId, homeId, expenseId, onDone }: {
       visible={!!reopened}
       onClose={() => setReopened(null)}
       title="This changes a settled balance"
-      body={(reopened ?? []).filter((r) => r.amount > 0).map((r) => `${sameName(r.name, myName) ? 'You' : nick(r.name)} had settled up, and would owe ${fmt(r.amount, currency)} again.`).join('\n')
+      body={(reopened ?? []).filter((r) => r.amount > 0).map((r) => `${sameName(r.name, myName) ? 'You' : togetherName(membersOf((trip ?? home)?.households, myName, r.name), nick)} had settled up, and would owe ${fmt(r.amount, currency)} again.`).join('\n')
         || 'Someone who had settled up would be owed money again.'}
       confirmLabel="Save anyway"
       onConfirm={commit}

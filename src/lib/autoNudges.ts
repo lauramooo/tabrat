@@ -67,12 +67,13 @@ export async function pullAutoNudges() {
 
 /** The auto-nudge for one debt owed to you, if there is one. */
 export const nudgeFor = (rows: AutoNudge[], d: MyDebt) =>
-  rows.find((r) => r.fromUser === syncUserId && !!d.userId && r.toUser === d.userId && r.kind === d.kind && r.itemId === d.itemId);
+  rows.find((r) => r.fromUser === syncUserId && d.userIds.includes(r.toUser) && r.kind === d.kind && r.itemId === d.itemId);
 
 /** Starts (or stops) Tab Rat chasing these debts owed to you. Throws if it didn't save. */
 export async function setAutoNudges(debts: MyDebt[], on: boolean, myName: string) {
   const me = syncUserId;
-  const reachable = debts.filter((d) => !!me && !!d.userId && d.userId !== me);
+  // One per account: a household's rats each get theirs.
+  const reachable = debts.flatMap((d) => d.userIds.filter((id) => !!me && id !== me).map((userId) => ({ ...d, userId })));
   if (!me || reachable.length === 0) return;
   if (on) {
     const { error } = await supabase.from('auto_nudges').upsert(reachable.map((d) => ({
@@ -84,7 +85,7 @@ export async function setAutoNudges(debts: MyDebt[], on: boolean, myName: string
   } else {
     for (const d of reachable) {
       const { error } = await supabase.from('auto_nudges').delete()
-        .match({ from_user: me, to_user: d.userId!, kind: d.kind, item_id: d.itemId });
+        .match({ from_user: me, to_user: d.userId, kind: d.kind, item_id: d.itemId });
       if (error) throw error;
     }
   }
@@ -108,8 +109,8 @@ export function useAutoNudgeUpkeep(owedToMe: MyDebt[], iOwe: MyDebt[]) {
     // Rows are only here once this session's pull has read them, which is also when the debts are the server's.
     const uid = syncUserId;
     if (!uid || rows.length === 0) return;
-    const owed = new Map(owedToMe.filter((d) => d.userId).map((d) => [rowKey(d.kind, d.itemId, d.userId!), d]));
-    const owe = new Set(iOwe.filter((d) => d.userId).map((d) => `${d.kind}:${d.itemId}:${d.userId}`));
+    const owed = new Map(owedToMe.flatMap((d) => d.userIds.map((id) => [rowKey(d.kind, d.itemId, id), d] as const)));
+    const owe = new Set(iOwe.flatMap((d) => d.userIds.map((id) => `${d.kind}:${d.itemId}:${id}`)));
     const gone: string[] = [];
     const changed: { id: string; amount: number }[] = [];
     for (const r of rows) {

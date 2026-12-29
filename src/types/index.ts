@@ -138,6 +138,8 @@ export interface Trip {
   /** Unset = 'trip'. */
   kind?: TripKind;
   defaultSplit?: DefaultSplit;
+  /** Rats whose money is shared, by name: each household settles up as one (utils/households.ts). */
+  households?: string[][];
   name: string;
   emoji: string;
   startDate: string;
@@ -165,6 +167,8 @@ export interface Home {
   budget?: number;
   groupBudget?: number;
   defaultSplit?: DefaultSplit;
+  /** Rats whose money is shared, by name: each household settles up as one (utils/households.ts). */
+  households?: string[][];
   name: string;
   emoji: string;
   members: string[];   // names of housemates

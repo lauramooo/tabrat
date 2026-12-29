@@ -9,6 +9,7 @@ import { fmtDate } from '@/utils/date';
 import { cleanScannedItem, extrasTotal, joinUnits, splitIntoUnits, unitCount } from '@/utils/items';
 import { generateJoinCode } from '@/utils/joinCode';
 import { article, groupLook, homeKind, renameInSplit, tripKind } from '@/utils/groupKinds';
+import { keepHouseholds, renameInHouseholds } from '@/utils/households';
 import { sameName } from '@/utils/sortPeople';
 import {
   syncDeleteFriend, syncDeleteHome, syncDeleteHomePaymentsFor, syncDeleteSplitRecord,
@@ -147,8 +148,8 @@ interface SplitState {
   // Per-person settle-up tracking on a saved tab ("mark as paid").
   setPersonPaid: (tabId: string, personId: string, paid: boolean, amountPaid?: number) => void;
   homes: Home[];
-  addHome: (name: string, emoji: string, members: string[], currency?: string, extra?: Pick<Home, 'kind' | 'budget' | 'groupBudget' | 'defaultSplit'>) => string;
-  updateHome: (id: string, name: string, emoji: string, members: string[], startDate?: string, endDate?: string) => void;
+  addHome: (name: string, emoji: string, members: string[], currency?: string, extra?: Pick<Home, 'kind' | 'budget' | 'groupBudget' | 'defaultSplit' | 'households'>) => string;
+  updateHome: (id: string, name: string, emoji: string, members: string[], startDate?: string, endDate?: string, households?: string[][]) => void;
   deleteHome: (id: string) => void;
   closeHome: (id: string) => void;
   reopenHome: (id: string) => void;
@@ -188,8 +189,8 @@ interface SplitState {
   updateFriend: (id: string, name: string) => void;
   /** Your own name for a rat; blank clears it. Only you see it (utils/nicknames.tsx). */
   setFriendNickname: (id: string, nickname: string) => void;
-  addTrip: (name: string, emoji: string, startDate: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number, extra?: Pick<Trip, 'kind' | 'endDate' | 'defaultSplit'>) => string;
-  updateTrip: (id: string, name: string, emoji: string, startDate: string, endDate?: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number) => void;
+  addTrip: (name: string, emoji: string, startDate: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number, extra?: Pick<Trip, 'kind' | 'endDate' | 'defaultSplit' | 'households'>) => string;
+  updateTrip: (id: string, name: string, emoji: string, startDate: string, endDate?: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number, households?: string[][]) => void;
   setTripPhoto: (id: string, photoUri: string | null) => void;
   setHomePhoto: (id: string, photoUri: string | null) => void;
   deleteTrip: (id: string) => void;
@@ -374,14 +375,14 @@ function relinkPerson(kind: 'trip' | 'home', id: string, from: string, to: strin
   const history = s.history.map((r) => byId.get(r.id) ?? r);
 
   if (kind === 'trip') {
-    const trip = { ...(group as Trip), people: names.map(swap), personLinks, defaultSplit: renameInSplit(group.defaultSplit, current, name) };
+    const trip = { ...(group as Trip), people: names.map(swap), personLinks, defaultSplit: renameInSplit(group.defaultSplit, current, name), households: renameInHouseholds(group.households, current, name) };
     const payments = s.tripPayments.filter((p) => p.tripId === id).map((p) => [p, renameOnPayment(p, current, name)] as const).filter(([a, b]) => a !== b).map(([, b]) => b);
     const paid = new Map(payments.map((p) => [p.id, p]));
     useSplitStore.setState({ trips: s.trips.map((t) => (t.id === id ? trip : t)), history, tripPayments: s.tripPayments.map((p) => paid.get(p.id) ?? p) });
     syncUpsertTrip(trip);
     payments.forEach(syncUpsertTripPayment);
   } else {
-    const home = { ...(group as Home), members: names.map(swap), personLinks, defaultSplit: renameInSplit(group.defaultSplit, current, name) };
+    const home = { ...(group as Home), members: names.map(swap), personLinks, defaultSplit: renameInSplit(group.defaultSplit, current, name), households: renameInHouseholds(group.households, current, name) };
     const payments = (s.homePayments ?? []).filter((p) => p.homeId === id).map((p) => [p, renameOnPayment(p, current, name)] as const).filter(([a, b]) => a !== b).map(([, b]) => b);
     const paid = new Map(payments.map((p) => [p.id, p]));
     useSplitStore.setState({ homes: s.homes.map((h) => (h.id === id ? home : h)), history, homePayments: (s.homePayments ?? []).map((p) => paid.get(p.id) ?? p) });
@@ -1106,10 +1107,10 @@ export const useSplitStore = create<SplitState>()(
         return id;
       },
 
-      updateHome: (id, name, emoji, members, startDate, endDate) => {
+      updateHome: (id, name, emoji, members, startDate, endDate, households) => {
         set((s) => ({
           homes: s.homes.map((h) => h.id === id
-            ? { ...h, name, emoji, members, ...(startDate !== undefined && { createdAt: startDate }), endDate, personLinks: linksFor(members, h.personLinks, s.friends) }
+            ? { ...h, name, emoji, members, ...(startDate !== undefined && { createdAt: startDate }), endDate, households: keepHouseholds(households ?? h.households, members), personLinks: linksFor(members, h.personLinks, s.friends) }
             : h),
         }));
         const updated = get().homes.find((h) => h.id === id);
@@ -1251,12 +1252,12 @@ export const useSplitStore = create<SplitState>()(
         return id;
       },
 
-      updateTrip: (id, name, emoji, startDate, endDate, people, currency, currencies, budget, groupBudget) => {
+      updateTrip: (id, name, emoji, startDate, endDate, people, currency, currencies, budget, groupBudget, households) => {
         set((s) => ({
           trips: s.trips.map((t) => {
             if (t.id !== id) return t;
             const currList = currencies && currencies.length > 0 ? currencies : (currency ? [currency] : t.currencies ?? [t.currency ?? 'USD']);
-            return { ...t, name, emoji, startDate, endDate, people, currency: currList[0], currencies: currList, budget, groupBudget, personLinks: linksFor(people ?? [], t.personLinks, s.friends) };
+            return { ...t, name, emoji, startDate, endDate, people, currency: currList[0], currencies: currList, budget, groupBudget, households: keepHouseholds(households ?? t.households, people ?? []), personLinks: linksFor(people ?? [], t.personLinks, s.friends) };
           }),
         }));
         const updated = get().trips.find((t) => t.id === id);

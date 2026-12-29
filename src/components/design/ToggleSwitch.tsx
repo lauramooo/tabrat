@@ -12,20 +12,19 @@ const PAD = (H - KNOB) / 2;
 
 /**
  * A labelled on/off switch: the label, then a pill with a white knob that sits right when it's on — or with
- * `labelAfter`, the pill first (a sheet's Preferred), or with `labelBelow`, the label under the pill (a switch set in
- * line with a field, Create a group's Ongoing). Without a label, just the pill (a row that names it itself).
+ * `labelAfter`, the pill first (a sheet's Preferred). Without a label, just the pill (a row that names it itself, or a
+ * `FieldLabel` over it, as Create a group's Ongoing).
  */
-export function ToggleSwitch({ label, labelAfter, labelBelow, value, onChange, accessibilityLabel, style }: {
-  label?: string; labelAfter?: boolean; labelBelow?: boolean; value: boolean; onChange: (v: boolean) => void; accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
+export function ToggleSwitch({ label, labelAfter, value, onChange, accessibilityLabel, style }: {
+  label?: string; labelAfter?: boolean; value: boolean; onChange: (v: boolean) => void; accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <PressBtn style={[s.row, labelAfter && s.rowReversed, labelBelow && s.column, style]} noShadow activeOpacity={0.8} accessibilityRole="switch" accessibilityState={{ checked: value }} accessibilityLabel={accessibilityLabel ?? label}
+    <PressBtn style={[s.row, labelAfter && s.rowReversed, style]} noShadow activeOpacity={0.8} accessibilityRole="switch" accessibilityState={{ checked: value }} accessibilityLabel={accessibilityLabel ?? label}
       onPress={() => { selectionHaptic(); onChange(!value); }}>
-      {!!label && !labelBelow && <Text style={s.label}>{label}</Text>}
+      {!!label && <Text style={s.label}>{label}</Text>}
       <View style={[s.track, value && s.trackOn]}>
         <View style={[s.knob, value && s.knobOn]} />
       </View>
-      {!!label && labelBelow && <Text style={s.label}>{label}</Text>}
     </PressBtn>
   );
 }
@@ -33,7 +32,6 @@ export function ToggleSwitch({ label, labelAfter, labelBelow, value, onChange, a
 const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   rowReversed: { flexDirection: 'row-reverse' },
-  column: { flexDirection: 'column', gap: 4 },
   // The muted small caps of the other quiet controls (MORE DETAILS, the progress captions).
   label: { ...Type.fieldLabel, color: C.textSub, textTransform: 'uppercase' },
   track: { width: W, height: H, borderRadius: H / 2, backgroundColor: C.border, padding: PAD, justifyContent: 'center' },

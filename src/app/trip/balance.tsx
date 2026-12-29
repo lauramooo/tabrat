@@ -12,10 +12,10 @@ import { ConfirmModal, EmptyHint, EveryoneRows, MissingPayerNotice, PayModal, Sy
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { saveTripPhoto } from '@/lib/accountPhotos';
 import { useSplitStore } from '@/store/useSplitStore';
 import { personLedger, personReceipt, type PersonReceipt } from '@/utils/calculator';
 import { expenseISODate, fmtDateRange } from '@/utils/date';
+import { membersOf } from '@/utils/households';
 import { canUndoPayment, useTripSettleUp } from '@/utils/useSettleUp';
 import { sortWithMeFirst, useMyName, withOutsiders } from '@/utils/sortPeople';
 import { mediumHaptic } from '@/utils/haptics';
@@ -73,7 +73,9 @@ export default function TripBalanceScreen() {
   const dates = trip.startDate ? fmtDateRange(trip.startDate, trip.endDate) : undefined;
 
   const receipts: Record<string, PersonReceipt> = {};
-  for (const p of tripPeople) receipts[p] = personReceipt(records, myTripPayments.filter((x) => x.confirmed !== false), settlement, p);
+  // A household has one, under the rat it goes by.
+  const members = (p: string) => membersOf(trip.households, myName, p);
+  for (const p of tripPeople) if (members(p)[0] === p) receipts[p] = personReceipt(records, myTripPayments.filter((x) => x.confirmed !== false), settlement, p, members(p));
 
   const heading = (text: string) => <Text style={[s.sectionLabel, { marginBottom: 0 }]}>{text}</Text>;
 
@@ -99,7 +101,6 @@ export default function TripBalanceScreen() {
             onDelete: () => setDeleteConfirm(true),
           }}
           onPressMine={setPersonSheet}
-          onChangePhoto={(photo) => saveTripPhoto(trip.id, photo)}
         />
 
         <SyncNotice />
@@ -128,7 +129,7 @@ export default function TripBalanceScreen() {
               subtitle={dates}
               people={tripPeople} myName={myName} currency={tripCurrency}
               receipts={receipts} settlement={settlement}
-              ledgerOf={(person) => personLedger(records, myTripPayments, person)}
+              ledgerOf={(person) => personLedger(records, myTripPayments, person, members(person))}
               about={{ kind: 'trip', id: trip.id, name: trip.name }}
               onOpenExpense={(expenseId) => { const record = tabs.find((t) => t.id === expenseId); if (record) openTripExpense(router, record, id!); }}
             />
@@ -144,7 +145,7 @@ export default function TripBalanceScreen() {
         settlement={settlement} payments={myTripPayments}
         onPay={(debt, amount, method) => addTripPayment(id!, debt.from, debt.to, toOwn(amount), myName, method)}
         onRemovePayment={(pid) => removeTripPayment(pid)}
-        receipts={{ kind: 'Trip', groupKind: tripKind(trip), photoUri: trip.photoUri, people: tripPeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myTripPayments, person) }} />
+        receipts={{ kind: 'Trip', groupKind: tripKind(trip), photoUri: trip.photoUri, people: tripPeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myTripPayments, person, members(person)) }} />
 
       {personSheet && (
         <PayModal
@@ -153,8 +154,8 @@ export default function TripBalanceScreen() {
           people={debtPeople}
           payments={sheetPayments}
           currency={tripCurrency}
-          ledger={personLedger(records, myTripPayments, personSheet)}
-          receipt={receipts[personSheet] ?? personReceipt(records, myTripPayments, settlement, personSheet)}
+          ledger={personLedger(records, myTripPayments, personSheet, members(personSheet))}
+          receipt={receipts[personSheet] ?? personReceipt(records, myTripPayments, settlement, personSheet, members(personSheet))}
           title={trip.name}
           subtitle={dates}
           about={{ kind: 'trip', id: trip.id, name: trip.name }}

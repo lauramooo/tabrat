@@ -11,6 +11,7 @@ import type { PaymentMethod } from '@/types';
 import { fmt, getCurrencySymbol, sanitizeNumberInput, type LedgerLine, type PersonReceipt, type Settlement, parseAmount } from '@/utils/calculator';
 import { fmtMonthDay } from '@/utils/date';
 import { mediumHaptic } from '@/utils/haptics';
+import { togetherName } from '@/utils/households';
 import { sameName, useMyName } from '@/utils/sortPeople';
 import { Button } from './Button';
 import { CenteredModal } from './CenteredModal';
@@ -81,7 +82,7 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
   // Payments already made, newest first.
   const paid = ledger.filter((l) => l.payment && !l.pending).reverse();
   // Who they send money to, for the copy / open chips under the receipt.
-  const payTargets = usePayTargets(receipt.toSend.map((t) => ({ name: t.to, amount: t.amount })), (n) => people.indexOf(n));
+  const payTargets = usePayTargets(receipt.toSend.map((t) => ({ name: t.to, amount: t.amount, all: t.toAll })), (n) => people.indexOf(n));
   const activity = useSplitStore((st) => st.activity) ?? [];
   // The log under the receipt, as a bill's Split tab has: their payments, sent or received, and the nudges
   // about them — newest first. (The expenses themselves are already the receipt's lines.)
@@ -138,7 +139,7 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
   };
 
   return (
-    <CenteredModal visible onClose={onClose} title={<Text style={s.title} numberOfLines={1}>{nick(person)}</Text>}>
+    <CenteredModal visible onClose={onClose} title={<Text style={s.title} numberOfLines={1}>{togetherName(receipt.members ?? [person], nick)}</Text>}>
       <SegmentedToggle options={TABS} value={tab} onChange={setTab} />
 
       {/* One height for both tabs, so switching never moves the pop-up. */}
@@ -199,7 +200,7 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
               {/* Nothing left to pay: just what's already been paid, newest first. */}
               {payments.length === 0 && (
                 <View style={{ gap: 8 }}>
-                  <Text style={s.settled}>{myName && sameName(person, myName) ? 'You are' : `${nick(person)} is`} all settled</Text>
+                  <Text style={s.settled}>{myName && sameName(person, myName) ? 'You are' : `${togetherName(receipt.members ?? [person], nick)} ${receipt.members ? 'are' : 'is'}`} all settled</Text>
                   {paid.length > 0 && <Text style={s.paidLabel}>Already settled</Text>}
                   {paid.map((l) => (
                     <PaidCard key={l.paymentId} people={people} myName={myName} currency={currency}

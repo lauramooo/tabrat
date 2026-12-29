@@ -75,8 +75,10 @@ export function Statement({ ledger, currency, onPressLine, canPressLine, below }
               <Text style={[s.sub, s.mono, { flex: 1 }]} numberOfLines={1}>{lineSub(l, currency)}</Text>
               <Text style={[s.sub, s.mono]}>{signed(after, currency)}</Text>
             </View>
+            {/* A household's: whose part of it is whose. */}
+            {(l.parts?.length ?? 0) > 0 && <Text style={[s.sub, s.mono]}>{l.parts!.map((p) => `${p.name} ${fmt(p.amount, currency)}`).join(' · ')}</Text>}
             {/* When they paid, the amount above is what they're owed back — show their own part too. */}
-            {!l.payment && l.paid > 0.005 && <Text style={[s.sub, s.mono]}>My share {fmt(l.share, currency)}</Text>}
+            {!l.payment && !l.parts && l.paid > 0.005 && <Text style={[s.sub, s.mono]}>My share {fmt(l.share, currency)}</Text>}
           </>
         );
         return (

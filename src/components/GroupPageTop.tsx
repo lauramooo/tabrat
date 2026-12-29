@@ -4,9 +4,8 @@ import { StyleSheet, View } from 'react-native';
 import { BalanceCard } from '@/components/BalanceCard';
 import { GroupCover } from '@/components/GroupCover';
 import { groupActionItems, type GroupActions } from '@/components/GroupActionsMenu';
-import { GroupArt, groupPhotoFallback } from '@/components/GroupArt';
+import { GroupArt } from '@/components/GroupArt';
 import { groupLook, kindOf } from '@/utils/groupKinds';
-import type { PickedPhoto } from '@/components/PhotoSourceModal';
 import { NudgeSheet } from '@/components/BalanceDetailsModal';
 import { ShareLinkModal } from '@/components/ShareLinkModal';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -22,7 +21,7 @@ import { useMyDebts } from '@/utils/useMyDebts';
 
 // Everything above a trip or home's tab content: the cover, the Expenses | Balance menu, and where
 // the user stands (Home's balance card, compact, when something is owed or due). Both tab screens render this, so the top stays put when switching tabs.
-export function GroupPageTop({ kind, name, dateText, subtitle, people, photoUri, myName, settlement, currency, active, groupId, onBack, actions, onChangePhoto, onPressMine }: {
+export function GroupPageTop({ kind, name, dateText, subtitle, people, photoUri, myName, settlement, currency, active, groupId, onBack, actions, onPressMine }: {
   kind: 'Trip' | 'Home';
   name: string;
   dateText?: string;
@@ -38,7 +37,6 @@ export function GroupPageTop({ kind, name, dateText, subtitle, people, photoUri,
   onBack: () => void;
   /** What the cover's ⋮ fans out. */
   actions: GroupActions;
-  onChangePhoto: (photo: PickedPhoto | null) => void;
   /** Tapping the card when the user owes: the Balance tab opens the user's own rat sheet; on Expenses it goes to Balance and opens it there. */
   onPressMine?: (me: string) => void;
 }) {
@@ -80,7 +78,7 @@ export function GroupPageTop({ kind, name, dateText, subtitle, people, photoUri,
     <>
       <GroupCover kind={label} name={name} dateText={dateText} subtitle={subtitle} people={people}
         photoUri={photoUri} bg={bg} fg={fg}
-        art={<GroupArt kind={groupKind} width={coverWidth} height={coverHeight} cover />} fallback={groupPhotoFallback(groupKind)} onBack={onBack} moreItems={items} onChangePhoto={onChangePhoto} />
+        art={<GroupArt kind={groupKind} width={coverWidth} height={coverHeight} cover />} onBack={onBack} moreItems={items} />
       <GroupTabs active={active} onSelect={selectTab} />
       {side && (
         <View style={s.balance}>
