@@ -15,6 +15,7 @@ import type { PaymentMethod, SettlePayment } from '@/types';
 import { fmt, getCurrencySymbol, sanitizeNumberInput, type Settlement, parseAmount } from '@/utils/calculator';
 import { fmtMonthDay } from '@/utils/date';
 import { selectionHaptic } from '@/utils/haptics';
+import { fromNames, owesText, toNames, togetherName } from '@/utils/households';
 import { sameName } from '@/utils/sortPeople';
 import { canUndoPayment, pendingPayments } from '@/utils/useSettleUp';
 import { Button } from './Button';
@@ -137,11 +138,10 @@ type Who = { people: string[]; myName: string; currency?: string };
 /** " · in cash" — how a recorded payment was made, after its date. */
 export const methodNote = (m?: PaymentMethod) => (m === 'cash' ? ' · in cash' : m === 'other' ? ' · outside the app' : m === 'forgiven' ? ' · let go' : '');
 
-/** "Lei owes Mom", "You owe Mom", "Lei owes you" — and "Lei settled with Mom". */
-function sentence({ from, to }: { from: string; to: string }, myName: string, verb: 'owes' | 'settled', nick: (n: string) => string) {
+/** "Lei settled with Mom", "You settled with Mom". What's still owed is `owesText`. */
+function settledText({ from, to }: { from: string; to: string }, myName: string, nick: (n: string) => string) {
   const isMe = (name: string) => !!myName && sameName(name, myName);
-  const plain = { owes: 'owe', settled: 'settled' }[verb];
-  return `${isMe(from) ? `You ${plain}` : `${nick(from)} ${verb}`}${verb === 'settled' ? ' with' : ''} ${isMe(to) ? 'you' : nick(to)}`;
+  return `${isMe(from) ? 'You' : nick(from)} settled with ${isMe(to) ? 'you' : nick(to)}`;
 }
 
 function DebtCard({ debt, people, myName, currency, onPress, onSettle, onSwipeOpen }: Who & {
@@ -158,8 +158,8 @@ function DebtCard({ debt, people, myName, currency, onPress, onSettle, onSwipeOp
           onPress={() => { swipeRef.current?.close(); onSettle(); }} />
       )}>
       <Card onPress={guard(onPress)} pressBorderColor={AVATAR_PALETTE[Math.max(people.indexOf(debt.from), 0) % AVATAR_PALETTE.length].bg}>
-        <DebtBubbles from={debt.from} to={debt.to} people={people} />
-        <Text style={s.title} numberOfLines={2}>{sentence(debt, myName, 'owes', nick)}</Text>
+        <DebtBubbles {...debt} people={people} />
+        <Text style={s.title} numberOfLines={2}>{owesText(debt, { me: myName, nick })}</Text>
         <Text style={s.amount}>{fmt(debt.amount, currency)}</Text>
       </Card>
     </Swipeable>
@@ -175,7 +175,7 @@ export function PaidCard({ payment, people, myName, currency, onUndo, onSwipeOpe
     <Card style={s.paidCard}>
       <DebtBubbles from={payment.from} to={payment.to} people={people} />
       <View style={s.paidText}>
-        <Text style={s.paidTitle} numberOfLines={2}>{sentence(payment, myName, 'settled', nick)}</Text>
+        <Text style={s.paidTitle} numberOfLines={2}>{settledText(payment, myName, nick)}</Text>
         <Text style={s.date}>{fmtMonthDay(payment.date)}{methodNote(payment.method)}</Text>
       </View>
       <View style={s.paidAmountRow}>
@@ -240,13 +240,13 @@ export function SettleForm({ debt, people, myName, currency, onSettle, onForgive
   return (
     <View style={s.form}>
       <View style={s.summary}>
-        <DebtBubbles from={debt.from} to={debt.to} people={people} size={28} />
-        <Text style={s.title} numberOfLines={2}>{sentence(debt, myName, 'owes', nick)}</Text>
+        <DebtBubbles {...debt} people={people} size={28} />
+        <Text style={s.title} numberOfLines={2}>{owesText(debt, { me: myName, nick })}</Text>
         <Text style={s.amount}>{fmt(debt.amount, currency)}</Text>
       </View>
       {forgiving ? (
         <>
-          <Text style={s.note}>Let {isMe(debt.from) ? 'yourself' : nick(debt.from)} off {fmt(debt.amount, currency)}? It clears the debt here, and nobody is told.</Text>
+          <Text style={s.note}>Let {isMe(debt.from) ? 'yourself' : togetherName(fromNames(debt), nick)} off {fmt(debt.amount, currency)}? It clears the debt here, and nobody is told.</Text>
           <View style={[s.actions, { justifyContent: 'flex-end' }]}>
             <Button variant="secondary" size="small" label="Cancel" onPress={() => setForgiving(false)} />
             <Button variant="primary" size="small" label="Let it go" onPress={() => { setForgiving(false); onForgive?.(); }} />
@@ -269,7 +269,7 @@ export function SettleForm({ debt, people, myName, currency, onSettle, onForgive
           </View>
           {/* Paying more than owed isn't refused or lost: the extra is owed back the other way. */}
           {over > 0.005 && (
-            <Text style={s.note}>{fmt(over, currency)} more than owed, so {isMe(debt.to) ? 'you' : nick(debt.to)} will owe {isMe(debt.from) ? 'you' : nick(debt.from)} {fmt(over, currency)}.</Text>
+            <Text style={s.note}>{fmt(over, currency)} more than owed, so {isMe(debt.to) ? 'you' : togetherName(toNames(debt), nick)} will owe {isMe(debt.from) ? 'you' : togetherName(fromNames(debt), nick)} {fmt(over, currency)}.</Text>
           )}
           {canForgive && (
             <Button variant="secondary" size="small" label="Let it go" style={s.forgive}

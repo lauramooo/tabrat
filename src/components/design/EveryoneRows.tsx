@@ -30,7 +30,7 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
   people: string[];
   myName: string;
   currency?: string;
-  /** Each person's receipt, keyed by name. */
+  /** Each person's receipt, keyed by name; a household has one, under the rat it goes by. */
   receipts: Record<string, PersonReceipt>;
   /** A person's whole statement, shown under their bubble. */
   ledgerOf: (person: string) => LedgerLine[];
@@ -47,7 +47,7 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
   const scope = people.includes(picked) ? picked : '';
   const ratIndex = scope ? Math.max(0, people.indexOf(scope)) : 0;
   // Who the rat shown still owes, for the copy / open chips under their receipt — as under a rat's receipt on a bill.
-  const payTargets = usePayTargets((scope ? receipts[scope]?.toSend ?? [] : []).map((x) => ({ name: x.to, amount: x.amount })), (n) => people.indexOf(n));
+  const payTargets = usePayTargets((scope ? receipts[scope]?.toSend ?? [] : []).map((x) => ({ name: x.to, amount: x.amount, all: x.toAll })), (n) => people.indexOf(n));
 
   return (
     <View style={s.list}>
@@ -57,7 +57,7 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
           <SendIcon color={C.text} size={18} />
         </PressBtn>
       )}>
-        <RatBubbles names={people.map((p, i) => ({ id: p, name: p, index: i }))} scope={scope} onPick={setPicked} myName={myName} />
+        <RatBubbles names={people.flatMap((p, i) => (receipts[p] ? [{ id: p, name: p, index: i, household: receipts[p].members?.map((n) => ({ name: n, index: people.indexOf(n) })) }] : []))} scope={scope} onPick={setPicked} myName={myName} />
       </RatBubbleSection>
 
       <View style={s.receipt}>

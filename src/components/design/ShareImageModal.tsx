@@ -159,7 +159,7 @@ export function ShareImageModal({ variants, initialKey, fileName, title = 'Share
    * Pick by rat instead of by pill: the bubbles of a Balance section, All first. The variants are then keyed '' for
    * all rats and each rat's own `id` here.
    */
-  rats?: { names: { id: string; name: string; index?: number }[]; myName?: string | null };
+  rats?: { names: React.ComponentProps<typeof RatBubbles>['names']; myName?: string | null };
   initialKey?: string;
   /** Web download name, e.g. 'bill-summary.png' — or one per variant. */
   fileName: string | ((key: string) => string);

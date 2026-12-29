@@ -1,5 +1,6 @@
 import { useSplitStore } from '@/store/useSplitStore';
 import type { Settlement } from '@/utils/calculator';
+import { fromNames, toNames } from '@/utils/households';
 import { sameName, useMyName } from '@/utils/sortPeople';
 import type { useMyBalances } from '@/utils/useMyBalances';
 
@@ -15,11 +16,15 @@ export interface MyDebt {
   people: string[];
   /** The other person's account; unset = a guest, who can't be sent anything in the app. */
   userId?: string;
+  /** Every account on the other side: more than one when it's a household whose rats are on Tab Rat. */
+  userIds: string[];
+  /** The same accounts, each with its rat's name on this item. */
+  accounts: { name: string; userId: string }[];
   /** The trip/home/bill's share code, so a guest can be invited to join and be remindable. */
   joinCode?: string;
 }
 
-type DebtItem = Omit<MyDebt, 'key' | 'debt' | 'userId'> & { links: Record<string, string | undefined> };
+type DebtItem = Omit<MyDebt, 'key' | 'debt' | 'userId' | 'userIds' | 'accounts'> & { links: Record<string, string | undefined> };
 
 /** Every debt the user owes or is owed (and, with `others`, the ones between two other rats) on one item. */
 function debtsOn({ links, ...item }: DebtItem, settlement: Settlement[], me: string, out: ItemDebts, others = false) {
@@ -28,9 +33,11 @@ function debtsOn({ links, ...item }: DebtItem, settlement: Settlement[], me: str
     const mine = sameName(debt.from, me);
     const toMe = sameName(debt.to, me);
     if (!mine && !toMe && !others) continue;
+    const accounts = (mine ? toNames(debt) : fromNames(debt)).flatMap((name) => { const userId = linked(name); return userId ? [{ name, userId }] : []; });
+    const userIds = accounts.map((a) => a.userId);
     (mine ? out.iOwe : toMe ? out.owedToMe : out.others).push({
       ...item, debt, key: `${item.itemId}:${debt.from}→${debt.to}`,
-      userId: linked(mine ? debt.to : debt.from),
+      userId: userIds[0], userIds, accounts,
     });
   }
 }

@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import { useNickname } from '@/utils/nicknames';
-import { Avatar } from '@/components/Avatar';
+import { HouseholdAvatar } from '@/components/HouseholdAvatar';
+import { togetherName } from '@/utils/households';
 import { PlusIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { Text } from '@/components/design/Text';
@@ -22,10 +23,12 @@ const RING_OUT = RING_W + 2;
  * `emphasis` sets the name: `on` bold, `off` quiet, `plain` the normal weight. `faded` is for a suggestion who isn't on yet.
  * `caption` is a small line under the name ("you", "guest").
  */
-export function RatBubble({ name, index = 0, kind = 'rat', label, caption, reserveCaption, ring, checked, faded, emphasis = 'plain', onPress, onLongPress, accessibilityLabel }: {
+export function RatBubble({ name, index = 0, kind = 'rat', household, label, caption, reserveCaption, ring, checked, faded, emphasis = 'plain', onPress, onLongPress, accessibilityLabel }: {
   name?: string;
   index?: number;
   kind?: 'rat' | 'all' | 'invite';
+  /** Rats who settle up as one: both in the bubble, both names under it. */
+  household?: { name: string; index: number }[];
   /** Under the circle, when it isn't the name (All, Invite). */
   label?: string;
   /** A word ("you") or, for a rat's standing, a chip (the Rats tab's Pinned). */
@@ -41,13 +44,13 @@ export function RatBubble({ name, index = 0, kind = 'rat', label, caption, reser
   accessibilityLabel?: string;
 }) {
   const nick = useNickname();
-  const text = label ?? nick(name ?? '');
+  const text = label ?? togetherName(household?.map((h) => h.name) ?? [name ?? ''], nick);
   return (
     <PressBtn style={[st.bubble, faded && st.faded]} onPress={onPress} onLongPress={onLongPress} activeOpacity={0.6} noShadow accessibilityLabel={accessibilityLabel}>
       <View>
         {kind === 'all' && <View style={st.allCircle}><Text style={st.allText}>All</Text></View>}
         {kind === 'invite' && <View style={st.invite}><PlusIcon color={C.text} size={20} /></View>}
-        {kind === 'rat' && <Avatar name={name ?? ''} index={index} size={RAT_BUBBLE} />}
+        {kind === 'rat' && <HouseholdAvatar names={household?.map((h) => h.name) ?? [name ?? '']} indexOf={(n) => household?.find((h) => h.name === n)?.index ?? index} size={RAT_BUBBLE} />}
         {ring && <View pointerEvents="none" style={st.ring} />}
         {checked && <View pointerEvents="none" style={st.tick}><CheckMark /></View>}
       </View>

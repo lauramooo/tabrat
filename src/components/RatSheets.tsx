@@ -14,6 +14,7 @@ import type { Person } from '@/types';
 import { fmt } from '@/utils/calculator';
 import { lightHaptic, mediumHaptic, selectionHaptic } from '@/utils/haptics';
 import { useNickname } from '@/utils/nicknames';
+import { fromNames, toNames } from '@/utils/households';
 import { sameName, useMyName } from '@/utils/sortPeople';
 import { useMyBalances } from '@/utils/useMyBalances';
 import { useMyDebts } from '@/utils/useMyDebts';
@@ -152,24 +153,25 @@ export function LinkRatSheet({ friend, onClose }: { friend: Person; onClose: () 
 // -- Where you stand with each rat ---------------------------------------------
 
 /** What's open between you and one rat, across every open trip, home and bill. Positive: they owe you. */
-export interface RatBalance { net: number; currency: string }
+export interface RatBalance { net: number; currency: string; /** Everyone it's with, when all of it is their household's. */ household?: string[] }
 
 /** One open debt between you and a rat, on one trip, home or bill. `amount` > 0: they owe you. */
-export interface RatDebt { key: string; kind: 'trip' | 'home' | 'bill'; itemId: string; itemName: string; amount: number; currency: string }
+export interface RatDebt { key: string; kind: 'trip' | 'home' | 'bill'; itemId: string; itemName: string; amount: number; currency: string; /** The other side: them, or everyone in their household. */ names: string[] }
 
 /** Home's own list of your debts (useMyDebts), narrowed to the ones with `f`: what they owe you, what you owe them. */
 function debtsWith(f: Person, { owedToMe, iOwe }: ReturnType<typeof useMyDebts>) {
-  const isThem = (userId: string | undefined, name: string) => (!!f.userId && userId === f.userId) || sameName(name, f.name);
-  return { owedToMe: owedToMe.filter((d) => isThem(d.userId, d.debt.from)), iOwe: iOwe.filter((d) => isThem(d.userId, d.debt.to)) };
+  // Theirs too when it's their household's.
+  const isThem = (userIds: string[], names: string[]) => (!!f.userId && userIds.includes(f.userId)) || names.some((n) => sameName(n, f.name));
+  return { owedToMe: owedToMe.filter((d) => isThem(d.userIds, fromNames(d.debt))), iOwe: iOwe.filter((d) => isThem(d.userIds, toNames(d.debt))) };
 }
 
 /** Every debt open between you and `f`, signed: > 0 they owe you. */
 function ratDebts(f: Person, debts: ReturnType<typeof useMyDebts>): RatDebt[] {
   const { owedToMe, iOwe } = debtsWith(f, debts);
   return [
-    ...owedToMe.map((d) => ({ ...d, amount: d.debt.amount })),
-    ...iOwe.map((d) => ({ ...d, amount: -d.debt.amount })),
-  ].map(({ key, kind, itemId, itemName, amount, currency }) => ({ key, kind, itemId, itemName, amount, currency }));
+    ...owedToMe.map((d) => ({ ...d, amount: d.debt.amount, names: fromNames(d.debt) })),
+    ...iOwe.map((d) => ({ ...d, amount: -d.debt.amount, names: toNames(d.debt) })),
+  ].map(({ key, kind, itemId, itemName, amount, currency, names }) => ({ key, kind, itemId, itemName, amount, currency, names }));
 }
 
 /** What `friend` owes you and what you owe them, as Home's Remind and Settle pop-ups take them. */
@@ -180,14 +182,24 @@ export function useDebtsWithRat(friend: Person) {
 /** The debts' total. One currency between you: shown in it. Several: summed under the default symbol, as Home's total is. */
 function netOf(debts: RatDebt[], defaultCurrency: string): RatBalance {
   const currencies = new Set(debts.map((x) => x.currency));
-  return { net: debts.reduce((sum, x) => sum + x.amount, 0), currency: currencies.size === 1 ? [...currencies][0] : defaultCurrency };
+  const together = (d: RatDebt) => [...d.names].sort().join('|');
+  const household = debts[0]?.names.length > 1 && debts.every((d) => together(d) === together(debts[0])) ? debts[0].names : undefined;
+  return { household, net: debts.reduce((sum, x) => sum + x.amount, 0), currency: currencies.size === 1 ? [...currencies][0] : defaultCurrency };
 }
 
 export function useRatBalances(friends: Person[]) {
   const debts = useMyDebts(useMyBalances());
   const defaultCurrency = useSplitStore((s) => s.defaultCurrency);
   return useMemo(
-    () => Object.fromEntries(friends.map((f) => [f.id, netOf(ratDebts(f, debts), defaultCurrency)])) as Record<string, RatBalance>,
+    () => {
+      // A household's debt is one debt: counted on the first of its rats on your list, not again on each.
+      const counted = new Set<string>();
+      return Object.fromEntries(friends.map((f) => {
+        const theirs = ratDebts(f, debts).filter((d) => !counted.has(d.key));
+        theirs.forEach((d) => counted.add(d.key));
+        return [f.id, netOf(theirs, defaultCurrency)];
+      })) as Record<string, RatBalance>;
+    },
     [friends, debts, defaultCurrency],
   );
 }

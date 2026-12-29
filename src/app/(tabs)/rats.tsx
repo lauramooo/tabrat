@@ -37,20 +37,20 @@ function useOpenRat() {
 }
 
 // A rat to settle with: their bubble, with where you stand as its caption. Tapping it opens the rat's page.
-function RecentBubble({ rat, index, balance }: { rat: Person; index: number; balance?: RatBalance }) {
+function RecentBubble({ rat, index, balance, colorOf }: { rat: Person; index: number; balance?: RatBalance; /** Any rat's colour on this page, by name. */ colorOf: (name: string) => number }) {
   const openRat = useOpenRat();
   // Where you stand, from your side, under their name: You owe (red) or Owes you (green), then the amount.
   const open = !ratSettled(balance);
   const side = open && balance!.net > 0 ? 'owed' : 'owe';
   const caption = open ? (
     <View style={s.standing}>
-      <Text style={[s.standingWord, { color: side === 'owed' ? C.successText : C.errorText }]} numberOfLines={1}>{standingWord(balance)}</Text>
+      <Text style={[s.standingWord, { color: side === 'owed' ? C.successText : C.errorText }]} numberOfLines={1}>{balance!.household && side === 'owed' ? 'Owe you' : standingWord(balance)}</Text>
       <Text style={s.standingAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{fmt(Math.abs(balance!.net), balance!.currency)}</Text>
     </View>
   ) : undefined;
   // The shared bubble with its name as a tab's and a group's rats have theirs (emphasis off), no ring.
   return (
-    <RatBubble name={rat.name} index={index} emphasis="off" reserveCaption caption={caption} onPress={() => openRat(rat)} />
+    <RatBubble name={rat.name} index={index} household={balance?.household?.map((name) => ({ name, index: colorOf(name) }))} emphasis="off" reserveCaption caption={caption} onPress={() => openRat(rat)} />
   );
 }
 
@@ -236,7 +236,7 @@ export default function RatsTab() {
                   <RatBubbleSection heading={<SectionHeading>Squeaky rats</SectionHeading>}>
                     <RatBubbleRow>
                       {unsettled.map((p) => (
-                        <RecentBubble key={p.id} rat={p} index={indexOf(p)} balance={balances[p.id]} />
+                        <RecentBubble key={p.id} rat={p} index={indexOf(p)} balance={balances[p.id]} colorOf={(name) => Math.max(sorted.findIndex((f) => sameName(f.name, name)), 0)} />
                       ))}
                     </RatBubbleRow>
                   </RatBubbleSection>

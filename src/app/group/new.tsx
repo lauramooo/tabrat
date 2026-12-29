@@ -5,6 +5,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import Animated, { Easing, FadeInLeft, FadeOutLeft, LinearTransition } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RatsField } from '@/components/GroupEditFields';
+import { HouseholdsField } from '@/components/HouseholdsField';
 import { GroupKindCarousel } from '@/components/GroupKindCarousel';
 import { GroupNameField } from '@/components/GroupPhotoButton';
 import { pageHeaderOptions } from '@/components/PageHeader';
@@ -18,13 +19,14 @@ import { AppInput } from '@/components/design/AppInput';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { CURRENCIES } from '@/constants/currencies';
-import { Spacing } from '@/constants/spacing';
+import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { saveHomePhoto, saveTripPhoto } from '@/lib/accountPhotos';
 import { useSplitStore } from '@/store/useSplitStore';
 import type { DefaultSplit, GroupKind, HomeKind, TripKind } from '@/types';
 import { parseAmount, sanitizeNumberInput } from '@/utils/calculator';
 import { fmtDateRange } from '@/utils/date';
+import { keepHouseholds } from '@/utils/households';
 import { groupLook, KIND_PRESET } from '@/utils/groupKinds';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
 
@@ -37,8 +39,9 @@ const evenPercents = (people: string[]) => {
   return Object.fromEntries(people.map((n, i) => [n, String(base + (i < 100 - base * people.length ? 1 : 0))]));
 };
 
-// Ongoing's switch springs into the dates' place as they fade off to the left, and back again: a little bounce, just short of none.
-const SWITCH_SLIDE = LinearTransition.springify().damping(24).stiffness(220);
+// Ongoing's switch springs into the dates' place as they fade off to the left, and back again: the barest bounce.
+// The mass has to be set: Reanimated's own is 4, which makes the same spring overshoot by a quarter of the way.
+const SWITCH_SLIDE = LinearTransition.springify().mass(1).damping(24).stiffness(220);
 const DATES_OUT = FadeOutLeft.duration(200).easing(Easing.in(Easing.cubic));
 const DATES_IN = FadeInLeft.duration(260).delay(80).easing(Easing.out(Easing.cubic));
 
@@ -58,6 +61,7 @@ export default function NewGroupScreen() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [people, setPeople] = useState<string[]>([]);
+  const [households, setHouseholds] = useState<string[][]>([]);
   const [more, setMore] = useState(false);
   const [currencies, setCurrencies] = useState<string[]>([defaultCurrency ?? 'USD']);
   const [myBudget, setMyBudget] = useState('');
@@ -103,6 +107,7 @@ export default function NewGroupScreen() {
   // A rat added or taken off while splitting by percent: back to even between everyone.
   const changePeople = (next: string[]) => {
     setPeople(next);
+    setHouseholds((prev) => keepHouseholds(prev, next) ?? []);
     if (split === 'shares') setPercents(evenPercents(next));
   };
 
@@ -127,7 +132,7 @@ export default function NewGroupScreen() {
     if (ongoing) {
       const homeKind: HomeKind = kind === 'home' || kind === 'couple' ? kind : 'other';
       const id = addHome(name.trim(), '', people, currencies[0] ?? 'USD', {
-        kind: homeKind, budget, groupBudget: group, defaultSplit,
+        kind: homeKind, budget, groupBudget: group, defaultSplit, households: keepHouseholds(households, people),
       });
       if (photo) saveHomePhoto(id, photo);
       router.replace({ pathname: '/home/[id]', params: { id } } as any);
@@ -135,7 +140,7 @@ export default function NewGroupScreen() {
     }
     const tripKind: TripKind = kind === 'trip' || kind === 'event' ? kind : 'other';
     const id = addTrip(name.trim(), '', startDate.trim(), people.length > 0 ? people : undefined, currencies[0] ?? 'USD', currencies, budget, group, {
-      kind: tripKind, endDate: endDate || undefined, defaultSplit,
+      kind: tripKind, endDate: endDate || undefined, defaultSplit, households: keepHouseholds(households, people),
     });
     if (photo) saveTripPhoto(id, photo);
     router.replace({ pathname: '/trip/[id]', params: { id } } as any);
@@ -168,13 +173,14 @@ export default function NewGroupScreen() {
         {/* -- Rats -- */}
         <FieldLabel>RATS</FieldLabel>
         <RatsField names={people} onChange={changePeople} />
+        <HouseholdsField people={people} households={households} onChange={setHouseholds} />
 
-        {/* -- Its date(s), or Ongoing instead: switched on, the dates fade away to the left and the switch slides into
-            their place; off, they come back and it slides back after them. An ongoing group is shown month by month. -- */}
-        <FieldLabel>DATES</FieldLabel>
+        {/* -- Its date(s), or Ongoing instead: switched on, the dates and their label fade away to the left and the
+            switch slides into their place, its own label with it; off, they come back and it slides back after them. An ongoing group is shown month by month. -- */}
         <View style={s.datesRow}>
           {!ongoing && (
             <Animated.View style={s.flex} entering={DATES_IN} exiting={DATES_OUT}>
+              <FieldLabel>DATES</FieldLabel>
               <DateRangeField
                 startDate={startDate}
                 endDate={endDate}
@@ -183,7 +189,8 @@ export default function NewGroupScreen() {
             </Animated.View>
           )}
           <Animated.View layout={SWITCH_SLIDE}>
-            <ToggleSwitch label="Ongoing" labelBelow value={ongoing} onChange={pickOngoing} />
+            <FieldLabel>ONGOING</FieldLabel>
+            <ToggleSwitch accessibilityLabel="Ongoing" style={s.ongoingSwitch} value={ongoing} onChange={pickOngoing} />
           </Animated.View>
         </View>
 
@@ -253,8 +260,9 @@ const s = StyleSheet.create({
   carousel: { marginBottom: 16 },
   field: { marginBottom: 16, gap: Spacing.sm },
   hint: { ...Type.cardDesc, color: C.textSub },
-  // The date field, with the Ongoing switch in line at its right.
-  datesRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginBottom: 16 },
+  // The dates, with Ongoing at their right: each a label over its control, the switch as tall as the date field so they line up.
+  datesRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.md, marginBottom: 16 },
+  ongoingSwitch: { height: InputMetrics.height, alignSelf: 'flex-start' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   more: { marginBottom: 16 },
   moneyPrefix: { ...Type.bodySmall, color: C.textSub },

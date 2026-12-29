@@ -13,10 +13,10 @@ import { ConfirmModal, EmptyHint, EveryoneRows, MissingPayerNotice, PayModal, Se
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { saveHomePhoto } from '@/lib/accountPhotos';
 import { useSplitStore } from '@/store/useSplitStore';
 import { personLedger, personReceipt, type PersonReceipt } from '@/utils/calculator';
 import { expenseISODate } from '@/utils/date';
+import { membersOf } from '@/utils/households';
 import { canUndoPayment, useHomeSettleUp } from '@/utils/useSettleUp';
 import { sortWithMeFirst, useMyName, withOutsiders } from '@/utils/sortPeople';
 import { mediumHaptic } from '@/utils/haptics';
@@ -83,7 +83,9 @@ export default function HomeBalanceScreen() {
   const monthLabel = ALL_MONTHS;
 
   const receipts: Record<string, PersonReceipt> = {};
-  for (const p of homePeople) receipts[p] = personReceipt(records, myHomePayments.filter((x) => x.confirmed !== false), settlement, p);
+  // A household has one, under the rat it goes by.
+  const members = (p: string) => membersOf(home.households, myName, p);
+  for (const p of homePeople) if (members(p)[0] === p) receipts[p] = personReceipt(records, myHomePayments.filter((x) => x.confirmed !== false), settlement, p, members(p));
 
   const heading = (text: string) => <SectionLabel style={{ marginBottom: 0 }}>{text}</SectionLabel>;
 
@@ -111,7 +113,6 @@ export default function HomeBalanceScreen() {
             onDelete: () => setDeleteConfirm(true),
           }}
           onPressMine={setPersonSheet}
-          onChangePhoto={(photo) => saveHomePhoto(home.id, photo)}
         />
 
         <SyncNotice />
@@ -139,7 +140,7 @@ export default function HomeBalanceScreen() {
               title={home.name} subtitle={monthLabel}
               people={homePeople} myName={myName} currency={currency}
               receipts={receipts} settlement={settlement}
-              ledgerOf={(person) => personLedger(records, myHomePayments, person)}
+              ledgerOf={(person) => personLedger(records, myHomePayments, person, members(person))}
               about={{ kind: 'home', id: home.id, name: home.name }}
               onOpenExpense={(expenseId) => { const record = records.find((e) => e.id === expenseId); if (record) openGroupExpense(router, record, { homeId: home.id }); }}
             />
@@ -155,7 +156,7 @@ export default function HomeBalanceScreen() {
         settlement={settlement} payments={myHomePayments}
         onPay={(debt, amount, method) => addHomePayment(home.id, debt.from, debt.to, amount, myName, method)}
         onRemovePayment={(pid) => removeHomePayment(pid)}
-        receipts={{ kind: 'Home', groupKind: homeKind(home), photoUri: home.photoUri, people: homePeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myHomePayments, person) }} />
+        receipts={{ kind: 'Home', groupKind: homeKind(home), photoUri: home.photoUri, people: homePeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myHomePayments, person, members(person)) }} />
 
       {personSheet && (
         <PayModal
@@ -164,8 +165,8 @@ export default function HomeBalanceScreen() {
           people={debtPeople}
           payments={sheetPayments}
           currency={currency}
-          ledger={personLedger(records, myHomePayments, personSheet)}
-          receipt={receipts[personSheet] ?? personReceipt(records, myHomePayments, settlement, personSheet)}
+          ledger={personLedger(records, myHomePayments, personSheet, members(personSheet))}
+          receipt={receipts[personSheet] ?? personReceipt(records, myHomePayments, settlement, personSheet, members(personSheet))}
           title={home.name}
           about={{ kind: 'home', id: home.id, name: home.name }}
           subtitle={monthLabel}

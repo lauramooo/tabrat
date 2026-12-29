@@ -13,6 +13,7 @@ import { CoverCard, GroupCarousel } from '@/components/GroupCarousel';
 import { BillListRow } from '@/components/TabRow';
 import { BellIcon, EmptyStateIcon } from '@/components/FigmaIcons';
 import { homeKind, tripKind } from '@/utils/groupKinds';
+import { fromNames, toNames } from '@/utils/households';
 import { CopiedToastHost, EmptyHint, ListRows, SeeAllHeading } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
@@ -40,10 +41,10 @@ function ratCount(debts: MyDebt[], side: 'from' | 'to') {
   return ratNames(debts, side).length;
 }
 
-/** Who they are, each once, as first written. */
+/** Who they are, each once, as first written; a household is everyone in it. */
 function ratNames(debts: MyDebt[], side: 'from' | 'to') {
   const seen = new Set<string>();
-  return debts.map((d) => d.debt[side]).filter((n) => !seen.has(n.toLowerCase()) && !!seen.add(n.toLowerCase()));
+  return debts.flatMap((d) => (side === 'from' ? fromNames(d.debt) : toNames(d.debt))).filter((n) => !seen.has(n.toLowerCase()) && !!seen.add(n.toLowerCase()));
 }
 
 // The tinted card up top: everything the user is owed (green) or owes (pink) across their open trips,

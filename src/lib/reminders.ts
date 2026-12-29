@@ -3,19 +3,23 @@ import { syncUserId } from '@/lib/sync';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt } from '@/utils/calculator';
 import { errorMessage } from '@/utils/errors';
+import { fromNames, togetherName } from '@/utils/households';
 import type { MyDebt } from '@/utils/useMyDebts';
 
 /** Whether a reminder for this debt can be delivered in the app. */
-export const canRemind = (d: MyDebt) => !!syncUserId && !!d.userId && d.userId !== syncUserId;
+export const canRemind = (d: MyDebt) => !!syncUserId && remindTo(d).length > 0;
 
 const activityTarget = (kind: MyDebt['kind'], id: string) => (kind === 'bill' ? undefined : { type: kind, id });
 
+/** Everyone a nudge about this debt goes to: each of a household's rats on Tab Rat. */
+const remindTo = (d: MyDebt) => d.userIds.filter((id) => id !== syncUserId);
+
 /** Sends each debtor their reminder and logs it on your own Activity page. Throws if it didn't send. */
 export async function sendReminders(debts: MyDebt[], myName: string) {
-  const { error } = await supabase.from('reminders').insert(debts.map((d) => ({
-    to_user: d.userId, kind: d.kind, item_id: d.itemId, item_name: d.itemName,
+  const { error } = await supabase.from('reminders').insert(debts.flatMap((d) => remindTo(d).map((to_user) => ({
+    to_user, kind: d.kind, item_id: d.itemId, item_name: d.itemName,
     from_name: myName, amount: d.debt.amount, currency: d.currency,
-  })));
+  }))));
   if (error) throw error;
   for (const d of debts) logReminded(d);
 }
@@ -62,10 +66,11 @@ export const remindedId = (d: MyDebt) => `${remindedPrefix(d)}${new Date().toDat
 export const remindedPrefix = (d: MyDebt) => `reminded:${d.key}:`;
 
 function logReminded(d: MyDebt) {
+  const who = togetherName(fromNames(d.debt));
   useSplitStore.getState().logActivity({
     id: remindedId(d), kind: 'payment', tier: 'self', target: activityTarget(d.kind, d.itemId),
-    text: `You reminded ${d.debt.from} to settle ${fmt(d.debt.amount, d.currency)} for ${d.itemName}`,
-    title: `You nudged ${d.debt.from}`, sub: d.itemName, amount: d.debt.amount, currency: d.currency,
+    text: `You reminded ${who} to settle ${fmt(d.debt.amount, d.currency)} for ${d.itemName}`,
+    title: `You nudged ${who}`, sub: d.itemName, amount: d.debt.amount, currency: d.currency,
   });
 }
 

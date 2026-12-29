@@ -20,7 +20,6 @@ import { Avatar } from '@/components/Avatar';
 import { AddExpenseMenu } from '@/components/AddExpenseMenu';
 import { GroupBudget } from '@/components/GroupBudget';
 import { GroupPageTop } from '@/components/GroupPageTop';
-import { saveTripPhoto } from '@/lib/accountPhotos';
 import { useTripSettleUp } from '@/utils/useSettleUp';
 import { ExpenseRowText, Card, CenteredModal, ConfirmModal, DateRangeField, EditableTitle, EmptyPie, IconBadge, RatDropdown, SpendingPie, CurrencyDropdown } from '@/components/design';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
@@ -268,8 +267,8 @@ export default function TripExpensesScreen() {
   }
 
   const tripPeople = sortWithMeFirst(trip.people ?? [], myName);
-  const handleSaveTrip = (data: { name: string; emoji: string; startDate: string; endDate: string; people: string[]; currencies: string[]; budget?: number; groupBudget?: number }) => {
-    updateTrip(trip.id, data.name, data.emoji, data.startDate, data.endDate, data.people, data.currencies[0], data.currencies, data.budget, data.groupBudget);
+  const handleSaveTrip = (data: { name: string; emoji: string; startDate: string; endDate: string; people: string[]; currencies: string[]; budget?: number; groupBudget?: number; households: string[][] }) => {
+    updateTrip(trip.id, data.name, data.emoji, data.startDate, data.endDate, data.people, data.currencies[0], data.currencies, data.budget, data.groupBudget, data.households);
   };
 
   return (
@@ -296,7 +295,6 @@ export default function TripExpensesScreen() {
             onCloseGroup: () => { closeTrip(trip.id); router.back(); },
             onDelete: () => setDeleteConfirm(true),
           }}
-          onChangePhoto={(photo) => saveTripPhoto(trip.id, photo)}
         />
 
         {/* ── The total in view (with, on a multi-currency trip, the currency it's shown in), and the rat it's filtered to ── */}

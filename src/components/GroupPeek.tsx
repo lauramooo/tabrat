@@ -9,6 +9,7 @@ import type { PaymentMethod, SettlePayment, SplitRecord } from '@/types';
 import { personLedger, personReceipt, type Settlement } from '@/utils/calculator';
 import { expenseISODate, fmtDateRange } from '@/utils/date';
 import { selectionHaptic } from '@/utils/haptics';
+import { membersOf, type Households } from '@/utils/households';
 import { sameName, sortWithMeFirst, useMyName } from '@/utils/sortPeople';
 import { useHomeSettleUp, useTripSettleUp } from '@/utils/useSettleUp';
 import { groupLook, homeKind, tripKind } from '@/utils/groupKinds';
@@ -63,7 +64,7 @@ function TripPeek(props: PeekProps) {
   if (!trip) return null;
   return (
     <GroupPeek {...props} kind="trip" noun={groupLook(tripKind(trip)).noun} title={trip.name} subtitle={trip.startDate ? fmtDateRange(trip.startDate, trip.endDate) : undefined}
-      people={trip.people ?? []} personLinks={trip.personLinks ?? {}} currency={currency}
+      people={trip.people ?? []} households={trip.households} personLinks={trip.personLinks ?? {}} currency={currency}
       expenses={convertedTabs} payments={payments} settlement={settlement}
       onPay={(d, amount, method) => addTripPayment(trip.id, d.from, d.to, toOwn(amount), myName, method)}
       onRemovePayment={removeTripPayment} />
@@ -81,25 +82,27 @@ function HomePeek(props: PeekProps) {
   return (
     <GroupPeek {...props} kind="home" noun={groupLook(homeKind(home)).noun} title={home.name}
       subtitle="All months"
-      people={home.members} personLinks={home.personLinks ?? {}} currency={home.currency ?? 'USD'}
+      people={home.members} households={home.households} personLinks={home.personLinks ?? {}} currency={home.currency ?? 'USD'}
       expenses={homeExpenses} payments={payments} settlement={settlement}
       onPay={(d, amount, method) => addHomePayment(home.id, d.from, d.to, amount, myName, method)}
       onRemovePayment={removeHomePayment} />
   );
 }
 
-function GroupPeek({ id, kind, noun, stage, title, subtitle, people: members, personLinks, currency, expenses, payments, settlement, onPay, onRemovePayment, onClosed, onSettled }: PeekProps & {
+function GroupPeek({ id, kind, noun, stage, title, subtitle, people: inGroup, households, personLinks, currency, expenses, payments, settlement, onPay, onRemovePayment, onClosed, onSettled }: PeekProps & {
   kind: Kind;
   /** What it calls itself: "See full event". */
   noun: string;
-  title: string; subtitle?: string; people: string[]; personLinks: Record<string, string>; currency: string;
+  title: string; subtitle?: string; people: string[]; households?: Households; personLinks: Record<string, string>; currency: string;
   expenses: SplitRecord[]; payments: SettlePayment[]; settlement: Settlement[];
   onPay: (debt: Settlement, amount: number, method?: PaymentMethod) => string;
   onRemovePayment: (id: string) => void;
 }) {
   const myName = useMyName();
-  const people = sortWithMeFirst(members, myName);
+  const people = sortWithMeFirst(inGroup, myName);
   const me = people.find((p) => sameName(p, myName)) ?? myName;
+  // You, with whoever you share money with here.
+  const mineToo = membersOf(households, myName, me);
   // Oldest first, by the day each expense counts toward — the order a statement reads in (as Balance has it).
   const records = useMemo(
     () => [...expenses].sort((a, b) => expenseISODate(a).localeCompare(expenseISODate(b)) || a.date.localeCompare(b.date)),
@@ -110,10 +113,10 @@ function GroupPeek({ id, kind, noun, stage, title, subtitle, people: members, pe
   // Whoever owes you here, to nudge.
   const { owedToMe } = useMyDebts(useMyBalances());
   const nudgeDebts = owedToMe.filter((d) => d.itemId === id);
-  const receipt = personReceipt(records, payments.filter((x) => x.confirmed !== false), settlement, me);
+  const receipt = personReceipt(records, payments.filter((x) => x.confirmed !== false), settlement, me, mineToo);
   // Whoever you pay, with the way they like to be paid (their accounts through the group's links).
   const linked = useMemo(() => Object.entries(personLinks).map(([name, userId]) => ({ name, userId })), [personLinks]);
-  const payTargets = usePayTargets(receipt.toSend.map((t) => ({ name: t.to, amount: t.amount })), (n) => people.indexOf(n), linked);
+  const payTargets = usePayTargets(receipt.toSend.map((t) => ({ name: t.to, amount: t.amount, all: t.toAll })), (n) => people.indexOf(n), linked);
 
   if (stage === 'settle') {
     return <SettleUpSheet itemId={id} mineOnly onClose={onSettled} />;
@@ -131,7 +134,7 @@ function GroupPeek({ id, kind, noun, stage, title, subtitle, people: members, pe
   return (
     <ReceiptPeek actions={actions} more={more} personLinks={personLinks} onClosed={onClosed}>
       <PersonReceiptContent person={me} index={Math.max(people.indexOf(me), 0)} people={people} receipt={receipt}
-        ledger={personLedger(records, payments, me)} currency={currency} title={title} subtitle={subtitle} />
+        ledger={personLedger(records, payments, me, mineToo)} currency={currency} title={title} subtitle={subtitle} />
     </ReceiptPeek>
   );
 }

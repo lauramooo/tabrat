@@ -73,14 +73,14 @@ export function useMyBalances() {
     const tabs = history.filter((r) => r.tripId === trip.id);
     const converted = convertTripTabs(tabs, currency, tripNeedsConversion(tabs, currency) ? rates[currency] ?? null : null);
     const payments = [...countedPayments((tripPayments ?? []).filter((p) => p.tripId === trip.id)), ...statusPayments(converted)];
-    return { trip, currency, expenses: tabs.length, ...standing(settleUp(converted, payments), me) };
+    return { trip, currency, expenses: tabs.length, ...standing(settleUp(converted, payments, trip.households, me), me) };
   }), [openTrips, history, tripPayments, rates, me]);
 
   // A home's balance carries over from month to month: every expense and payment it has had.
   const homeBalances = useMemo(() => homes.filter((h) => h.status !== 'closed').map((home): { home: Home } & SettledItem => {
     const expenses = history.filter((r) => r.homeId === home.id);
     const payments = [...countedPayments((homePayments ?? []).filter((p) => p.homeId === home.id)), ...statusPayments(expenses)];
-    return { home, currency: home.currency ?? 'USD', expenses: expenses.length, ...standing(settleUp(expenses, payments), me) };
+    return { home, currency: home.currency ?? 'USD', expenses: expenses.length, ...standing(settleUp(expenses, payments, home.households, me), me) };
   }), [homes, history, homePayments, me]);
 
   const billBalances = useMemo(() => history

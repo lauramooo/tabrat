@@ -17,6 +17,8 @@ import { errorMessage } from '@/utils/errors';
 import { lightHaptic } from '@/utils/haptics';
 import { openPayApp, prettyHandle, useMyPayMethod, usePayMethods, type PayMethod } from '@/utils/payMethods';
 import { shareText } from '@/utils/share';
+import { HouseholdAvatar } from '@/components/HouseholdAvatar';
+import { fromNames, owesText, toNames, togetherName } from '@/utils/households';
 import { andList, sameName, useMyName } from '@/utils/sortPeople';
 import type { GroupKind, SettlePayment } from '@/types';
 import { AskHowToPayButton } from './AskHowToPayButton';
@@ -113,35 +115,44 @@ export function ReceiptLines({ lines, currency, mono }: { lines: ReceiptLineData
 }
 
 /** Someone a receipt sends money to: how much, and the way they like to be paid (none yet if they haven't said). */
-export type PayTarget = { name: string; amount: number; method: PayMethod | null; /** Their colour order among the rats. */ index: number; /** No account: asking them how to pay can't point them at the app. */ guest?: boolean; /** Their account, when they have one: asking how to pay goes to them in the app. */ userId?: string };
+export type PayTarget = { name: string; /** A household's name ("Mia & Tom"), when that's who's paid; `name` is then the one to send it to. */ label?: string; amount: number; method: PayMethod | null; /** Their colour order among the rats. */ index: number; /** No account: asking them how to pay can't point them at the app. */ guest?: boolean; /** Their account, when they have one: asking how to pay goes to them in the app. */ userId?: string };
 
 /**
  * Who each amount goes to, with the way they like to be paid: your own from this device, anyone
  * else's from their account (matched through the screen's person links, then `extraPeople` and your
  * rat list).
  */
-export function usePayTargets(entries: { name: string; amount: number }[], indexOf: (name: string) => number, extraPeople: { name: string; userId?: string }[] = []): PayTarget[] {
+export function usePayTargets(entries: { name: string; amount: number; /** Everyone in it, when it's a household: paid through whichever of them has said how. */ all?: string[] }[], indexOf: (name: string) => number, extraPeople: { name: string; userId?: string }[] = []): PayTarget[] {
   const friends = useSplitStore((st) => st.friends);
   const links = usePersonLinks();
   const myName = useMyName();
   const isMe = (n: string) => !!myName && sameName(n, myName);
   // The first match that is linked to an account: a bill's own copy of the rat can be unlinked while the friend is linked.
   const idOf = (n: string) => [...extraPeople, ...friends].find((p) => p.userId && sameName(p.name, n))?.userId ?? links?.[n];
-  const theirMethods = usePayMethods(entries.map((e) => (isMe(e.name) ? undefined : idOf(e.name))));
-  const myMethod = useMyPayMethod(entries.some((e) => isMe(e.name)));
-  return entries.map((e, i) => ({
-    name: e.name, amount: e.amount, method: isMe(e.name) ? myMethod : theirMethods[i],
-    index: Math.max(indexOf(e.name), 0),
-    userId: isMe(e.name) ? undefined : idOf(e.name),
-    guest: !isMe(e.name) && !idOf(e.name),
-  }));
+  const namesOf = (e: { name: string; all?: string[] }) => e.all ?? [e.name];
+  const everyone = entries.flatMap(namesOf);
+  const theirMethods = usePayMethods(everyone.map((n) => (isMe(n) ? undefined : idOf(n))));
+  const myMethod = useMyPayMethod(everyone.some(isMe));
+  const methodOf = (n: string) => (isMe(n) ? myMethod : theirMethods[everyone.indexOf(n)] ?? null);
+  return entries.map((e) => {
+    // A household: whoever has said how they're paid, else whoever can be asked in the app.
+    const names = namesOf(e);
+    const name = names.find((n) => !!methodOf(n)) ?? names.find((n) => !isMe(n) && !!idOf(n)) ?? e.name;
+    return {
+      name, amount: e.amount, method: methodOf(name),
+      ...(names.length > 1 && { label: togetherName(names) }),
+      index: Math.max(indexOf(name), 0),
+      userId: isMe(name) ? undefined : idOf(name),
+      guest: !isMe(name) && !idOf(name),
+    };
+  });
 }
 
 /** A receipt's head: the rat's bubble centred, the stamp for where they stand pressed over the right corner as if by hand. */
-export function ReceiptPersonHead({ name, index, stamp }: { name: string; index: number; stamp: StampSide }) {
+export function ReceiptPersonHead({ name, index, stamp, household }: { name: string; index: number; stamp: StampSide; /** Everyone it's for, when it's a household's, and each one's colour. */ household?: { names: string[]; indexOf: (name: string) => number } }) {
   return (
     <View style={s.personHead}>
-      <Avatar name={name} index={index} size={52} twoLetter />
+      {household ? <HouseholdAvatar {...household} size={52} /> : <Avatar name={name} index={index} size={52} twoLetter />}
       <View style={s.personStamp}><Stamp side={stamp} size={STAMP_HEAD} /></View>
     </View>
   );
@@ -154,7 +165,7 @@ export function PayLogo({ x }: { x: Pick<PayTarget, 'method'> }) {
     : <View style={[s.payeeLogo, s.payeeLogoUnknown]}><Text style={s.payeeUnknown}>?</Text></View>;
 }
 
-const payeeTag = (x: PayTarget) => (x.method ? `${x.method.name} ${prettyHandle(x.method.handle)}` : `Reach out to ${x.name} for payment details`);
+const payeeTag = (x: PayTarget) => (x.method ? `${x.label ? `${x.name}’s ` : ''}${x.method.name} ${prettyHandle(x.method.handle)}` : `Reach out to ${x.name} for payment details`);
 
 /** A receipt heading with the state's colour marked behind it, like a highlighter: pink for what's owed, green for is owed, purple for treated, blue for settled. */
 export function Marked({ children, bg }: { children: string; bg?: string }) {
@@ -184,7 +195,7 @@ export function PayRows({ targets, label, amount, currency, titleOf, tagOf = pay
       <Divider style={receiptLineStyles.divider} />
       {targets.length ? targets.map((x, i) => (
         <View key={`${x.name}-${i}`} style={s.payBlock}>
-          <Marked bg={bg}>{titleOf ? titleOf(x, i) : `Pay ${fmt(x.amount, currency)} to ${x.name}`}</Marked>
+          <Marked bg={bg}>{titleOf ? titleOf(x, i) : `Pay ${fmt(x.amount, currency)} to ${x.label ?? x.name}`}</Marked>
           <View style={s.payRow}>
             {!!x.method && <PayLogo x={x} />}
             <Text style={[s.payRowTag, { flex: 1 }]} numberOfLines={2}>{tagOf(x)}</Text>
@@ -248,7 +259,7 @@ export function PayChips({ targets, currency, about, noAsk }: {
     <View>
     <View style={s.payChips}>
       {pooled && (
-        <DottedChip icon={<InfoIcon color={C.text} size={13} />} label={targets.length === 1 ? `Why ${targets[0].name}?` : 'Why them?'}
+        <DottedChip icon={<InfoIcon color={C.text} size={13} />} label={targets.length === 1 ? `Why ${targets[0].label ?? targets[0].name}?` : 'Why them?'}
           onPress={() => { lightHaptic(); setWhy((w) => !w); }} />
       )}
       {ordered.map((x) => x.method ? (
@@ -341,13 +352,14 @@ export function PersonReceiptContent({ person, index, people, receipt: r, ledger
 } & Pick<ComponentProps<typeof Statement>, 'onPressLine' | 'canPressLine' | 'below'>) {
   const nick = useNickname();
   const stamp = personStanding(r, ledger);
-  const payTargets = usePayTargets(r.toSend.map((t) => ({ name: t.to, amount: t.amount })), (n) => people.indexOf(n));
+  const payTargets = usePayTargets(r.toSend.map((t) => ({ name: t.to, amount: t.amount, all: t.toAll })), (n) => people.indexOf(n));
   const lastPayment = [...ledger].reverse().find((l) => l.payment && !l.pending);
-  const owedBy = r.toReceive.map((t) => t.from);
+  const owedBy = r.toReceive.flatMap(fromNames);
+  const names = r.members ?? [person];
   return (
     <>
-      <ReceiptPersonHead name={person} index={index} stamp={stamp} />
-      <ShareCardHeader mono spaced title={nick(person)} subtitle={title} date={subtitle} />
+      <ReceiptPersonHead name={person} index={index} stamp={stamp} household={r.members && { names: r.members, indexOf: (n) => people.indexOf(n) }} />
+      <ShareCardHeader mono spaced title={togetherName(names, nick)} subtitle={title} date={subtitle} />
 
       <Statement ledger={ledger} currency={currency} {...lineProps} />
 
@@ -356,8 +368,8 @@ export function PersonReceiptContent({ person, index, people, receipt: r, ledger
       {stamp === 'owe' ? (
         <PayRows targets={payTargets} label="Owes" amount={sumOf(r.toSend)} currency={currency} />
       ) : stamp === 'owed' ? (
-        <StatusBox tone="owed" title={`${person} is owed ${fmt(sumOf(r.toReceive), currency)}`}
-          tag={`from ${owedBy.join(' + ')}`} bubbles={{ names: owedBy, colorOrder: people }} />
+        <StatusBox tone="owed" title={`${togetherName(names)} ${names.length > 1 ? 'are' : 'is'} owed ${fmt(sumOf(r.toReceive), currency)}`}
+          tag={`from ${r.toReceive.map((t) => togetherName(fromNames(t))).join(' + ')}`} bubbles={{ names: owedBy, colorOrder: people }} />
       ) : stamp === 'settled' ? (
         <StatusBox tone="settled" title="All settled"
           tag={lastPayment ? ['Last payment', fmtMonthDay(lastPayment.date), lastPayment.paidTo ? `${lastPayment.paidBy[0]} to ${lastPayment.paidTo}` : ''].filter(Boolean).join(' · ') : undefined} />
@@ -370,9 +382,10 @@ export function PersonReceiptContent({ person, index, people, receipt: r, ledger
 }
 
 export function personReceiptText(person: string, r: PersonReceipt, ledger: LedgerLine[], currency: string | undefined, title: string, subtitle?: string) {
-  const lines = [`${person} — ${[title, subtitle].filter(Boolean).join(' · ')}`, '', statementText(ledger, owedBalance(r), currency), ''];
-  for (const t of r.toSend) lines.push(`Pay ${fmt(t.amount, currency)} to ${t.to}`);
-  if (r.toReceive.length) lines.push(`${person} is owed ${fmt(sumOf(r.toReceive), currency)} from ${r.toReceive.map((t) => t.from).join(' + ')}`);
+  const who = togetherName(r.members ?? [person]);
+  const lines = [`${who} — ${[title, subtitle].filter(Boolean).join(' · ')}`, '', statementText(ledger, owedBalance(r), currency), ''];
+  for (const t of r.toSend) lines.push(`Pay ${fmt(t.amount, currency)} to ${togetherName(toNames(t))}`);
+  if (r.toReceive.length) lines.push(`${who} ${r.members ? 'are' : 'is'} owed ${fmt(sumOf(r.toReceive), currency)} from ${r.toReceive.map((t) => togetherName(fromNames(t))).join(' + ')}`);
   return lines.join('\n');
 }
 
@@ -381,7 +394,7 @@ export function personReceiptText(person: string, r: PersonReceipt, ledger: Ledg
 /** What a rat's line on the all-rats receipt says under their name: what they paid, and where that leaves them. */
 const standingNote = (r: PersonReceipt, currency?: string) => [
   `Paid ${fmt(r.paidTotal, currency)}`,
-  r.balance < -0.005 ? `Owes ${fmt(-r.balance, currency)}` : r.balance > 0.005 ? `Is owed ${fmt(r.balance, currency)}` : 'Settled',
+  r.balance < -0.005 ? `${r.members ? 'Owe' : 'Owes'} ${fmt(-r.balance, currency)}` : r.balance > 0.005 ? `${r.members ? 'Are' : 'Is'} owed ${fmt(r.balance, currency)}` : 'Settled',
 ].join(' · ');
 
 /** The rats summary, set like a bill's all-rats receipt: the group's picture over its name, a line
@@ -401,12 +414,12 @@ export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settl
 }) {
   const shown = people.filter((p) => receipts[p]);
   const paidSoFar = shown
-    .map((name) => ({ name, amount: receipts[name].sent.reduce((sum, x) => sum + x.amount, 0) }))
+    .map((name) => ({ name: togetherName(receipts[name].members ?? [name]), amount: receipts[name].sent.reduce((sum, x) => sum + x.amount, 0) }))
     .filter((p) => p.amount > 0.005);
   const groupTotal = shown.reduce((sum, p) => sum + receipts[p].shareTotal, 0);
   // Each payee once, with all they're owed: how to pay them is told one time, under what everyone sends them.
   const payees = [...new Set(settlements.map((t) => t.to))];
-  const payTargets = usePayTargets(payees.map((name) => ({ name, amount: settlements.filter((t) => t.to === name).reduce((sum, t) => sum + t.amount, 0) })), (n) => people.indexOf(n));
+  const payTargets = usePayTargets(payees.map((name) => ({ name, all: settlements.find((t) => t.to === name)?.toAll, amount: settlements.filter((t) => t.to === name).reduce((sum, t) => sum + t.amount, 0) })), (n) => people.indexOf(n));
   return (
     <>
       <View style={s.personHead}>
@@ -418,10 +431,10 @@ export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settl
         {shown.map((p, i) => (
           <View key={p} style={{ marginTop: i === 0 ? 8 : 4 }}>
             <View style={shareCardStyles.row}>
-              <Avatar name={p} index={people.indexOf(p)} size={32} twoLetter />
+              <HouseholdAvatar names={receipts[p].members ?? [p]} indexOf={(n) => people.indexOf(n)} size={32} avoid={C.white} twoLetter />
               <View style={{ flex: 1 }}>
                 <View style={shareCardStyles.row}>
-                  <Text style={[s.monoName, { flexShrink: 1 }]} numberOfLines={1}>{p}</Text>
+                  <Text style={[s.monoName, { flexShrink: 1 }]} numberOfLines={1}>{togetherName(receipts[p].members ?? [p])}</Text>
                   <LeaderDots />
                   <Text style={s.monoName}>{fmt(receipts[p].shareTotal, currency)}</Text>
                 </View>
@@ -440,10 +453,10 @@ export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settl
       {settlements.length ? (
         <View style={s.payRows}>
           <Divider style={receiptLineStyles.divider} />
-          {payTargets.map((x) => (
-            <View key={x.name} style={s.payBlock}>
-              {settlements.filter((t) => t.to === x.name).map((t) => (
-                <Marked key={`${t.from}→${t.to}`} bg={C.oweSoft}>{`${t.from} owes ${x.name} ${fmt(t.amount, currency)}`}</Marked>
+          {payTargets.map((x, i) => (
+            <View key={payees[i]} style={s.payBlock}>
+              {settlements.filter((t) => t.to === payees[i]).map((t) => (
+                <Marked key={`${t.from}→${t.to}`} bg={C.oweSoft}>{`${owesText(t)} ${fmt(t.amount, currency)}`}</Marked>
               ))}
               <View style={s.payRow}>
                 {!!x.method && <PayLogo x={x} />}
@@ -464,11 +477,11 @@ export function everyoneReceiptText(people: string[], receipts: Record<string, P
   const lines = [[title, subtitle].filter(Boolean).join(' — '), ''];
   for (const p of people) {
     const r = receipts[p];
-    if (r) lines.push(`${p}: share ${fmt(r.shareTotal, currency)} — ${standingNote(r, currency).toLowerCase()}`);
+    if (r) lines.push(`${togetherName(r.members ?? [p])}: share ${fmt(r.shareTotal, currency)} — ${standingNote(r, currency).toLowerCase()}`);
   }
   lines.push('');
   if (settlements.length === 0) lines.push('All settled');
-  for (const t of settlements) lines.push(`${t.from} owes ${t.to} ${fmt(t.amount, currency)}`);
+  for (const t of settlements) lines.push(`${owesText(t)} ${fmt(t.amount, currency)}`);
   return lines.join('\n');
 }
 
@@ -492,7 +505,7 @@ export function SettleReceiptContent({ settlements, payments, currency, title, s
       <ReceiptSection label="Who owes who" />
       {settlements.length === 0 && <Text style={s.rSub}>All settled up</Text>}
       {settlements.map((t) => (
-        <ReceiptLine key={`${t.from}→${t.to}`} name={`${t.from} owes ${t.to}`} amount={t.amount} currency={currency} />
+        <ReceiptLine key={`${t.from}→${t.to}`} name={owesText(t)} amount={t.amount} currency={currency} />
       ))}
 
       {payments.length > 0 && (
@@ -511,7 +524,7 @@ export function SettleReceiptContent({ settlements, payments, currency, title, s
 export function settleReceiptText(settlements: Settlement[], payments: SettlePayment[], currency: string | undefined, title: string, subtitle?: string) {
   const lines = [[title, subtitle].filter(Boolean).join(' — '), '', 'Who owes who'];
   if (settlements.length === 0) lines.push('  All settled up');
-  for (const t of settlements) lines.push(`  ${t.from} owes ${t.to} ${fmt(t.amount, currency)}`);
+  for (const t of settlements) lines.push(`  ${owesText(t)} ${fmt(t.amount, currency)}`);
   if (payments.length) {
     lines.push('', 'Settled so far');
     for (const x of payments) lines.push(`  ${x.from} settled with ${x.to} ${fmt(x.amount, currency)}${paymentNote(x) ? ` (${paymentNote(x)})` : ''}`);

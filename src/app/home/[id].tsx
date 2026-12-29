@@ -16,7 +16,6 @@ import { AddExpenseMenu } from '@/components/AddExpenseMenu';
 import { GroupPageTop } from '@/components/GroupPageTop';
 import { ClaimRatModal } from '@/components/ClaimRatModal';
 import { EditHomeModal } from '@/components/EditHomeModal';
-import { saveHomePhoto } from '@/lib/accountPhotos';
 import { resetGroupScroll, useGroupScroll } from '@/utils/useGroupScroll';
 import { resetHomeMonth, useHomeMonth } from '@/utils/useHomeMonth';
 import { expenseInMonth, useHomeSettleUp } from '@/utils/useSettleUp';
@@ -279,7 +278,6 @@ export default function HomeExpensesScreen() {
             onReopen: () => reopenHome(home.id),
             onDelete: () => setDeleteConfirm(true),
           }}
-          onChangePhoto={(photo) => saveHomePhoto(home.id, photo)}
         />
 
         {/* ── The total in view, and the rat it's filtered to ── */}
@@ -380,8 +378,8 @@ export default function HomeExpensesScreen() {
         <EditHomeModal
           home={home}
           onClose={() => setEditVisible(false)}
-          onSave={(name, emoji, members, startDate, endDate) => {
-            updateHome(home.id, name, emoji, members, startDate || undefined, endDate || undefined);
+          onSave={(name, emoji, members, startDate, endDate, households) => {
+            updateHome(home.id, name, emoji, members, startDate || undefined, endDate || undefined, households);
             setEditVisible(false);
           }}
         />

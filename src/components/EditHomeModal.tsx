@@ -3,6 +3,8 @@ import { Dimensions, StyleSheet, View } from 'react-native';
 import { Button, EditSheet, ConfirmModal, DateRangeField, FieldLabel, KeyboardAwareScrollView, DROPDOWN_REVEAL } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { CategoriesField, RatsField } from '@/components/GroupEditFields';
+import { HouseholdsField } from '@/components/HouseholdsField';
+import { keepHouseholds } from '@/utils/households';
 import { GroupNameField } from '@/components/GroupPhotoButton';
 import type { PickedPhoto } from '@/components/PhotoSourceModal';
 import { saveHomePhoto } from '@/lib/accountPhotos';
@@ -28,14 +30,15 @@ export function EditHomeModal({
   onClose,
   onSave,
 }: {
-  home: { id: string; name: string; emoji: string; kind?: HomeKind; photoUri?: string | null; members: string[]; createdAt: string; endDate?: string; personLinks?: Record<string, string> };
+  home: { id: string; name: string; emoji: string; kind?: HomeKind; photoUri?: string | null; members: string[]; createdAt: string; endDate?: string; personLinks?: Record<string, string>; households?: string[][] };
   onClose: () => void;
-  onSave: (name: string, emoji: string, members: string[], startDate: string, endDate: string) => void;
+  onSave: (name: string, emoji: string, members: string[], startDate: string, endDate: string, households: string[][]) => void;
 }) {
   const { history, homeExpenseCategories, addHomeExpenseCategory, updateHomeExpenseCategory, removeHomeExpenseCategory } = useSplitStore();
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState('🏠');
   const [members, setMembers] = useState<string[]>([]);
+  const [households, setHouseholds] = useState<string[][]>([]);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [deleteCatConfirm, setDeleteCatConfirm] = useState<string | null>(null);
@@ -46,12 +49,13 @@ export function EditHomeModal({
     setName(home.name ?? '');
     setEmoji(home.emoji ?? '🏠');
     setMembers([...home.members]);
+    setHouseholds(home.households ?? []);
     setStartDate(home.createdAt ? toDay(home.createdAt) : '');
     setEndDate(home.endDate ? toDay(home.endDate) : '');
   }, []);
 
-  const changed = photo !== undefined || JSON.stringify([name, emoji, members, startDate, endDate]) !== JSON.stringify([
-    home.name ?? '', home.emoji ?? '🏠', home.members, home.createdAt ? toDay(home.createdAt) : '', home.endDate ? toDay(home.endDate) : '',
+  const changed = photo !== undefined || JSON.stringify([name, emoji, members, startDate, endDate, households]) !== JSON.stringify([
+    home.name ?? '', home.emoji ?? '🏠', home.members, home.createdAt ? toDay(home.createdAt) : '', home.endDate ? toDay(home.endDate) : '', home.households ?? [],
   ]);
 
   const requestDeleteCategory = (cat: string) => {
@@ -75,7 +79,8 @@ export function EditHomeModal({
         <DateRangeField startDate={startDate} endDate={endDate} onChange={(st, en) => { setStartDate(st); setEndDate(en); }} style={s.field} />
 
         <FieldLabel>MEMBERS</FieldLabel>
-        <RatsField names={members} onChange={setMembers} links={home.personLinks} />
+        <RatsField names={members} onChange={(next) => { setMembers(next); setHouseholds((prev) => keepHouseholds(prev, next) ?? []); }} links={home.personLinks} />
+        <HouseholdsField people={members} households={households} onChange={setHouseholds} />
 
         <FieldLabel>CATEGORIES</FieldLabel>
         <CategoriesField
@@ -90,7 +95,7 @@ export function EditHomeModal({
       <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
         <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
         <Button variant="primary" size="small" label="Save" disabled={!changed}
-          onPress={() => { if (!name.trim()) return; mediumHaptic(); if (photo !== undefined) saveHomePhoto(home.id, photo); onSave(name.trim(), emoji, members, startDate !== toDay(home.createdAt ?? '') ? startDate : '', endDate); onClose(); }}
+          onPress={() => { if (!name.trim()) return; mediumHaptic(); if (photo !== undefined) saveHomePhoto(home.id, photo); onSave(name.trim(), emoji, members, startDate !== toDay(home.createdAt ?? '') ? startDate : '', endDate, households); onClose(); }}
         />
       </View>
     </EditSheet>

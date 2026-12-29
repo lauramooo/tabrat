@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useSplitStore } from '@/store/useSplitStore';
 import type { ActivityItem, SettlePayment } from '@/types';
 import { fmt } from '@/utils/calculator';
+import { membersOf, type Households } from '@/utils/households';
 import { sameName, useMyName } from '@/utils/sortPeople';
 
 /** Something waiting on the device user, worked out live so it disappears once they act on it. */
@@ -44,16 +45,18 @@ export function usePaymentNotices(): PaymentNotice[] {
   const since = now - NOTICE_DAYS * 24 * 60 * 60 * 1000;
   const dismissed = new Set(dismissedPaymentNotices ?? []);
   // To you, recorded by someone else (or on the link), not let go, recent, and not closed yet.
-  const wanted = (p: SettlePayment) => sameName(p.to, me) && p.method !== 'forgiven' && !dismissed.has(p.id)
-    && (p.viaLink || (!!p.recordedBy && !sameName(p.recordedBy, me))) && new Date(p.date).getTime() >= since;
+  // Yours too when it went to someone you share money with there, unless one of you recorded it or it's between you.
+  const isUs = (households: Households | undefined, name?: string) => !!name && membersOf(households, me, me).some((n) => sameName(n, name));
+  const wanted = (p: SettlePayment, households?: Households) => isUs(households, p.to) && !isUs(households, p.from) && p.method !== 'forgiven' && !dismissed.has(p.id)
+    && (p.viaLink || (!!p.recordedBy && !isUs(households, p.recordedBy))) && new Date(p.date).getTime() >= since;
   const out: PaymentNotice[] = [];
   for (const p of tripPayments ?? []) {
     const g = trips.find((t) => t.id === p.tripId);
-    if (g && wanted(p)) out.push({ id: p.id, from: p.from, amount: p.amount, currency: g.currency ?? 'USD', date: p.date, group: { type: 'trip', id: g.id, name: g.name }, payment: p });
+    if (g && wanted(p, g.households)) out.push({ id: p.id, from: p.from, amount: p.amount, currency: g.currency ?? 'USD', date: p.date, group: { type: 'trip', id: g.id, name: g.name }, payment: p });
   }
   for (const p of homePayments ?? []) {
     const g = homes.find((h) => h.id === p.homeId);
-    if (g && wanted(p)) out.push({ id: p.id, from: p.from, amount: p.amount, currency: g.currency ?? 'USD', date: p.date, group: { type: 'home', id: g.id, name: g.name }, payment: p });
+    if (g && wanted(p, g.households)) out.push({ id: p.id, from: p.from, amount: p.amount, currency: g.currency ?? 'USD', date: p.date, group: { type: 'home', id: g.id, name: g.name }, payment: p });
   }
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }

@@ -37,6 +37,8 @@ export function syncUpsertTrip(trip: Trip) {
       budget: trip.budget, group_budget: trip.groupBudget, join_code: trip.joinCode,
       // Migration 0039: what kind of group it is, and how a new expense is split.
       kind: trip.kind ?? null, default_split: trip.defaultSplit ?? null,
+      // Migration 0041: rats who share money and settle up as one.
+      households: trip.households ?? null,
       // The share token is never sent — it's set by set_share_link.
       // Only once someone's linked, so trips without links don't depend on migration 0012's column.
       ...(trip.personLinks && Object.keys(trip.personLinks).length > 0 && { person_links: trip.personLinks }),
@@ -61,7 +63,7 @@ export function syncUpsertHome(home: Home) {
       join_code: home.joinCode,
       // Migration 0039.
       kind: home.kind ?? null, budget: home.budget ?? null, group_budget: home.groupBudget ?? null,
-      default_split: home.defaultSplit ?? null,
+      default_split: home.defaultSplit ?? null, households: home.households ?? null,
       ...(home.personLinks && Object.keys(home.personLinks).length > 0 && { person_links: home.personLinks }),
       // As for trips: only an uploaded or removed photo, never a device-local file: URI.
       ...((home.photoUri === null || isUploadedUrl(home.photoUri)) && { photo_url: home.photoUri }),
