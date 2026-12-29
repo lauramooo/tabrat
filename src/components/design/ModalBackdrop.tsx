@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Dimensions, Keyboard, LayoutAnimation, Platform, Pressable, StyleSheet, TextInput, type StyleProp, type ViewStyle } from 'react-native';
+import { Dimensions, Keyboard, LayoutAnimation, Animated, Platform, Pressable, StyleSheet, TextInput, type StyleProp, type ViewStyle } from 'react-native';
 import { FIELD_HELPER_ROOM, KEYBOARD_CLEARANCE } from '@/utils/keyboard';
 import { CopiedToastHost } from './CopiedToast';
+import { Dim } from './Dim';
 
 // The dimmed, tap-to-dismiss layer behind every pop-up card. The card is centered; while the keyboard
 // is open it is lifted only as far as it takes to keep the focused field (and a helper line under it)
@@ -9,8 +10,10 @@ import { CopiedToastHost } from './CopiedToast';
 // The lift is never more than clears the keyboard, so cards should cap their height (maxHeight:
 // '100%') and let their inner KeyboardAwareScrollView shrink so a tall card still fits. Every modal —
 // CenteredModal and the few hand-built ones — goes through this so pop-ups all behave the same.
-export function ModalBackdrop({ style, onPress, children, lift = true }: {
+export function ModalBackdrop({ style, onPress, children, lift = true, dim }: {
   style?: StyleProp<ViewStyle>; onPress: () => void; children: React.ReactNode;
+  /** Darkens the page behind (`Dim`): true for a dim that comes with the Modal, or an Animated value to fade it with a sheet's rise. */
+  dim?: boolean | Animated.Value | Animated.AnimatedInterpolation<number>;
   /** False for a sheet: it reaches down behind the keyboard itself (see `sheetBottomPad`), not lifted above it. */
   lift?: boolean;
 }) {
@@ -68,6 +71,7 @@ export function ModalBackdrop({ style, onPress, children, lift = true }: {
 
   return (
     <Pressable style={[style, lift && pad > 0 && { paddingBottom: (typeof basePad === 'number' ? basePad : 0) + pad }]} onPress={onPress}>
+      {dim != null && dim !== false && <Dim opacity={dim === true ? undefined : dim} />}
       <CopiedToastHost>{children}</CopiedToastHost>
     </Pressable>
   );

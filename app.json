@@ -53,6 +53,12 @@
         }
       ],
       [
+        "expo-contacts",
+        {
+          "contactsPermission": "Tab Rat searches your contacts so you can add them as rats."
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "Tab Rat uses your camera to photograph receipts, take profile and trip pictures, and scan rat codes.",

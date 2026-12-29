@@ -8,6 +8,7 @@ import { currencyLabel } from '@/utils/calculator';
 import { Type } from '@/constants/typography';
 import { Dropdown } from './Dropdown';
 import { DropdownRow } from './DropdownRow';
+import { useSwipeBlock } from './ModalGrabber';
 import { SearchInput } from './SearchInput';
 import { Text, type TextInput } from './Text';
 
@@ -92,15 +93,17 @@ export function CurrencyField({ selected, onToggle, outlined, single }: Selectio
   );
 }
 
-/** The same picker with its list always open, for the Account and onboarding pop-ups. */
+/** The same picker with its list always open, for Settings' Default currency sheet. */
 export function CurrencyPickerList({ selected, onToggle }: Selection) {
   const [search, setSearch] = useState('');
+  // A list to scroll: a swipe down on it never closes the sheet it's in.
+  const swipe = useSwipeBlock(true);
   return (
     <>
       <View style={s.popupSearch}>
         <CurrencySearch selected={selected} value={search} onChangeText={setSearch} />
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 260 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 260 }} onTouchStart={swipe.onTouchStart}>
         <CurrencyRows search={search} selected={selected} onToggle={onToggle} />
       </ScrollView>
     </>
@@ -108,7 +111,8 @@ export function CurrencyPickerList({ selected, onToggle }: Selection) {
 }
 
 const s = StyleSheet.create({
-  popupSearch: { paddingHorizontal: 14, paddingBottom: Spacing.sm },
+  // As wide as the rows under it: the sheet's own padding is the only inset.
+  popupSearch: { paddingBottom: Spacing.sm },
   rowText: { ...Type.bodySmall, color: C.text },
   rowCode: { fontFamily: Type.cardTitle.fontFamily },
   // Lines up with the field's own text: its 14 padding plus the 1.5 stroke.

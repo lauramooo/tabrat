@@ -4,7 +4,7 @@ import { RectButton } from 'react-native-gesture-handler';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 
-const STROKE_WIDTH = 2;
+export const STROKE_WIDTH = 2;
 
 export function Card({
   padding = Spacing.md, radius = Radius.sm, row = true, style, children,

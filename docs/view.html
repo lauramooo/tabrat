@@ -46,7 +46,7 @@
 <script>
   // The view-only page a Tab Rat share link opens (src/lib/sync.ts shareLinkUrl, migration 0035): anyone with the
   // link sees a trip's, home's or bill's expenses and who owes who — names and amounts only — and can say they paid,
-  // which waits for the person paid to confirm it in the app. Who owes who is worked out the way the app does it
+  // which counts at once (the person paid gets a heads-up in the app). Who owes who is worked out the way the app does it
   // (src/utils/calculator.ts calculateTripSettlement, toSettlementTabs; useSettleUp.ts statusPayments) so the two match.
   var SUPABASE = 'https://szkdskfwjdrdykqfveza.supabase.co';
   // The project's publishable key: public by design; what it can reach is limited by the database's own rules.
@@ -162,22 +162,22 @@
   function render() {
     var d = data, cur = d.currency, html = '';
     var expenses = d.expenses || [];
-    var payments = (d.payments || []).filter(function (p) { return !p.pending; });
-    var pending = (d.payments || []).filter(function (p) { return p.pending; });
+    // Every payment counts as soon as it's recorded, as in the app (one said here too).
+    var payments = d.payments || [];
     var monthLabel = '';
-    if (d.kind === 'home') {
-      // A home settles month by month, as in the app.
+    // An ongoing group lists its expenses month by month, as in the app; who owes who is every month at once
+    // (what's unpaid carries over), so only the list is filtered.
+    var monthly = d.kind === 'home';
+    var shown = expenses;
+    if (monthly) {
       var now = new Date(), view = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
       var inMonth = function (dt) { return dt.getFullYear() === view.getFullYear() && dt.getMonth() === view.getMonth(); };
-      expenses = expenses.filter(function (e) { return inMonth(dayOf(e)); });
-      payments = payments.filter(function (p) { return inMonth(new Date(p.date)); });
+      shown = expenses.filter(function (e) { return inMonth(dayOf(e)); });
       monthLabel = view.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     }
     html += '<h1>' + esc(d.name || 'Tab Rat') + '</h1>';
-    html += '<p class="muted">' + (d.kind === 'trip' ? 'Trip' : d.kind === 'home' ? 'Home' : 'Bill') + ' · ' + esc((d.people || []).join(', ')) + '</p>';
-    if (d.kind === 'home') {
-      html += '<div class="month"><button class="btn secondary" id="prev">‹</button><b>' + esc(monthLabel) + '</b><button class="btn secondary" id="next"' + (monthOffset >= 0 ? ' disabled' : '') + '>›</button></div>';
-    }
+    var kindLabel = { trip: 'Trip', home: 'Home', couple: 'Couple', event: 'Event', other: 'Group' }[d.group_kind || d.kind] || 'Tab';
+    html += '<p class="muted">' + kindLabel + ' · ' + esc((d.people || []).join(', ')) + '</p>';
 
     if (d.kind === 'bill') {
       var e = expenses[0] || {};
@@ -187,7 +187,7 @@
         var fp = (e.full_people || []).find(function (x) { return x.name === a.name; });
         var st = fp && statuses.find(function (s) { return s.personId === fp.id; });
         var isPayer = a.name === e.paid_by_name;
-        var tag = isPayer ? 'paid the bill' : st && st.paid ? 'settled' : st && st.amountPaid > 0 ? money(st.amountPaid, cur) + ' paid so far' : 'owes ' + esc(e.paid_by_name || 'the payer');
+        var tag = isPayer ? 'paid the tab' : st && st.paid ? 'settled' : st && st.amountPaid > 0 ? money(st.amountPaid, cur) + ' paid so far' : 'owes ' + esc(e.paid_by_name || 'the payer');
         html += '<div class="card row"><span><b>' + esc(a.name) + '</b><br><span class="muted">' + tag + '</span></span><span class="amt">' + money(a.amount, e.currency || cur) + '</span></div>';
       });
       if ((e.items || []).length) {
@@ -225,13 +225,12 @@
       });
     });
     if (!any) html += '<div class="notice">All settled up.</div>';
-    pending.forEach(function (p) {
-      html += '<p class="muted">' + esc(p.from) + ' says they paid ' + esc(p.to) + ' ' + money(p.amount, cur) + ' — waiting for ' + esc(p.to) + ' to confirm.</p>';
-    });
 
     html += '<h2>Expenses</h2>';
-    if (!expenses.length) html += '<p class="muted">No expenses yet.</p>';
-    expenses.slice().sort(function (a, b) { return dayOf(b) - dayOf(a); }).forEach(function (e) {
+    // The month picker steps through the list only.
+    if (monthly) html += '<div class="month"><button class="btn secondary" id="prev">‹</button><b>' + esc(monthLabel) + '</b><button class="btn secondary" id="next"' + (monthOffset >= 0 ? ' disabled' : '') + '>›</button></div>';
+    if (!shown.length) html += '<p class="muted">' + (monthly ? 'No expenses this month.' : 'No expenses yet.') + '</p>';
+    shown.slice().sort(function (a, b) { return dayOf(b) - dayOf(a); }).forEach(function (e) {
       var payer = entriesOf(e).map(function (x) { return x.paidByName; }).filter(Boolean).join(' & ') || 'No payer yet';
       html += '<details class="card"><summary class="row"><span><b>' + esc(e.name || e.category || 'Expense') + '</b><br><span class="muted">' + esc(payer) + ' paid · ' + fmtDay(dayOf(e)) + '</span></span><span class="amt">' + money(e.total, e.currency || cur) + '</span></summary>';
       html += '<ul class="shares">' + (e.person_amounts || []).map(function (a) { return '<li><span>' + esc(a.name) + '</span><span>' + money(a.amount, e.currency || cur) + '</span></li>'; }).join('') + '</ul>';
@@ -248,7 +247,7 @@
       });
     }
 
-    // "I paid": recorded as waiting, counted once the person paid confirms it in the app.
+    // "I paid": counts at once; the person paid gets a heads-up in the app and can say it never reached them.
     var people = d.people || [];
     if (people.length > 1) {
       var opts = people.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('');
@@ -257,7 +256,7 @@
         '<label>I paid<select name="to">' + people.slice(1).concat(people.slice(0, 1)).map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
         '<label>How much (' + esc(cur) + ')<input name="amount" inputmode="decimal" placeholder="0.00" required></label>' +
         '<button class="btn" type="submit">Tell them I paid</button>' +
-        '<span class="muted" id="paidNote">They’ll confirm it in Tab Rat before it counts.</span></form>';
+        '<span class="muted" id="paidNote">Tab Rat doesn’t transfer money, it just keeps track.</span></form>';
     }
     html += footer();
     app.innerHTML = html;
@@ -275,13 +274,13 @@
       btn.disabled = true;
       rpc('guest_mark_paid', { p_token: token, p_from: f.get('from'), p_to: f.get('to'), p_amount: amount })
         .then(function () { return load(); })
-        .then(function () { var n = document.getElementById('paidNote'); if (n) n.textContent = 'Sent. ' + f.get('to') + ' will confirm it in Tab Rat.'; })
+        .then(function () { var n = document.getElementById('paidNote'); if (n) n.textContent = 'Done. ' + f.get('to') + ' will see it in Tab Rat.'; })
         .catch(function (e) { note.textContent = e.message; btn.disabled = false; });
     };
   }
 
   function footer() {
-    return '<div class="app"><p class="muted">Shared from Tab Rat, the bill-splitting app. Names and amounts only.</p></div>';
+    return '<div class="app"><p class="muted">Shared from Tab Rat, the tab-splitting app. Names and amounts only.</p></div>';
   }
 
   function load() {

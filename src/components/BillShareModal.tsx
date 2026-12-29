@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo } from 'react';
 import { Animated, Modal, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/Avatar';
-import { Button, PayChips, ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetCardStyle, useSheetRise, Divider, CountBadge, LeaderDots, ReceiptLines, type ReceiptLineData, ReceiptSection, ReceiptTotal, ShareCardHeader, ShareImageModal, shareCardStyles, TotalsRow, TotalsTotal, PayRows, RatRule, ReceiptPersonHead, SplitWithTabRat, StatusBox, usePayTargets } from '@/components/design';
+import { Button, PayChips, ModalBackdrop, ModalHeaderRow, SwipeToClose, sheetCardStyle, useSheetRise, Divider, CountBadge, LeaderDots, ReceiptLines, type ReceiptLineData, ReceiptSection, ReceiptTotal, ShareCardHeader, ShareImageModal, shareCardStyles, TotalsRow, TotalsTotal, PayRows, RatRule, ReceiptPersonHead, SplitWithTabRat, StatusBox, usePayTargets } from '@/components/design';
 import { receiptLineStyles } from '@/components/design/Statement';
 import { SendIcon } from '@/components/FigmaIcons';
 import { QR_CARD_WIDTH, QrCard, TabCodeRow, useSendText } from '@/components/ShareCodeModal';
@@ -19,6 +19,7 @@ import { groupAlike, itemDetailLabels, personLines, unitCount } from '@/utils/it
 import { generateJoinCode, joinInviteMessage, joinLink } from '@/utils/joinCode';
 import { prettyHandle } from '@/utils/payMethods';
 import { andList, sameName, useMyName } from '@/utils/sortPeople';
+import { Dim } from '@/components/design/Dim';
 
 // A person's split with any gift applied: `total` is what they actually pay, `giftDelta` how far
 // that is from their own items (negative when treated, positive when covering someone).
@@ -224,7 +225,7 @@ function ItemisedShare({ split }: { split: BillSplit }) {
  * with where that leaves them. The bubble is the rat's own — their photo if they've set one,
  * otherwise their initials — where a whole group's receipt carries the group's picture instead.
  */
-function usePersonBill({ split, index, restaurantName, date, payers = [], billTotal, joinCode, afterHeader, owedFromRats, settled, owedNow, paidOn, bubbles, settledAmount, paidSoFar = 0 }: {
+export function usePersonBill({ split, index, restaurantName, date, payers = [], billTotal, joinCode, afterHeader, owedFromRats, settled, owedNow, paidOn, bubbles, settledAmount, paidSoFar = 0 }: {
   split: BillSplit; index: number; restaurantName?: string; date?: string;
   /** Who covered the bill and how much each put in (one entry when one rat paid it all). */
   payers?: { name: string; amount: number }[];
@@ -462,7 +463,7 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
       {mode === 'full' && even ? (
         <>
           <Divider style={[st.divider, { marginTop: 12 }]} />
-          <WholeBillLines title="The bill" />
+          <WholeBillLines title="The tab" />
           <DivideLine n={evenDivisor(people, coveredPeople, coveredBy).n} />
         </>
       ) : splits.length > 1 && (
@@ -470,7 +471,7 @@ export function ShareCardContent({ splits, total, restaurantName, date, mode, jo
           {mode === 'full'
             ? <RatRule style={{ marginTop: 10, marginBottom: 0 }} />
             : <Divider style={[receiptLineStyles.divider, { marginTop: 12 }]} />}
-          <TotalsTotal mono label={mode === 'full' ? 'Bill total' : 'Total'} amount={total} />
+          <TotalsTotal mono label={mode === 'full' ? 'Tab total' : 'Total'} amount={total} />
         </>
       )}
       {/* What's come back to the payer, taken off as on a rat's own receipt. */}
@@ -497,7 +498,7 @@ export function useBillShareText() {
 
 // Plain-text version of the share card — the fallback when the image can't be made.
 function splitsAsText(splits: BillSplit[], total: number, mode: ShareMode, extraCharges: ExtraCharge[], even: EvenBill | null, restaurantName?: string, date?: string) {
-  const header = [restaurantName || 'Bill summary', date ? fmtDate(date) || date : ''].filter(Boolean).join(' — ');
+  const header = [restaurantName || 'Tab summary', date ? fmtDate(date) || date : ''].filter(Boolean).join(' — ');
   const names = splits.map((s) => `${s.person.name}: ${noItems(s) ? 'no items' : fmt(s.total)}`);
   const bases = rateBases(useSplitStore.getState().items, extraCharges);
   // Split equally, the text reads the way the card does: who pays what, then the bill once.
@@ -505,8 +506,8 @@ function splitsAsText(splits: BillSplit[], total: number, mode: ShareMode, extra
     const items = even.items.map((i) => `  • ${i.name} ${fmt(i.price)}`);
     const charges = chargeLines(even.tax, even.tip, extraCharges, 1, bases).map((l) => `  • ${l.label} ${fmt(l.amount)}`);
     return [
-      header, '', ...names, '', 'The bill', ...items, ...charges,
-      `Bill total: ${fmt(even.total)}`, `÷ ${even.n} people`,
+      header, '', ...names, '', 'The tab', ...items, ...charges,
+      `Tab total: ${fmt(even.total)}`, `÷ ${even.n} people`,
       ...(splits.length === 1 ? ['', `Total: ${fmt(total)}`] : []),
     ].join('\n');
   }
@@ -566,8 +567,8 @@ export function BillShareModal({ personId, initialKey, onClose }: { personId?: s
   return (
     <ShareImageModal
       initialKey={initialKey}
-      title={onePerson ? 'Share receipt' : 'Share bill'}
-      fileName={onePerson ? `${splits[0].person.name}-receipt.png` : 'bill-summary.png'}
+      title={onePerson ? 'Share receipt' : 'Share tab'}
+      fileName={onePerson ? `${splits[0].person.name}-receipt.png` : 'tab-summary.png'}
       onClose={onClose}
       variants={modes.map((m) => ({
         key: m,
@@ -604,24 +605,27 @@ export function BillInviteSheet({ onClose }: { onClose: () => void }) {
     <Modal visible transparent animationType="none" onRequestClose={dismiss}>
       <ModalBackdrop style={st.sheetBackdrop} onPress={() => {}}>
         <Pressable style={StyleSheet.absoluteFill} onPress={dismiss}>
-          <Animated.View style={[StyleSheet.absoluteFill, st.dim, { opacity: enter }]} />
+          <Dim opacity={enter} />
         </Pressable>
         <Animated.View style={{ width: '100%', transform: [{ translateY: rise }] }} pointerEvents="box-none">
-          <View style={[sheetCardStyle, { paddingBottom: insets.bottom + Spacing.xl, maxHeight: win.height - insets.top - Spacing.md }]}>
-            <ModalHeaderRow title={<Text style={modalTitleStyle} numberOfLines={1}>{`Invite to ${groupName ?? (restaurantName || 'tab')}`}</Text>} onClose={dismiss} />
-            {!!code && (
-              <View style={st.others}>
-                {/* The code to scan, up front; the code to type and the link to send sit under it. */}
-                <View style={st.qrGroup}>
-                  <QrCard value={joinLink(code)} outlined />
+          <SwipeToClose>
+            <View style={[sheetCardStyle, { paddingBottom: insets.bottom + Spacing.xl, maxHeight: win.height - insets.top - Spacing.md }]}>
+              {/* A QR code pop-up, like Profile: the bar to swipe it down by, no title. */}
+              <ModalHeaderRow onClose={dismiss} />
+              {!!code && (
+                <View style={st.others}>
+                  {/* The code to scan, up front; the code to type and the link to send sit under it. */}
+                  <View style={st.qrGroup}>
+                    <QrCard value={joinLink(code)} outlined />
+                  </View>
+                  <View style={st.codeWidth}><TabCodeRow code={code} large /></View>
+                  <View style={st.shareRow}>
+                    {ways ?? <Button variant="primary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />} onPress={() => send(joinInviteMessage(kind, code, groupName ?? (restaurantName || undefined)))} />}
+                  </View>
                 </View>
-                <View style={st.codeWidth}><TabCodeRow code={code} large /></View>
-                <View style={st.shareRow}>
-                  {ways ?? <Button variant="primary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />} onPress={() => send(joinInviteMessage(kind, code, groupName ?? (restaurantName || undefined)))} />}
-                </View>
-              </View>
-            )}
-          </View>
+              )}
+            </View>
+          </SwipeToClose>
         </Animated.View>
       </ModalBackdrop>
     </Modal>
@@ -636,7 +640,6 @@ const st = StyleSheet.create({
   settledText: { color: C.textDim },
   settledName: { color: C.textDim, textDecorationLine: 'line-through' },
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },
-  dim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   others: { gap: Spacing.md, paddingTop: Spacing.md },
   ways: { flexDirection: 'row', gap: Spacing.sm },
   way: { flex: 1, alignItems: 'center' },

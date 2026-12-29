@@ -14,6 +14,7 @@ Covers the code where being quietly wrong costs money:
 - the scan function's reading rules (`receipt`: `supabase/functions/read-receipt/receipt.ts`, the
   same file that's deployed) — what a line comes to, whether a receipt adds up, when two readings
   count as agreeing
+- who owes who and how a total splits (`settlement`, `splits`), and the CSV export (`exportCsv`)
 
 Everything else is still checked by hand. Whether the scanner reads real receipts right is a
 different question, answered by `tools/scan-eval/` (it costs money to run, so it isn't part of this).
@@ -27,8 +28,8 @@ TypeScript types natively, so the real `src/**/*.ts` modules load directly.
 
 - resolves the `@/` alias to `src/`, the way `tsconfig.json` does
 - swaps the few React-Native-only modules for the fakes in `stubs/` — `react-native`,
-  AsyncStorage, the Supabase client, `src/app/settings.tsx` (a screen, imported only for its
-  storage helpers), and the two fire-and-forget extras a pull triggers
+  AsyncStorage, the Supabase client, `src/utils/profileStorage.ts` (the profile
+  values kept on the phone), and the two fire-and-forget extras a pull triggers
 
 Nothing else is stubbed. The outbox, the pull, and the Zustand store under test are the real ones.
 
@@ -41,6 +42,9 @@ would type-check the fakes against the real module signatures and fail.
 |---|---|
 | `outbox.test.mjs` | the queue in `src/lib/outbox.ts` — a write is queued until the server takes it, repeat edits collapse to the newest, one row's failure can't stall another, and a row still queued is never overwritten by a pull |
 | `pull.test.mjs` | `pullRemoteStateAndReplace` against the real store — the server replaces local state, *except* for work this device hasn't uploaded yet |
+| `settlement.test.mjs` | who owes who, simplified and pair by pair, an overpayment flipping the debt, and an "I paid" from the web link counting only once a member confirms it |
+| `splits.test.mjs` | equal splits to the cent (odd cents to the payer first), percent and shares splits adding up to the total, and edit history (`src/utils/revisions.ts`), including catching an edit that reopens a settled balance |
+| `exportCsv.test.mjs` | the CSV export: each person's share, only counted payments, and cells that a spreadsheet can't run as a formula |
 
 ## The stubs
 

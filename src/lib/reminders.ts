@@ -32,6 +32,26 @@ export async function requestPayInfo(to: { userId: string; name: string; amount:
   useSplitStore.getState().logActivity({
     id: `payinfo:${to.itemId}:${to.name}:${new Date().toDateString()}`, kind: 'payment', tier: 'self', target: activityTarget(kind, to.itemId),
     text: `You asked ${to.name} how they like to be paid for ${to.itemName}`,
+    title: `You asked ${to.name} how to pay them`, sub: to.itemName, amount: to.amount, currency,
+  });
+}
+
+/** Today's ask on your own Activity page — while it's there, asking that rat again today is held back (the server allows one a day). */
+export const askedPayAppId = (userId: string) => `askpay:${userId}:${new Date().toDateString()}`;
+
+/**
+ * Ask how to pay on a rat's page (when they have no pay app): a notification on their Activity page saying you'd like to know how to pay them,
+ * opening Settings → Money. Not about any bill (kind 'rat'). Logged on yours. Throws if it didn't send.
+ */
+export async function askForPayApp(to: { userId: string; name: string }, myName: string) {
+  const { error } = await supabase.from('reminders').insert({
+    to_user: to.userId, kind: 'rat', item_id: syncUserId, item_name: 'Your pay app',
+    from_name: myName, amount: 0, currency: useSplitStore.getState().defaultCurrency, about: 'pay_info',
+  });
+  if (error) throw error;
+  useSplitStore.getState().logActivity({
+    id: askedPayAppId(to.userId), kind: 'payment', tier: 'self',
+    text: `You asked ${to.name} to add a payment app`, title: `You asked ${to.name} for their pay app`, sub: 'So you know how to pay them',
   });
 }
 
@@ -45,6 +65,7 @@ function logReminded(d: MyDebt) {
   useSplitStore.getState().logActivity({
     id: remindedId(d), kind: 'payment', tier: 'self', target: activityTarget(d.kind, d.itemId),
     text: `You reminded ${d.debt.from} to settle ${fmt(d.debt.amount, d.currency)} for ${d.itemName}`,
+    title: `You nudged ${d.debt.from}`, sub: d.itemName, amount: d.debt.amount, currency: d.currency,
   });
 }
 
@@ -59,13 +80,31 @@ export async function pullReminders() {
   for (const r of data ?? []) {
     // Linked on a trip or home but not joined to it: there's no page to open.
     const joined = (r.kind === 'trip' ? trips : r.kind === 'home' ? homes : []).some((g) => g.id === r.item_id);
+    if (r.kind === 'rat') {
+      logActivity({
+        id: `rem:${r.id}`, kind: 'payment', tier: 'involves', target: { type: 'payApps' }, who: r.from_name,
+        text: `${r.from_name} asked you to add a payment app, so they know how to pay you`,
+        title: `${r.from_name} asked for your pay app`, sub: 'Add one in Settings → Money',
+      });
+      continue;
+    }
     logActivity({
       id: `rem:${r.id}`, kind: 'payment', tier: 'involves', target: joined ? activityTarget(r.kind, r.item_id) : undefined,
       text: r.about === 'invite'
         ? `${r.from_name} added you to ${r.item_name}`
         : r.about === 'pay_info'
-        ? `${r.from_name} asked how you like to be paid for ${r.item_name} (${fmt(r.amount, r.currency)}) — add it under Account → pay preferences`
+        ? `${r.from_name} asked how you like to be paid for ${r.item_name} (${fmt(r.amount, r.currency)}) — add it in Settings → Money`
+        : r.about === 'auto'
+        ? `A friendly nudge from Tab Rat: ${fmt(r.amount, r.currency)} to ${r.from_name} for ${r.item_name}, whenever you can`
         : `${r.from_name} reminded you to settle ${fmt(r.amount, r.currency)} for ${r.item_name}`,
+      who: r.from_name,
+      ...(r.about === 'invite'
+        ? { title: `${r.from_name} added you to ${r.kind === 'trip' ? 'a trip' : r.kind === 'home' ? 'a home' : 'a tab'}`, sub: r.item_name, amount: r.amount ?? undefined, currency: r.currency }
+        : r.about === 'pay_info'
+        ? { title: `${r.from_name} asked how to pay you`, sub: r.item_name, amount: r.amount, currency: r.currency }
+        : r.about === 'auto'
+        ? { title: 'A friendly nudge from Tab Rat', sub: `You owe ${r.from_name} ${fmt(r.amount, r.currency)}`, settle: true }
+        : { title: `${r.from_name} nudged you`, sub: `You owe ${fmt(r.amount, r.currency)}`, settle: true }),
     });
   }
 }

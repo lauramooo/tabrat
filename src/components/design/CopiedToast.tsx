@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { CopiedIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Radius } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
@@ -18,14 +17,12 @@ const ShowToast = createContext<(toast: Toast) => void>(() => {});
 /** Shows a black chip with this message at the bottom for a moment. */
 export const useShowToast = () => useContext(ShowToast);
 
-/** Call after putting something on the clipboard: shows "Copied!" at the bottom for a moment. */
-export function useShowCopied() {
-  const show = useShowToast();
-  return () => show({ message: 'Copied!', Icon: CopiedIcon });
-}
-
 /** Where that chip appears: the bottom of whatever view holds this. Every pop-up's backdrop has one. */
-export function CopiedToastHost({ children }: { children: React.ReactNode }) {
+export function CopiedToastHost({ children, bottom }: {
+  children: React.ReactNode;
+  /** How far up from the bottom, when something sits there (the tab bar on a tab's page). */
+  bottom?: number;
+}) {
   const [toast, setToast] = useState<Toast | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -38,7 +35,7 @@ export function CopiedToastHost({ children }: { children: React.ReactNode }) {
     <ShowToast.Provider value={show}>
       {children}
       {toast && (
-        <View pointerEvents={toast.action ? 'box-none' : 'none'} style={s.wrap}>
+        <View pointerEvents={toast.action ? 'box-none' : 'none'} style={[s.wrap, bottom != null && { bottom }]}>
           <View style={s.chip} accessibilityLiveRegion="polite">
             {toast.Icon && <toast.Icon color={C.bg} size={15} />}
             {!!toast.message && <Text style={s.text} numberOfLines={1}>{toast.message}</Text>}

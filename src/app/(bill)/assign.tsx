@@ -103,7 +103,7 @@ export default function AssignScreen() {
   };
 
   const handleSplit = () => {
-    if (people.length < 2) { errorHaptic(); setError('Add at least 2 rats to split the bill.'); return; }
+    if (people.length < 2) { errorHaptic(); setError('Add at least 2 rats to split the tab.'); return; }
     if (unassignedCount > 0) {
       errorHaptic();
       setError(null);
@@ -294,5 +294,5 @@ const styles = StyleSheet.create({
   chipSep: { width: 1, alignSelf: 'stretch', backgroundColor: 'rgba(0,0,0,0.12)', marginHorizontal: 2 },
   splitNote: { ...Type.cardDesc, color: C.textSub, marginTop: HELPER_GAP - 10 },
 
-  errorText: { color: C.error, ...Type.cardDesc, textAlign: 'left', alignSelf: 'stretch' },
+  errorText: { color: C.errorText, ...Type.cardDesc, textAlign: 'left', alignSelf: 'stretch' },
 });

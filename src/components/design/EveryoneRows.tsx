@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { RatBubbles } from '@/components/RatBubbles';
+import { RatBubbleSection, RatBubbles } from '@/components/RatBubbles';
 import { PressBtn } from '@/components/PressBtn';
 import { SendIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
@@ -10,15 +10,17 @@ import { type LedgerLine, type PersonReceipt, type Settlement } from '@/utils/ca
 import { selectionHaptic } from '@/utils/haptics';
 import { EveryoneReceiptContent, everyoneReceiptText, PayChips, PersonReceiptContent, usePayTargets } from './Receipts';
 import { ReceiptFrame, ShareImageModal } from './ShareImageModal';
+import type { GroupKind } from '@/types';
 
 /**
  * A trip or home Balance tab's BALANCES section, set like a bill's Split tab: the rats side by side (All first), and
  * under them the receipt of the one picked — everyone's, or their own statement with, under it, chips to copy where to pay. Settling is the page's footer. A plane icon shares the rats summary. One canonical version, so trips and homes stay identical.
  */
-export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people, myName, currency, receipts, ledgerOf, settlement, about }: {
+export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people, myName, currency, receipts, ledgerOf, settlement, about, onOpenExpense }: {
   /** Draws a section heading the way this screen draws its other ones. */
   heading: (text: string) => React.ReactNode;
-  kind: 'Trip' | 'Home';
+  /** What the group is (its receipt's picture). */
+  kind: GroupKind;
   /** The trip or home's cover photo, shown on the shared summary. */
   photoUri?: string | null;
   /** The trip or home's name, and its dates or month — the heading on the shared image. */
@@ -36,6 +38,8 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
   settlement: Settlement[];
   /** The trip or home itself, for asking a payee how they like to be paid. */
   about: { kind: 'trip' | 'home'; id: string; name: string };
+  /** Opens an expense from a line of a rat's statement (settle-up payments aren't expenses, so they don't open). */
+  onOpenExpense?: (expenseId: string) => void;
 }) {
   const [sharing, setSharing] = useState(false);
   // Whose receipt is on show: a rat's name, or '' for all rats.
@@ -47,15 +51,14 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
 
   return (
     <View style={s.list}>
-      <View style={s.header}>
-        {heading('BALANCES')}
+      <RatBubbleSection heading={heading('BALANCES')} right={(
         <PressBtn onPress={() => { selectionHaptic(); setSharing(true); }} hitSlop={10} activeOpacity={0.6} noShadow
           accessibilityLabel="Share the balances summary">
           <SendIcon color={C.text} size={18} />
         </PressBtn>
-      </View>
-
-      <RatBubbles names={people.map((p, i) => ({ id: p, name: p, index: i }))} scope={scope} onPick={setPicked} myName={myName} />
+      )}>
+        <RatBubbles names={people.map((p, i) => ({ id: p, name: p, index: i }))} scope={scope} onPick={setPicked} myName={myName} />
+      </RatBubbleSection>
 
       <View style={s.receipt}>
         <ReceiptFrame fluid>
@@ -63,6 +66,8 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
             <PersonReceiptContent
               person={scope} index={ratIndex} people={people} receipt={receipts[scope]} ledger={ledgerOf(scope)} currency={currency}
               title={title} subtitle={subtitle}
+              canPressLine={(l) => !!(l.id && onOpenExpense)}
+              onPressLine={(l) => { if (l.id) onOpenExpense?.(l.id); }}
             />
           ) : (
             <EveryoneReceiptContent kind={kind} photoUri={photoUri} people={people} receipts={receipts} settlements={settlement} currency={currency} title={title} subtitle={subtitle} />
@@ -91,7 +96,6 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
 
 const s = StyleSheet.create({
   list: { gap: Spacing.sm },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
   // A receipt is a slip, not a page: the same width as the bill's.
   receipt: { width: '100%', maxWidth: 360, alignSelf: 'center', gap: Spacing.md },
 });

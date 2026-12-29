@@ -27,8 +27,8 @@ export interface PaymentStatus {
   paidAt?: string;
 }
 
-// A settle-up payment recorded in a trip or home ("mark as paid"). One the payer records waits
-// for the person being paid to confirm it; one the person being paid records is final.
+// A settle-up payment recorded in a trip or home ("mark as paid"). It counts as soon as it's recorded, whoever
+// records it; one someone else records to you shows as a notice you can answer "I didn't get it" (`usePaymentNotices`).
 export interface SettlePayment {
   id: string;
   from: string;
@@ -36,7 +36,27 @@ export interface SettlePayment {
   amount: number;
   date: string;
   recordedBy?: string;   // name of who marked it; unset on payments from before confirmations
-  confirmed?: boolean;   // false = waiting for `to` to confirm; unset counts as confirmed
+  confirmed?: boolean;   // old: false once meant waiting for `to` to confirm; it counts either way now
+  /** How it was settled when not through a pay app: handed over in cash, sorted some other way, or let go
+   *  by the person owed (a write-off — clears the debt like a payment, and tells nobody). Unset = paid. */
+  method?: PaymentMethod;
+  /** Said to be paid by someone on the view-only web link. Counts at once, like any payment, and the person paid gets a notice. */
+  viaLink?: boolean;
+}
+export type PaymentMethod = 'cash' | 'other' | 'forgiven';
+
+/** One change to a saved expense, for its history: who, when, and what in plain words ("Total $84 → $92"). */
+export interface Revision {
+  at: string;        // ISO
+  by: string;        // the name of who changed it
+  changes: string[];
+}
+
+/** "I didn't have this": someone on an expense saying their share is wrong. Pauses nudges about it until resolved. */
+export interface Dispute {
+  name: string;      // who raised it
+  note?: string;
+  at: string;        // ISO
 }
 
 // Shared open/closed status for tabs and trips.
@@ -46,6 +66,8 @@ export interface Person {
   id: string;
   name: string;
   userId?: string;   // the real account this rat is; unset = guest
+  /** What you call them: shown in place of `name` on your own screens only (utils/nicknames.tsx). Never written into records. */
+  nickname?: string;
 }
 
 export interface ExtraCharge {
@@ -103,8 +125,19 @@ export interface PersonSplit {
   total: number;
 }
 
+/** What a group is, picked on Create a group (`src/utils/groupKinds.ts`). A trip row is one of the dated kinds and a
+ *  home row one of the ongoing ones, so the two money models stay as they are. */
+export type TripKind = 'trip' | 'event' | 'other';
+export type HomeKind = 'home' | 'couple' | 'other';
+export type GroupKind = TripKind | HomeKind;
+/** How a new expense is split: each rat's weight by name (60 / 40, 1 / 1). Unset = equally. */
+export type DefaultSplit = Record<string, number>;
+
 export interface Trip {
   id: string;
+  /** Unset = 'trip'. */
+  kind?: TripKind;
+  defaultSplit?: DefaultSplit;
   name: string;
   emoji: string;
   startDate: string;
@@ -120,10 +153,18 @@ export interface Trip {
   personLinks?: Record<string, string>; // person name → account id; names not in here are guests
   photoUri?: string | null;    // shown on the trip's card in place of the plane; null = removed
   ownerId?: string;            // account that created it (from the server); unset = made on this device
+  /** A view-only web link anyone can open without the app (docs/view.html); unset = not shared. */
+  shareToken?: string;
 }
 
 export interface Home {
   id: string;
+  /** Unset = 'home'. */
+  kind?: HomeKind;
+  /** Per month, in `currency`. */
+  budget?: number;
+  groupBudget?: number;
+  defaultSplit?: DefaultSplit;
   name: string;
   emoji: string;
   members: string[];   // names of housemates
@@ -135,6 +176,8 @@ export interface Home {
   personLinks?: Record<string, string>; // member name → account id; names not in here are guests
   photoUri?: string | null;    // cover photo on its page; null = removed
   ownerId?: string;            // account that created it (from the server); unset = made on this device
+  /** A view-only web link anyone can open without the app (docs/view.html); unset = not shared. */
+  shareToken?: string;
 }
 
 export interface SplitRecord {
@@ -178,9 +221,15 @@ export interface SplitRecord {
   // collaborator. Trip/home expenses are shared via their trip's/home's own joinCode instead.
   joinCode?: string;
   ownerId?: string;                // account that created it (from the server); unset = made on this device
+  /** What's been changed since it was saved, oldest first (capped — see `withRevision`). */
+  revisions?: Revision[];
+  /** Open "I didn't have this" flags on it. */
+  disputes?: Dispute[];
+  /** A standalone bill's view-only web link; trip/home expenses go by their group's. */
+  shareToken?: string;
 }
 
-// One line in the Activity page (behind Home's bell). `involves` = somebody else did something
+// One line in the Activity tab. `involves` = somebody else did something
 // that touches you (shows a dot on the bell); `self` = you did it (never shows on the bell). Things
 // that need you to act, like a payment waiting for you to confirm, aren't stored: they're worked out
 // live from payments so they clear themselves the moment you act on them.
@@ -191,5 +240,18 @@ export interface ActivityItem {
   kind: ActivityKind;
   tier: 'involves' | 'self';
   text: string;
-  target?: { type: 'trip' | 'home' | 'rats'; id?: string };
+  /** `payApps`: Settings → Money, where a rat asked you to add a payment app. */
+  target?: { type: 'trip' | 'home' | 'rats' | 'payApps'; id?: string };
+  /** How the Activity tab sets the row (older entries have only `text`, shown as the title): */
+  title?: string;
+  /** The grey line under the title, before the date. */
+  sub?: string;
+  /** Whose bubble leads the row; none = the badge of what it's about. */
+  who?: string;
+  /** The money it's about, at the row's right; `incoming` puts a + on it. */
+  amount?: number;
+  currency?: string;
+  incoming?: boolean;
+  /** A nudge to you: a Settle up button in place of the amount. */
+  settle?: boolean;
 }

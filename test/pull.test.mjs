@@ -11,7 +11,7 @@ import { enqueue, flushOutbox, retryFailed, useSyncStore } from '@/lib/outbox';
 import { setSyncUserId } from '@/lib/syncSession';
 import { useSplitStore } from '@/store/useSplitStore';
 import { syncUpsertSplitRecord } from '@/lib/sync';
-import { getStorageItem, setStorageItem } from '@/app/settings';
+import { getStorageItem, setStorageItem } from '@/utils/profileStorage';
 
 const UID = 'user-1';
 const offline = () => respondWith(() => ({ error: { message: 'network request failed' } }));

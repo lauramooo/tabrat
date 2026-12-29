@@ -1,5 +1,6 @@
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, ViewStyle } from 'react-native';
 import { C } from '@/constants/colors';
+import { useSwipeBlock } from './ModalGrabber';
 
 export type DropdownPosition = { top?: number; bottom?: number; left?: number; right?: number; width?: number; minWidth?: number };
 
@@ -28,6 +29,8 @@ export function Dropdown({
    */
   mode?: 'modal' | 'inline';
 }) {
+  // Inside a pop-up, a swipe down on the list moves the list, never the card.
+  const swipe = useSwipeBlock(true);
   if (!visible || !position) return null;
 
   // keyboardShouldPersistTaps has to be set on every nested ScrollView, not just the screen's: without
@@ -44,6 +47,7 @@ export function Dropdown({
       // on the input (as keyboardShouldPersistTaps does on native) lets the row's press go through.
       <View
         style={[styles.card, styles.inlineCard, { marginTop: position.top ?? 0, maxHeight }, style]}
+        onTouchStart={swipe.onTouchStart}
         {...(Platform.OS === 'web' ? { onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault() } : {})}
       >
         {content}

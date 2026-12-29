@@ -34,3 +34,4 @@ export function BillCard({ bill, balance, closed, right, onPress, onLongPress }:
     />
   );
 }
+

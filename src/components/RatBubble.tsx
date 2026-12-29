@@ -1,4 +1,5 @@
 import { StyleSheet, View } from 'react-native';
+import { useNickname } from '@/utils/nicknames';
 import { Avatar } from '@/components/Avatar';
 import { PlusIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
@@ -21,13 +22,14 @@ const RING_OUT = RING_W + 2;
  * `emphasis` sets the name: `on` bold, `off` quiet, `plain` the normal weight. `faded` is for a suggestion who isn't on yet.
  * `caption` is a small line under the name ("you", "guest").
  */
-export function RatBubble({ name, index = 0, kind = 'rat', label, caption, reserveCaption, ring, checked, faded, emphasis = 'plain', onPress, accessibilityLabel }: {
+export function RatBubble({ name, index = 0, kind = 'rat', label, caption, reserveCaption, ring, checked, faded, emphasis = 'plain', onPress, onLongPress, accessibilityLabel }: {
   name?: string;
   index?: number;
   kind?: 'rat' | 'all' | 'invite';
   /** Under the circle, when it isn't the name (All, Invite). */
   label?: string;
-  caption?: string;
+  /** A word ("you") or, for a rat's standing, a chip (the Rats tab's Pinned). */
+  caption?: string | React.ReactNode;
   /** Keeps the caption's room when there's none, so a row of bubbles doesn't change height as captions come and go. */
   reserveCaption?: boolean;
   ring?: boolean;
@@ -35,11 +37,13 @@ export function RatBubble({ name, index = 0, kind = 'rat', label, caption, reser
   faded?: boolean;
   emphasis?: 'on' | 'off' | 'plain';
   onPress?: () => void;
+  onLongPress?: () => void;
   accessibilityLabel?: string;
 }) {
-  const text = label ?? name ?? '';
+  const nick = useNickname();
+  const text = label ?? nick(name ?? '');
   return (
-    <PressBtn style={[st.bubble, faded && st.faded]} onPress={onPress} activeOpacity={0.6} noShadow accessibilityLabel={accessibilityLabel}>
+    <PressBtn style={[st.bubble, faded && st.faded]} onPress={onPress} onLongPress={onLongPress} activeOpacity={0.6} noShadow accessibilityLabel={accessibilityLabel}>
       <View>
         {kind === 'all' && <View style={st.allCircle}><Text style={st.allText}>All</Text></View>}
         {kind === 'invite' && <View style={st.invite}><PlusIcon color={C.text} size={20} /></View>}
@@ -48,7 +52,9 @@ export function RatBubble({ name, index = 0, kind = 'rat', label, caption, reser
         {checked && <View pointerEvents="none" style={st.tick}><CheckMark /></View>}
       </View>
       <Text style={[st.name, emphasis === 'on' && st.nameOn, emphasis === 'off' && st.nameOff]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{text}</Text>
-      {!!caption ? <Text style={st.caption}>{caption}</Text> : reserveCaption ? <Text style={[st.caption, { opacity: 0 }]}> </Text> : null}
+      {typeof caption === 'string' && !!caption ? <Text style={st.caption}>{caption}</Text>
+        : caption && typeof caption !== 'string' ? <View style={st.captionChip}>{caption}</View>
+        : reserveCaption ? <Text style={[st.caption, { opacity: 0 }]}> </Text> : null}
     </PressBtn>
   );
 }
@@ -67,4 +73,6 @@ const st = StyleSheet.create({
   nameOn: { fontFamily: 'Poppins_900Black', color: C.text },
   nameOff: { color: C.textSub },
   caption: { ...Type.caption, color: C.textSub, marginTop: -9 },
+  // A chip in the caption's place: as wide as the bubble at most, its text shrinking to fit.
+  captionChip: { marginTop: -2, maxWidth: RAT_BUBBLE + 24 },
 });

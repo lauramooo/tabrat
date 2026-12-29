@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
-import { AppInput, Button, CenteredModal, FieldLabel, useShowCopied } from '@/components/design';
-import { CopiedIcon, CopyIcon, SendIcon } from '@/components/FigmaIcons';
+import { AppInput, Button, CenteredModal, CopiedTag, FieldLabel, useCopy } from '@/components/design';
+import { CopyIcon, SendIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
@@ -59,22 +58,16 @@ function bigFit(value: string) {
 
 /** A read-only field with its label above and a copy icon inside; tapping it copies `value`. The one look for a code to copy (tab code, username). */
 export function CopyField({ label, value, copyValue = value, accessibilityLabel, big }: { big?: boolean; label: string; value: string; copyValue?: string; accessibilityLabel?: string }) {
-  const [copied, setCopied] = useState(false);
-  const showCopied = useShowCopied();
-  const copy = async () => {
-    mediumHaptic();
-    await Clipboard.setStringAsync(copyValue);
-    setCopied(true);
-    showCopied();
-    setTimeout(() => setCopied(false), 2000);
-  };
+  const { copied, copy: copyText } = useCopy();
+  const copy = () => { void copyText(copyValue); };
   // Big: no field at all — the label and the code centred; tapping the code copies it.
   if (big) {
     return (
       <View style={s.bigWrap}>
         <View style={s.bigLabelRow}>
           <View style={s.bigLabelLine} />
-          <FieldLabel style={s.bigLabel}>{label}</FieldLabel>
+          {/* Copied, Copied! takes the label's place for a moment. */}
+          {copied ? <CopiedTag /> : <FieldLabel style={s.bigLabel}>{label}</FieldLabel>}
           <View style={s.bigLabelLine} />
         </View>
         <PressBtn onPress={copy} activeOpacity={0.6} accessibilityLabel={accessibilityLabel ?? `Copy ${label.toLowerCase()}`}>
@@ -91,7 +84,7 @@ export function CopyField({ label, value, copyValue = value, accessibilityLabel,
       <PressBtn onPress={copy} activeOpacity={0.6} accessibilityLabel={accessibilityLabel ?? `Copy ${label.toLowerCase()}`}>
         <View pointerEvents="none">
           <AppInput value={value} editable={false} style={s.largeText}
-            trailing={copied ? <CopiedIcon color={C.text} size={20} /> : <CopyIcon color={C.text} size={20} />} />
+            trailing={copied ? <CopiedTag /> : <CopyIcon color={C.text} size={20} />} />
         </View>
       </PressBtn>
     </View>
@@ -100,16 +93,9 @@ export function CopyField({ label, value, copyValue = value, accessibilityLabel,
 
 /** The tab code to join by, with a button that copies it — on every share pop-up. */
 export function TabCodeRow({ code, large }: { code: string; /** Under a QR code: a card with the words over a big code, the copy icon at the right. */ large?: boolean }) {
-  const [copied, setCopied] = useState(false);
-  const showCopied = useShowCopied();
-  const copy = async () => {
-    mediumHaptic();
-    await Clipboard.setStringAsync(code);
-    setCopied(true);
-    showCopied();
-    setTimeout(() => setCopied(false), 2000);
-  };
-  const icon = (size: number) => (copied ? <CopiedIcon color={C.text} size={size} /> : <CopyIcon color={C.text} size={size} />);
+  const { copied, copy: copyText } = useCopy();
+  const copy = () => { void copyText(code); };
+  const icon = (size: number) => (copied ? <CopiedTag /> : <CopyIcon color={C.text} size={size} />);
   if (large) return <CopyField label="TAB CODE" value={formatJoinCode(code)} copyValue={code} accessibilityLabel="Copy tab code" big />;
   return (
     <View style={s.codeRow}>

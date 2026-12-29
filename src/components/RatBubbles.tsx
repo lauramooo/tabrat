@@ -26,7 +26,7 @@ export function RatBubbles({ names, scope, onPick, myName }: {
 }) {
   const pick = (id: string) => { selectionHaptic(); onPick(id); };
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.scroll} contentContainerStyle={st.row}>
+    <RatBubbleRow>
       <View style={st.allWrap}>
         <RatBubble kind="all" label="All" reserveCaption ring={!scope} emphasis={!scope ? 'on' : 'off'} onPress={() => pick('')} />
         <View style={st.rule} />
@@ -39,11 +39,39 @@ export function RatBubbles({ names, scope, onPick, myName }: {
             reserveCaption caption={myName && sameName(n.name, myName) ? 'you' : undefined} />
         );
       })}
+    </RatBubbleRow>
+  );
+}
+
+/**
+ * The one row rat bubbles sit in, side by side and swiped sideways: a bill's and a group's rats (`RatBubbles`) and
+ * the Rats tab's Pinned. Out to the screen's edges (its parent keeps the page margin), the bubbles 4pt apart, with
+ * room above for the ring.
+ */
+export function RatBubbleRow({ children }: { children: React.ReactNode }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={st.scroll} contentContainerStyle={st.row}>
+      {children}
     </ScrollView>
   );
 }
 
+/**
+ * A heading over a row of rat bubbles — a tab's and a group's BALANCES, the Rats tab's Squeaky rats. The one place the
+ * gap between the heading and the bubbles is set, so it's the same everywhere. `right` sits at the heading's right
+ * (the group's share button); `children` is the row (`RatBubbles`, or a `RatBubbleRow` of bubbles).
+ */
+export function RatBubbleSection({ heading, right, children }: { heading: React.ReactNode; right?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <View>
+      <View style={st.head}>{heading}{right}</View>
+      {children}
+    </View>
+  );
+}
+
 const st = StyleSheet.create({
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Spacing.sm },
   scroll: { flexGrow: 0, flexShrink: 0, marginHorizontal: -Spacing.screen },
   // Room above for the ring, which sits outside the circle and would be cut off at the scroll's edge.
   row: { paddingHorizontal: Spacing.screen, paddingTop: BUBBLE_ROW_TOP, gap: 4 },

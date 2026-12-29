@@ -1,4 +1,5 @@
 import { StyleSheet, View } from 'react-native';
+import { useNickname } from '@/utils/nicknames';
 
 import { AlertIcon, ProgressIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
@@ -25,13 +26,20 @@ export function ExpenseRowText({ expense, catColor, scopePerson }: {
   // Whether this expense has actually reached everyone else yet, marked beside its amount — the
   // figure is the thing that's provisional, so that's where it's said.
   const sync = useRowSyncStatus('split_records', expense.id);
+  const nick = useNickname();
   const payers = [...new Set(toSettlementTabs([expense]).map((e) => e.paidByName).filter(Boolean))];
   return (
     <View style={s.row}>
       <View style={s.left}>
         <Text style={s.name} numberOfLines={1}>{expense.restaurantName || expense.expenseCategory || 'Expense'}</Text>
-        {payers.length ? (
-          <Text style={s.sub} numberOfLines={1}>{payers.join(' & ')} paid</Text>
+        {/* An open "I didn't have this" is the first thing said about it, in the missing payer's red. */}
+        {expense.disputes?.length ? (
+          <View style={s.missing}>
+            <AlertIcon size={12} color={C.error} />
+            <Text style={[s.sub, s.missingText]} numberOfLines={1}>{nick(expense.disputes[0].name)} didn&apos;t have this</Text>
+          </View>
+        ) : payers.length ? (
+          <Text style={s.sub} numberOfLines={1}>{payers.map((n) => nick(n ?? '')).join(' & ')} paid</Text>
         ) : (
           <View style={s.missing}>
             <AlertIcon size={12} color={C.error} />
@@ -61,7 +69,7 @@ const s = StyleSheet.create({
   right: { alignItems: 'flex-end', gap: 2, maxWidth: '60%' },
   amountLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   missing: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
-  missingText: { color: C.error },
+  missingText: { color: C.errorText },
   name: { ...Type.pillLabel, color: C.text },
   sub: { ...Type.caption, color: C.textDim },
   amount: { ...Type.cardTitle, color: C.text },

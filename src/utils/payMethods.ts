@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Linking } from 'react-native';
 import type { PayAppLogoId } from '@/components/FigmaIcons';
-import { DEFAULT_PAY_APP_KEY, getStorageItem, PAYMENT_HANDLES_KEY } from '@/app/settings';
+import { DEFAULT_PAY_APP_KEY, getStorageItem, PAYMENT_HANDLES_KEY } from '@/utils/profileStorage';
 import { supabase } from '@/lib/supabase';
 import { onSyncUserIdChange, syncUserId } from '@/lib/syncSession';
 
@@ -44,6 +44,23 @@ export async function openPayApp(m: PayMethod, amount?: number) {
   for (const url of ways[m.app]) {
     try { await Linking.openURL(url); return; } catch { /* that app isn't here; try the next way in */ }
   }
+}
+
+/**
+ * Your own page on a pay app, to check the handle is right: its link that names you, which opens the app where it's
+ * installed (or the website). Null where the app has no such link (Zelle, Apple Pay, Monzo): nothing of yours to show.
+ */
+export function ownPayPageUrl(app: PayAppLogoId, handle: string): string | null {
+  const h = encodeURIComponent(bare(handle.trim()));
+  if (!h) return null;
+  const pages: Partial<Record<PayAppLogoId, string>> = {
+    venmo: `https://venmo.com/${h}`,
+    cashapp: `https://cash.app/$${h}`,
+    paypal: `https://paypal.me/${h}`,
+    revolut: `https://revolut.me/${h}`,
+    wise: `https://wise.com/pay/me/${h}`,
+  };
+  return pages[app] ?? null;
 }
 
 // A minute, so a change to someone's preferences reaches a bill that's already open.
@@ -118,4 +135,27 @@ export function usePayMethods(userIds: (string | null | undefined)[]): (PayMetho
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, me]);
   return userIds.map((id) => (id ? cache.get(id)?.method ?? null : null));
+}
+
+/** Every app the linked account `userId` has a handle on, its preferred one first and marked; empty while loading or when there are none. */
+export function useAllPayMethods(userId?: string | null): (PayMethod & { preferred: boolean })[] {
+  const [rows, setRows] = useState<{ id: string; methods: (PayMethod & { preferred: boolean })[] } | null>(null);
+  const me = useSignedInId();
+  useEffect(() => {
+    if (!userId || !me) return;
+    let live = true;
+    supabase.rpc('account_pay_methods', { ids: [userId] }).then(({ data, error }) => {
+      if (error || !live) return;
+      const row = ((data ?? []) as { id: string; pay_handles: Record<string, string> | null; default_pay_app: string | null }[])[0];
+      const handles = row?.pay_handles ?? {};
+      const preferred = pickMethod(handles, row?.default_pay_app)?.app;
+      const methods = (Object.keys(handles) as PayAppLogoId[])
+        .filter((app) => !!NAMES[app] && !!handles[app]?.trim())
+        .map((app) => ({ app, name: NAMES[app], handle: handles[app], preferred: app === preferred }))
+        .sort((a, b) => Number(b.preferred) - Number(a.preferred));
+      setRows({ id: userId, methods });
+    });
+    return () => { live = false; };
+  }, [userId, me]);
+  return userId && rows?.id === userId ? rows.methods : [];
 }

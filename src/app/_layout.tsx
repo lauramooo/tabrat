@@ -1,5 +1,4 @@
 import '../global.css';
-import { Chevron, modalTitleStyle } from '@/components/design';
 import {
   Poppins_400Regular,
   Poppins_500Medium,
@@ -21,6 +20,8 @@ import type { Session } from '@supabase/supabase-js';
 import { AuthGate } from '@/components/AuthGate';
 import { IntroScreen } from '@/components/IntroScreen';
 import { OnboardingScreen } from '@/components/OnboardingScreen';
+import { PageHeader } from '@/components/PageHeader';
+import { UpdatePrompt } from '@/components/UpdatePrompt';
 import { WelcomeScreen } from '@/components/WelcomeScreen';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
@@ -29,7 +30,7 @@ import { listenForNotifications, registerPush } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 import { useSplitStore } from '@/store/useSplitStore';
 import { setFullNames } from '@/utils/firstNames';
-import { getStorageItem, setStorageItem } from '@/app/settings';
+import { getStorageItem, setStorageItem } from '@/utils/profileStorage';
 
 const WELCOME_SEEN_KEY = 'welcome_seen';
 
@@ -113,6 +114,8 @@ useSplitStore.subscribe((s) => setFullNames(knownNames(s)));
 
 // The bill's tabs (see the Stack below).
 const BILL_SHEET = { headerShown: false, presentation: 'transparentModal', animation: 'none' } as const;
+// A whole route as a pop-up card (RouteModal: Profile, Contact us, All tabs), which animates itself.
+const ROUTE_MODAL = BILL_SHEET;
 
 export default function RootLayout() {
   const router = useRouter();
@@ -246,6 +249,7 @@ export default function RootLayout() {
       <GestureHandlerRootView style={{ flex: 1 }}>
         <View style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]} />
         <StatusBar style="dark" />
+        <UpdatePrompt />
         {welcomeSeen ? (
           <AuthGate />
         ) : (
@@ -262,6 +266,7 @@ export default function RootLayout() {
       <GestureHandlerRootView style={{ flex: 1 }}>
         <View style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]} />
         <StatusBar style="dark" />
+        <UpdatePrompt />
         <OnboardingScreen onComplete={() => setNeedsOnboarding(false)} />
       </GestureHandlerRootView>
     );
@@ -278,29 +283,39 @@ export default function RootLayout() {
         }}
       >
         <StatusBar style="dark" />
+        <UpdatePrompt />
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: 'transparent' },
             headerTransparent: true,
-            headerTintColor: C.text,
-            headerTitleStyle: modalTitleStyle,
-            headerTitleAlign: 'center',
             contentStyle: { backgroundColor: 'transparent' },
-            headerShadowVisible: false,
-            headerLeft: () => (
-              <Chevron direction="left" size="big" accessibilityLabel="Back" onPress={() => router.back()} style={{ paddingHorizontal: 12 }} />
-            ),
+            // The app's own header on every stacked page (the platform's centres its title on iOS): back button,
+            // then the title on the left.
+            header: (props) => <PageHeader {...(props as any)} />,
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="settings" options={{ title: 'Settings', presentation: 'modal' }} />
+          {/* Profile, Contact us and All tabs are pop-ups (RouteModal): the card animates itself, like group-expense below. */}
+          <Stack.Screen name="my-code" options={ROUTE_MODAL} />
+          <Stack.Screen name="all-tabs" options={ROUTE_MODAL} />
+          {/* The You tab's three settings pages. */}
+          <Stack.Screen name="settings/money" options={{ title: 'Money' }} />
+          <Stack.Screen name="settings/notifications" options={{ title: 'Notifications' }} />
+          <Stack.Screen name="settings/data" options={{ title: 'Your data' }} />
+          <Stack.Screen name="rat/[id]" options={{ title: '' }} />
+          <Stack.Screen name="contact" options={ROUTE_MODAL} />
+          {/* The games behind Home's cheese. */}
+          <Stack.Screen name="games/index" options={{ title: 'Games' }} />
+          <Stack.Screen name="games/math" options={{ title: 'Rat math' }} />
+          <Stack.Screen name="games/sewer" options={{ title: 'Sewer surfer', gestureEnabled: false }} />
+          <Stack.Screen name="games/pack" options={{ title: 'Rat pack', gestureEnabled: false }} />
+          <Stack.Screen name="games/traps" options={{ title: 'Trap dodge' }} />
           {/* A bill's four steps are tabs of one page, not four pages: moving between them
               replaces the screen, so without animation: 'none' each tap slid in like a whole new screen.
               The page is a full-height card over wherever the bill was opened from (BillSheet in
               FlowSteps), which animates itself, rising in and dropping out, like group-expense below. */}
           <Stack.Screen name="(bill)" options={BILL_SHEET} />
-          <Stack.Screen name="activity" options={{ title: 'Activity' }} />
-          <Stack.Screen name="trip/new" options={{ title: 'New trip' }} />
+          <Stack.Screen name="group/new" options={{ title: 'New group' }} />
           <Stack.Screen name="trip/[id]" options={{ title: 'Trips', headerBackTitle: 'Trips' }} />
           {/* The Balance tab of a trip/home — switching tabs is instant, not a slide to a new page. */}
           <Stack.Screen name="trip/balance" options={{ animation: 'none' }} />
@@ -308,7 +323,6 @@ export default function RootLayout() {
           {/* A sheet over the group's page (FullModal): it animates itself, rising in and dropping out. */}
           <Stack.Screen name="group-expense" options={{ headerShown: false, presentation: 'transparentModal', animation: 'none' }} />
           <Stack.Screen name="trip/edit-categories" options={{ title: 'Edit categories' }} />
-          <Stack.Screen name="home/new" options={{ title: 'New home' }} />
           <Stack.Screen name="home/[id]" options={{ title: 'Home' }} />
           <Stack.Screen name="home/edit-categories" options={{ title: 'Edit categories' }} />
         </Stack>

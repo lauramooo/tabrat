@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNickname } from '@/utils/nicknames';
 import { StyleSheet, View } from 'react-native';
 import { ProgressIcon } from '@/components/FigmaIcons';
 import { CheckMark } from '@/components/design/CircleButtons';
@@ -31,7 +32,8 @@ export function PendingPaymentRows({ payments, people, myName, currency, onConfi
 }) {
   const [open, setOpen] = useState<SettlePayment | null>(null);
   const isMe = (name: string) => !!myName && sameName(name, myName);
-  const label = (name: string) => (isMe(name) ? 'you' : name);
+  const nick = useNickname();
+  const label = (name: string) => (isMe(name) ? 'you' : nick(name));
 
   return (
     <>
@@ -44,7 +46,7 @@ export function PendingPaymentRows({ payments, people, myName, currency, onConfi
             pressBorderColor={AVATAR_PALETTE[avatarIdx % AVATAR_PALETTE.length].bg}>
             <DebtBubbles from={p.from} to={p.to} people={people} />
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={s.title} numberOfLines={1}>{isMe(p.from) ? 'You' : p.from} settled with {label(p.to)}</Text>
+              <Text style={s.title} numberOfLines={1}>{isMe(p.from) ? 'You' : nick(p.from)} settled with {label(p.to)}</Text>
               <Text style={[s.desc, isMe(p.to) && s.action]} numberOfLines={1}>
                 {isMe(p.to) ? 'Confirm it’s settled' : `Waiting for ${label(p.to)} to confirm`}
               </Text>
@@ -83,7 +85,7 @@ const s = StyleSheet.create({
   title: { ...Type.pillLabel, color: C.text },
   amount: { ...Type.cardTitle, color: C.text },
   desc: { ...Type.cardDesc, color: C.textSub },
-  action: { color: C.success },
+  action: { color: C.successText },
   amountRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   modalTitle: { ...Type.h3, color: C.text },
   body: { ...Type.cardDesc, color: C.textSub },

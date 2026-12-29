@@ -1,25 +1,30 @@
-import { cloneElement, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { cloneElement, useRef, useState } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
-import { BellIcon, CheckCircleIcon, ReopenIcon, SaveIcon, SendIcon } from '@/components/FigmaIcons';
-import { AppInput, BottomSheet, Button, CheckMark, Chevron, CopiedToastHost, FieldLabel, FooterBar, ModalButtons, useShowToast } from '@/components/design';
+import { AlertIcon, BellIcon, CheckCircleIcon, ReopenIcon, SaveIcon, SendIcon } from '@/components/FigmaIcons';
+import { AppInput, BottomSheet, Button, CheckMark, Chevron, CopiedToastHost, FanMenu, FieldLabel, FooterBar, measureFanAnchor, ModalButtons, SegmentedToggle, TurningPlus, useShowToast, type FanAnchor, type FanItem } from '@/components/design';
+import type { PaymentMethod } from '@/types';
+import { InFooter } from '@/components/design/FooterBar';
 import { PressBtn } from '@/components/PressBtn';
 import { Text } from '@/components/design/Text';
-import { C } from '@/constants/colors';
+import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { canRemind, sendReminders } from '@/lib/reminders';
 import { fmt, sanitizeNumberInput } from '@/utils/calculator';
-import { errorMessage } from '@/utils/errors';
 import { lightHaptic, mediumHaptic, selectionHaptic, successHaptic } from '@/utils/haptics';
-import { useMyName } from '@/utils/sortPeople';
-import type { MyDebt } from '@/utils/useMyDebts';
 
 /** One line of a sheet's details: the rat, who owes whom ("Lei owes Laura"), and how much. `note` is a second line, only when there's something to warn of. */
 export type SheetRow = { key: string; name: string; index: number; sub: string; amount: number; note?: string; /** Settled, but not by anyone here to take back. */ locked?: boolean };
 
 /** A line's own action: does it at once and hands back what undoes it. */
-type RowAct = (key: string, amount: number) => () => void;
+type RowAct = (key: string, amount: number, method?: PaymentMethod) => () => void;
+
+/** How the payments in a group's sheet were made: through a pay app (unset), cash, or another way. */
+const METHODS: { key: 'app' | 'cash' | 'other'; label: string }[] = [
+  { key: 'app', label: 'Pay app' },
+  { key: 'cash', label: 'Cash' },
+  { key: 'other', label: 'Other way' },
+];
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 
@@ -33,14 +38,6 @@ function RowLine({ r, muted, children }: { r: SheetRow; muted?: boolean; childre
         {!!r.note && <Text style={s.sub} numberOfLines={1}>{r.note}</Text>}
       </View>
       {children}
-    </View>
-  );
-}
-
-function PlainRows({ rows }: { rows: SheetRow[] }) {
-  return (
-    <View style={s.rows}>
-      {rows.map((r) => <RowLine key={r.key} r={r}><Text style={s.amount}>{fmt(r.amount)}</Text></RowLine>)}
     </View>
   );
 }
@@ -65,14 +62,10 @@ function SheetSection({ label, open, onToggle, spaced, children }: { label: stri
 }
 
 /**
- * Nudge: who'll be reminded about this bill and how much each owes. A rat who isn't on Tab Rat yet is
- * listed with a note, since there's nowhere in the app to send theirs.
- */
-/**
- * A bill's or a group's footer, the same on both: the big settle button, then nudge, share and save. The big button
- * says what tapping it can do — Settle while no one has paid, Settle/reopen once some have and some haven't, Reopen
- * once everyone has — and opens the settle sheet, which lists both sides. Save only reassures (everything is
- * already saved as it's made): a haptic and a "Saved" chip.
+ * A bill's or a group's footer, the same on both: Save (or Done), then More options. Save shows while something has
+ * changed since the page was opened; it only reassures (everything is already saved as it's made) — a haptic and a
+ * "Saved" chip — and then turns into Done, which leaves. More options fans out the + button's menu: Nudge (while
+ * anyone owes you), Settle (while anyone owes), Reopen (once anyone has paid) and Share.
  */
 export function SettleFooter(props: SettleFooterProps) {
   // Its own chip host, so Save's "Saved" shows on every page the footer is on.
@@ -83,67 +76,61 @@ type SettleFooterProps = {
   /** How many still owe, and how many have paid. */
   owing: number;
   settled: number;
-  onSettle: () => void;
-  nudgeDisabled: boolean;
+  /** Settle (false) or Reopen (true): opens the settle sheet leading with that side. */
+  onSettle: (reopen: boolean) => void;
+  /** Whether there's anyone to remind (someone owes you here). */
+  canNudge: boolean;
   onNudge: () => void;
-  shareDisabled?: boolean;
+  canShare?: boolean;
   onShare: () => void;
+  /** "Something's off": flag the bill as not right for you (`FlagSheet`). Unset when you can't (not on it, or already flagged). */
+  onFlag?: () => void;
+  /** Something has changed since the page was opened: the button says Save, not Done. */
+  changed: boolean;
+  /** Save was tapped: what's there now is the new starting point, so the button turns to Done. */
+  onSaved: () => void;
+  onDone: () => void;
 };
 
-function SettleFooterBar({ owing, settled, onSettle, nudgeDisabled, onNudge, shareDisabled, onShare }: SettleFooterProps) {
+function SettleFooterBar({ owing, settled, onSettle, canNudge, onNudge, canShare = true, onShare, onFlag, changed, onSaved, onDone }: SettleFooterProps) {
   const showToast = useShowToast();
-  const allSettled = owing === 0 && settled > 0;
-  const label = allSettled ? 'Reopen' : owing > 0 && settled > 0 ? 'Settle/reopen' : 'Settle';
+  const moreRef = useRef<View>(null);
+  const [anchor, setAnchor] = useState<FanAnchor | null>(null);
+  const items: FanItem[] = [
+    ...(owing > 0 && canNudge ? [{ key: 'nudge', label: 'Nudge', Icon: BellIcon, pressBorderColor: AVATAR_PALETTE[0].bg, onPress: () => { mediumHaptic(); onNudge(); } }] : []),
+    ...(owing > 0 ? [{ key: 'settle', label: 'Settle', Icon: CheckCircleIcon, pressBorderColor: AVATAR_PALETTE[1].bg, onPress: () => { mediumHaptic(); onSettle(false); } }] : []),
+    ...(settled > 0 ? [{ key: 'reopen', label: 'Reopen', Icon: ReopenIcon, pressBorderColor: AVATAR_PALETTE[2].bg, onPress: () => { mediumHaptic(); onSettle(true); } }] : []),
+    ...(canShare ? [{ key: 'share', label: 'Share', Icon: SendIcon, pressBorderColor: AVATAR_PALETTE[3].bg, onPress: () => { lightHaptic(); onShare(); } }] : []),
+    ...(onFlag ? [{ key: 'flag', label: 'Something’s off', Icon: AlertIcon, pressBorderColor: AVATAR_PALETTE[4].bg, onPress: () => { lightHaptic(); onFlag(); } }] : []),
+  ];
+  const more = (
+    <Button variant="primary" size="big" label="More options" icon={<TurningPlus />} disabled={!items.length}
+      onPress={() => { lightHaptic(); measureFanAnchor(moreRef, setAnchor); }} />
+  );
   return (
     <FooterBar row>
-      <Button variant={allSettled ? 'secondary' : 'primary'} size="big" label={label}
-        icon={allSettled ? <ReopenIcon color={C.text} /> : <CheckCircleIcon color={C.text} />}
-        disabled={owing === 0 && settled === 0} onPress={() => { mediumHaptic(); onSettle(); }} style={{ flex: 1 }} />
-      <Button variant="secondary" size="big" label="" icon={<BellIcon color={C.text} />} disabled={nudgeDisabled} onPress={() => { mediumHaptic(); onNudge(); }} />
-      <Button variant="secondary" size="big" label="" icon={<SendIcon color={C.text} />} disabled={shareDisabled} onPress={() => { lightHaptic(); onShare(); }} />
-      <Button variant="secondary" size="big" label="" icon={<SaveIcon color={C.text} />} onPress={() => { successHaptic(); showToast({ message: 'Saved' }); }} />
+      {changed ? (
+        <Button variant="secondary" size="big" label="Save" icon={<SaveIcon color={C.text} />}
+          onPress={() => { successHaptic(); onSaved(); showToast({ message: 'Saved' }); }} style={s.side} />
+      ) : (
+        <Button variant="secondary" size="big" label="Done" onPress={() => { lightHaptic(); onDone(); }} style={s.side} />
+      )}
+      <View ref={moreRef} collapsable={false} style={{ flex: 1 }}>{more}</View>
+      {anchor && (
+        <FanMenu anchor={anchor} items={items} onClose={() => setAnchor(null)}
+          // The same black footer button, over the dim in its place, its + turned into the X that closes the menu.
+          button={MoreCopy} />
+      )}
     </FooterBar>
   );
 }
 
-export function NudgeSheet({ debts, colorOrder, billName, onClose }: { debts: MyDebt[]; colorOrder: string[]; billName: string; onClose: () => void }) {
-  const myName = useMyName();
-  const showToast = useShowToast();
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
-  const rows: SheetRow[] = debts.map((d) => ({
-    key: d.key, name: d.debt.from, index: Math.max(colorOrder.indexOf(d.debt.from), 0),
-    sub: `${d.debt.from} owes ${d.debt.to}`, note: canRemind(d) ? undefined : "Isn't on Tab Rat yet", amount: d.debt.amount,
-  }));
-  // Nudging only reminds: everyone who can be sent something is, for what they owe.
-  const reachable = debts.filter(canRemind);
-  const send = async (close: (then?: () => void) => void) => {
-    mediumHaptic();
-    setSending(true);
-    setError('');
-    try {
-      await sendReminders(reachable, myName);
-      const names = [...new Set(reachable.map((d) => d.debt.from))];
-      close(() => showToast({ message: names.length === 1 ? `Sent reminder to ${names[0]}` : `Sent reminders to ${names.length} rats`, Icon: BellIcon }));
-    } catch (e) {
-      setError(errorMessage(e, 'Could not send the reminder'));
-      setSending(false);
-    }
-  };
+/** More options over the fan's dim, in its own place: the same black footer button, its + turned into the X that closes the menu. */
+function MoreCopy({ turn, onPress }: { turn: Animated.Value; onPress: () => void }) {
   return (
-    <BottomSheet title="Nudge" onClose={onClose}>
-      {(close) => (
-        <>
-          <Text style={s.lead}>{debts.length === 1 ? 'A reminder' : 'Reminders'} about {billName || 'this bill'}:</Text>
-          <PlainRows rows={rows} />
-          {!!error && <Text style={s.error}>{error}</Text>}
-          <ModalButtons>
-            <Button variant="secondary" size="small" label="Cancel" onPress={() => close()} />
-            <Button variant="primary" size="small" label={reachable.length > 1 ? `Send ${reachable.length} reminders` : 'Send reminder'} disabled={!reachable.length || sending} onPress={() => send(close)} />
-          </ModalButtons>
-        </>
-      )}
-    </BottomSheet>
+    <InFooter.Provider value>
+      <Button variant="primary" size="big" label="More options" icon={<TurningPlus turn={turn} />} onPress={() => { lightHaptic(); onPress(); }} />
+    </InFooter.Provider>
   );
 }
 
@@ -154,7 +141,7 @@ export function NudgeSheet({ debts, colorOrder, billName, onClose }: { debts: My
  * Reopen with who's already paid. A line that's acted on moves to the other section, where its button undoes it.
  * `onConfirm` runs once the sheet has dropped; if it hands back an undo, the black Undo chip offers it.
  */
-export function SettleSheet({ reopen: liveReopen, rows: owingRows, settledRows = [], onSettleRow, onReopenRow, onConfirm, onClose }: {
+export function SettleSheet({ reopen: liveReopen, rows: owingRows, settledRows = [], onSettleRow, onReopenRow, onConfirm, onClose, withMethod }: {
   reopen: boolean;
   /** Who still owes, with what. */
   rows: SheetRow[];
@@ -165,8 +152,10 @@ export function SettleSheet({ reopen: liveReopen, rows: owingRows, settledRows =
   /** A line's own Reopen: the same. */
   onReopenRow?: (key: string) => () => void;
   /** The bottom button; `reopen` says which sheet it is. */
-  onConfirm: (amounts: Record<string, number>, reopen: boolean) => (() => void) | void;
+  onConfirm: (amounts: Record<string, number>, reopen: boolean, method?: PaymentMethod) => (() => void) | void;
   onClose: () => void;
+  /** A group's sheet: asks how it was paid (a bill keeps its own paid marks, which don't say). */
+  withMethod?: boolean;
 }) {
   const showToast = useShowToast();
   // The lines as they were when it opened, and the mode it opened in: settling the last rat from here mustn't
@@ -179,6 +168,8 @@ export function SettleSheet({ reopen: liveReopen, rows: owingRows, settledRows =
   const [flipped, setFlipped] = useState<Record<string, () => void>>({});
   const [showOwing, setShowOwing] = useState(!reopen);
   const [showPaid, setShowPaid] = useState(reopen);
+  const [methodKey, setMethodKey] = useState<'app' | 'cash' | 'other'>('app');
+  const method = withMethod && methodKey !== 'app' ? methodKey : undefined;
 
   const amountOf = (r: SheetRow) => {
     const n = text[r.key] === undefined ? r.amount : parseFloat(text[r.key]);
@@ -203,7 +194,7 @@ export function SettleSheet({ reopen: liveReopen, rows: owingRows, settledRows =
             {flipped[r.key] ? (
               <>
                 <Text style={s.amount}>{fmt(r.amount)}</Text>
-                <Button variant="secondary" size="small" label="Settle" onPress={() => { mediumHaptic(); unflip(r.key); }} />
+                <Button variant="secondary" size="small" label="Settle" style={{ alignSelf: 'center' }} onPress={() => { mediumHaptic(); unflip(r.key); }} />
               </>
             ) : (
               <>
@@ -216,8 +207,8 @@ export function SettleSheet({ reopen: liveReopen, rows: owingRows, settledRows =
                   selectTextOnFocus
                   onChangeText={(v) => setText((x) => ({ ...x, [r.key]: sanitizeNumberInput(v) }))}
                 />
-                <Button variant="secondary" size="small" label="Settle" disabled={amountOf(r) < 0.005}
-                  onPress={() => { mediumHaptic(); flip(r.key, onSettleRow?.(r.key, amountOf(r))); }} />
+                <Button variant="secondary" size="small" label="Settle" style={{ alignSelf: 'center' }} disabled={amountOf(r) < 0.005}
+                  onPress={() => { mediumHaptic(); flip(r.key, onSettleRow?.(r.key, amountOf(r), method)); }} />
               </>
             )}
           </RowLine>
@@ -233,9 +224,9 @@ export function SettleSheet({ reopen: liveReopen, rows: owingRows, settledRows =
             <CheckMark selected={false} color={C.success} />
             <Text style={s.settledAmount}>{fmt(r.amount)}</Text>
             {flipped[r.key] ? (
-              <Button variant="secondary" size="small" label="Reopen" onPress={() => { mediumHaptic(); unflip(r.key); }} />
+              <Button variant="secondary" size="small" label="Reopen" style={{ alignSelf: 'center' }} onPress={() => { mediumHaptic(); unflip(r.key); }} />
             ) : !r.locked && (
-              <Button variant="secondary" size="small" label="Reopen" onPress={() => { mediumHaptic(); flip(r.key, onReopenRow?.(r.key)); }} />
+              <Button variant="secondary" size="small" label="Reopen" style={{ alignSelf: 'center' }} onPress={() => { mediumHaptic(); flip(r.key, onReopenRow?.(r.key)); }} />
             )}
           </RowLine>
         ))}
@@ -247,6 +238,7 @@ export function SettleSheet({ reopen: liveReopen, rows: owingRows, settledRows =
     <BottomSheet title={reopen ? 'Reopen' : 'Mark settled'} onClose={onClose}>
       {(close) => (
         <>
+          {withMethod && !reopen && owing.length > 0 && <SegmentedToggle compact options={METHODS} value={methodKey} onChange={setMethodKey} />}
           {reopen ? [paidSection, owingSection && cloneSpaced(owingSection, !!paidSection)] : [owingSection, paidSection && cloneSpaced(paidSection, !!owingSection)]}
           {!reopen && pickedOwing.length > 1 && <Text style={s.total}>Total {fmt(total)}</Text>}
           <ModalButtons>
@@ -256,7 +248,7 @@ export function SettleSheet({ reopen: liveReopen, rows: owingRows, settledRows =
               onPress={() => {
                 mediumHaptic();
                 const amounts = Object.fromEntries(pickedOwing.map((x) => [x.row.key, x.amount]));
-                close(() => { const undo = onConfirm(amounts, reopen); if (undo) showToast({ action: { label: 'Undo', onPress: undo } }); });
+                close(() => { const undo = onConfirm(amounts, reopen, method); if (undo) showToast({ action: { label: 'Undo', onPress: undo } }); });
               }} />
           </ModalButtons>
         </>
@@ -266,7 +258,8 @@ export function SettleSheet({ reopen: liveReopen, rows: owingRows, settledRows =
 }
 
 const s = StyleSheet.create({
-  lead: { ...Type.note, color: C.textSub },
+  // Save and Done the same width, so the swap doesn't move More options.
+  side: { minWidth: 112 },
   rows: { gap: Spacing.sm },
   section: { gap: Spacing.sm },
   sectionToggle: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: Spacing.xs },
@@ -279,5 +272,4 @@ const s = StyleSheet.create({
   settledAmount: { ...Type.cardTitle, color: C.textSub, textDecorationLine: 'line-through' },
   amountField: { width: 104, height: 36, paddingHorizontal: 10, gap: 4 },
   total: { ...Type.pillLabel, color: C.textSub, textAlign: 'right' },
-  error: { ...Type.caption, color: C.tripFg },
 });

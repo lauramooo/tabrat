@@ -204,5 +204,5 @@ const s = StyleSheet.create({
   oauthCircleWrap: { alignItems: 'center', justifyContent: 'center' },
   oauthCircle: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
   oauthCircleActive: { backgroundColor: C.yellow },
-  errorText: { ...Type.cardDesc, color: C.error, marginTop: 12 },
+  errorText: { ...Type.cardDesc, color: C.errorText, marginTop: 12 },
 });

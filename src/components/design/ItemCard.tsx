@@ -93,7 +93,7 @@ export function ItemBalanceCell({ balance, total, closed, currency }: {
   if (amount != null) {
     return (
       <>
-        <ItemAmount color={balance.owe > 0.005 ? C.errorFg : C.success}>{fmt(amount, balance.currency)}</ItemAmount>
+        <ItemAmount color={balance.owe > 0.005 ? C.errorText : C.successText}>{fmt(amount, balance.currency)}</ItemAmount>
         <ItemCaption>{label}</ItemCaption>
       </>
     );

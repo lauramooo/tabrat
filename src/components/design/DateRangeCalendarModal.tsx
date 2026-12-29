@@ -127,7 +127,7 @@ export function DateRangeCalendarModal({
   for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
 
   return (
-    <CenteredModal visible={visible} onClose={onClose} padding={0} radius={Radius.xl} showClose={false}>
+    <CenteredModal visible={visible} onClose={onClose} padding={0} radius={Radius.xl} grabber={false}>
       <View style={s.header}>
         <PressBtn onPress={onClose}>
           <Text style={s.cancel}>Cancel</Text>

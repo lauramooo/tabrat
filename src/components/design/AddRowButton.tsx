@@ -12,11 +12,15 @@ import { Text } from './Text';
  * more row: the bill's "Add a charge or discount", onboarding's "Add another". Unfilled, since
  * there's nothing in it to read until it's been tapped.
  */
-export const AddRowButton = forwardRef<View, { label: string; onPress: () => void; style?: StyleProp<ViewStyle>; bold?: boolean; card?: boolean }>(
-  function AddRowButton({ label, onPress, style, bold, card }, ref) {
+export const AddRowButton = forwardRef<View, {
+  label: string; onPress: () => void; style?: StyleProp<ViewStyle>; bold?: boolean; card?: boolean;
+  /** A solid stroke in place of the dashes (Settings' Add payment app). */
+  solid?: boolean;
+}>(
+  function AddRowButton({ label, onPress, style, bold, card, solid }, ref) {
     return (
       <View ref={ref} collapsable={false} style={style}>
-        <PressBtn style={[s.btn, (bold || card) && s.btnBold, card && s.btnCard]} onPress={onPress} activeOpacity={1} noShadow>
+        <PressBtn style={[s.btn, (bold || card) && s.btnBold, card && s.btnCard, solid && s.btnSolid]} onPress={onPress} activeOpacity={1} noShadow>
           {({ pressed }: { pressed: boolean }) => (
             <>
               <PlusButton color={C.textSub} pressed={pressed} />
@@ -41,6 +45,7 @@ const s = StyleSheet.create({
   btnBold: { borderStyle: 'dashed', borderWidth: 2, borderColor: C.yellow, backgroundColor: C.yellowSoft, },
   // The line cards' own fill in place of the yellow: the second add button, under the charges.
   btnCard: { borderColor: C.border, backgroundColor: C.card },
+  btnSolid: { borderStyle: 'solid' },
   // The same text as a line item's name.
   textBold: { ...Type.cardDesc, color: C.textSub },
   text: { ...Type.button, color: C.textSub },

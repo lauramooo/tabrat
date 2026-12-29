@@ -6,13 +6,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useExpenseForm } from '@/components/ExpenseForm';
 import { CameraIcon, LinkIcon } from '@/components/FigmaIcons';
 import {
-  Button, DetailsToggle, FooterBar, KeyboardAwareScrollView,
-  ModalBackdrop, ModalHeaderRow, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
+  Dim, Button, DetailsToggle, FooterBar, KeyboardAwareScrollView,
+  ModalBackdrop, ModalHeaderRow, SwipeToClose, modalTitleStyle, sheetBottomPad, sheetCardStyle, useSheetRise,
+  OrDivider,
 } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
-import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import { useKeyboardOverlap } from '@/utils/keyboard';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
@@ -78,13 +78,11 @@ function AddExpenseCard({ visible, onClose, tripId, homeId }: {
   };
   const showMore = () => {
     selectionHaptic();
-    form.closeCategories();
     setStage('growing');
     run(1, 'big');
   };
   const showLess = () => {
     selectionHaptic();
-    form.closeCategories();
     scrollRef.current?.scrollTo({ y: 0, animated: true });
     setStage('shrinking');
     run(0, 'small');
@@ -122,53 +120,50 @@ function AddExpenseCard({ visible, onClose, tripId, homeId }: {
       {/* The backdrop itself does nothing on a tap: a tap inside the sheet (a field, the amount) would
           bubble up to it and close the sheet. Closing is this dim layer's job, a sibling behind the sheet. */}
       <ModalBackdrop style={s.backdrop} onPress={() => {}} lift={false}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={small ? close : undefined}>
-          <Animated.View style={[StyleSheet.absoluteFill, s.dim, { opacity: enter }]} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={close}>
+          <Dim opacity={enter} />
         </Pressable>
         {/* Pinned to the bottom: as the sheet grows, it pushes the other ways to add up and off the top. */}
         <Animated.View style={[s.column, { transform: [{ translateY: rise }] }]} pointerEvents="box-none">
-          <Animated.View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom) }, height !== undefined && { height }]}
-            onLayout={small ? (e) => setSmallH(e.nativeEvent.layout.height) : undefined}>
-            <ModalHeaderRow title={<Text style={modalTitleStyle}>Add expense</Text>} onClose={close} />
-            <KeyboardAwareScrollView ref={scrollRef} style={!small && s.fill} scrollEnabled={stage === 'big'}
-              keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-              {form.basics({ currencyReveal: anim, onSubmitName: small ? form.save : undefined })}
-              {!small && <Animated.View style={{ opacity: detailsOpacity }}>{form.details}</Animated.View>}
-            </KeyboardAwareScrollView>
-            {stage === 'big' && form.errorText}
-            {/* The Edit item pop-up's button row: a small Add on the right, and Show more / less across from it. */}
-            <View style={s.actions}>
-              <DetailsToggle open={!toSmall} onPress={small ? showMore : stage === 'big' ? showLess : undefined} />
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <Button variant="secondary" size="small" label="Cancel" onPress={close} />
-                <Button variant="primary" size="small" label="Add" disabled={!form.canSave} onPress={form.save} />
+          <SwipeToClose>
+            <Animated.View style={[sheetCardStyle, { paddingBottom: sheetBottomPad(overlap, insets.bottom) }, height !== undefined && { height }]}
+              onLayout={small ? (e) => setSmallH(e.nativeEvent.layout.height) : undefined}>
+              <ModalHeaderRow title={<Text style={modalTitleStyle}>Add expense</Text>} onClose={close} />
+              <KeyboardAwareScrollView ref={scrollRef} style={!small && s.fill} scrollEnabled={stage === 'big'}
+                keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                {form.basics({ currencyReveal: anim, onSubmitName: small ? form.save : undefined })}
+                {!small && <Animated.View style={{ opacity: detailsOpacity }}>{form.details}</Animated.View>}
+              </KeyboardAwareScrollView>
+              {stage === 'big' && form.errorText}
+              {/* The Edit item pop-up's button row: a small Add on the right, and Show more / less across from it. */}
+              <View style={s.actions}>
+                <DetailsToggle open={!toSmall} onPress={small ? showMore : stage === 'big' ? showLess : undefined} />
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <Button variant="secondary" size="small" label="Cancel" onPress={close} />
+                  <Button variant="primary" size="small" label="Add" disabled={!form.canSave} onPress={form.save} />
+                </View>
               </View>
-            </View>
-            {/* The other ways to add, out of the keyboard's way while typing: an 'or', then the two side by side. */}
-            {overlap === 0 && (
-              <Animated.View style={[s.others, { opacity: othersOpacity }, othersHeight !== undefined && { height: othersHeight }]}
-                pointerEvents={small ? 'auto' : 'none'}
-                onLayout={small ? (e) => setOthersH(e.nativeEvent.layout.height) : undefined}>
-                <View style={s.orRow}>
-                  <View style={s.orLine} />
-                  <Text style={s.orText}>OR</Text>
-                  <View style={s.orLine} />
-                </View>
-                <View style={s.ways}>
-                  <View style={s.way}>
-                    <Button variant="secondary" size="small" label="Scan receipt" onPress={itemize}
-                      icon={<CameraIcon color={C.text} size={16} />} />
+              {/* The other ways to add, out of the keyboard's way while typing: an 'or', then the two side by side. */}
+              {overlap === 0 && (
+                <Animated.View style={[s.others, { opacity: othersOpacity }, othersHeight !== undefined && { height: othersHeight }]}
+                  pointerEvents={small ? 'auto' : 'none'}
+                  onLayout={small ? (e) => setOthersH(e.nativeEvent.layout.height) : undefined}>
+                  <OrDivider />
+                  <View style={s.ways}>
+                    <View style={s.way}>
+                      <Button variant="secondary" size="small" label="Scan receipt" onPress={itemize}
+                        icon={<CameraIcon color={C.text} size={16} />} />
+                    </View>
+                    <View style={s.way}>
+                      <Button variant="secondary" size="small" label="From my tabs" onPress={linkBill}
+                        icon={<LinkIcon color={C.text} size={16} />} />
+                    </View>
                   </View>
-                  <View style={s.way}>
-                    <Button variant="secondary" size="small" label="From my bills" onPress={linkBill}
-                      icon={<LinkIcon color={C.text} size={16} />} />
-                  </View>
-                </View>
-              </Animated.View>
-            )}
-          </Animated.View>
+                </Animated.View>
+              )}
+            </Animated.View>
+          </SwipeToClose>
         </Animated.View>
-        {form.categoryList}
       </ModalBackdrop>
     </Modal>
   );
@@ -178,16 +173,12 @@ const s = StyleSheet.create({
   hidden: { opacity: 0 },
   // CenteredModal's dim, faded in on its own; the sheet sits on the bottom edge, full width.
   backdrop: { flex: 1, justifyContent: 'flex-end' },
-  dim: { backgroundColor: 'rgba(0,0,0,0.45)' },
   column: { width: '100%' },
   fill: { flex: 1 },
   // The Edit item pop-up's button row.
   actions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
   // The other ways to add, under the button row.
   others: { overflow: 'hidden', gap: Spacing.md, paddingTop: Spacing.md },
-  orRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: C.border },
-  orText: { ...Type.fieldLabel, color: C.textSub },
   ways: { flexDirection: 'row', gap: Spacing.sm },
   way: { flex: 1, alignItems: 'center' },
 });

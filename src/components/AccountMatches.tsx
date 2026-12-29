@@ -41,7 +41,8 @@ export function useAccountSearch(query: string, addedNames: string[]): AccountMa
   const results = searchable && found.q === q ? found.accounts : [];
   const added = new Set(addedNames.map((n) => n.toLowerCase()));
   const linked = new Set(friends.map((f) => f.userId).filter(Boolean));
-  return results.filter((a) => !added.has(a.displayName.toLowerCase()) && !linked.has(a.id));
+  // Never yourself: you're on everything you make already.
+  return results.filter((a) => a.id !== syncUserId && !added.has(a.displayName.toLowerCase()) && !linked.has(a.id));
 }
 
 // Adds a real account as a rat: links a rat of that name to it in your rat list (turning a guest of

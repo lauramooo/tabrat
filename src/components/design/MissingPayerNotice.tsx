@@ -22,7 +22,7 @@ export function MissingPayerNotice({ expenses, onOpen }: {
         <Card key={e.id} onPress={() => onOpen(e)} pressBorderColor={C.error}>
           <IconBadge bg={C.error}><AlertIcon size={16} color={C.errorFg} /></IconBadge>
           <View style={{ flex: 1 }}>
-            <Text style={s.title} numberOfLines={1}>{`${e.restaurantName || 'A bill'} has no payer`}</Text>
+            <Text style={s.title} numberOfLines={1}>{`${e.restaurantName || 'A tab'} has no payer`}</Text>
             <Text style={s.desc}>{"It's not in who owes who yet. Tap to pick who paid."}</Text>
           </View>
         </Card>

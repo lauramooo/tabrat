@@ -1,5 +1,6 @@
 import { notifications, pushAddress } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
+import { getStorageItem, NOTIFY_SCAN_KEY } from '@/utils/profileStorage';
 
 // "Your receipt is ready", for someone who left the app while it was being read. The read finishes
 // on the server either way (see receiptParser's collectScan); this is only how they hear about it.
@@ -18,8 +19,9 @@ export function prepareScanNotice(): void {
 
 /** The app was left with this scan still reading: leave word of where to send the news. */
 export function scanLeft(job: string): void {
-  address?.then((push_token) => {
-    if (push_token) supabase.from('scan_jobs').upsert({ id: job, push_token }).then(() => {}, () => {});
+  // Turned off on Notifications: no word is left, so the function sends nothing.
+  address && Promise.all([address, getStorageItem(NOTIFY_SCAN_KEY)]).then(([push_token, on]) => {
+    if (push_token && on !== '0') supabase.from('scan_jobs').upsert({ id: job, push_token }).then(() => {}, () => {});
   });
 }
 

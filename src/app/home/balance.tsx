@@ -4,10 +4,8 @@ import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-rou
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { HeaderMonthPicker } from '@/components/GroupHeader';
 import { GroupPageTop } from '@/components/GroupPageTop';
 import { GroupSettleBar } from '@/components/GroupSettleBar';
-import { GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { useGroupScroll } from '@/utils/useGroupScroll';
 import { useHomeMonth } from '@/utils/useHomeMonth';
 import { requestGroupEdit } from '@/utils/pendingGroupEdit';
@@ -24,9 +22,13 @@ import { sortWithMeFirst, useMyName, withOutsiders } from '@/utils/sortPeople';
 import { mediumHaptic } from '@/utils/haptics';
 import { Text } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
+import { openGroupExpense } from '@/utils/openExpense';
 import { useServerRefresh } from '@/utils/useServerRefresh';
+import { usePullToRefresh } from '@/utils/usePullToRefresh';
+import { groupLook, homeKind } from '@/utils/groupKinds';
 
-const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+// Who owes who carries over from month to month, so the Balance tab is every month at once.
+const ALL_MONTHS = 'All months';
 
 export default function HomeBalanceScreen() {
   const { homeId: id, openRat } = useLocalSearchParams<{ homeId: string; openRat?: string }>();
@@ -34,7 +36,6 @@ export default function HomeBalanceScreen() {
   const myName = useMyName();
   const { deleteHome, closeHome, reopenHome, addHomePayment, removeHomePayment, updateHomePayment } = useSplitStore();
 
-  const [actionsModal, setActionsModal] = useState(false);
   const [shareModal, setShareModal] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   // The person whose sheet is open.
@@ -42,13 +43,14 @@ export default function HomeBalanceScreen() {
   // Set when an expense is opened from the person sheet, so coming back reopens it.
   const reopenSheet = useRef<string | null>(null);
 
-  const { viewYear, viewMonth, prevMonth, nextMonth, isCurrentMonth } = useHomeMonth(id!);
+  const { viewYear, viewMonth } = useHomeMonth(id!);
   const groupScroll = useGroupScroll(id!);
 
-  const { home, monthExpenses, payments: myHomePayments, settlement } = useHomeSettleUp(id, viewYear, viewMonth);
+  const { home, homeExpenses, payments: myHomePayments, settlement } = useHomeSettleUp(id, viewYear, viewMonth);
 
   // Who owes who is only as current as the last pull — so take one on the way in.
   useServerRefresh();
+  const refreshControl = usePullToRefresh({ underStatusBar: true });
 
   // Back from an expense opened in the person sheet — reopen it.
   useFocusEffect(useCallback(() => {
@@ -60,8 +62,8 @@ export default function HomeBalanceScreen() {
 
   // Oldest first, by the day each expense counts toward — the order a statement reads in.
   const records = useMemo(
-    () => [...monthExpenses].sort((a, b) => expenseISODate(a).localeCompare(expenseISODate(b)) || a.date.localeCompare(b.date)),
-    [monthExpenses],
+    () => [...homeExpenses].sort((a, b) => expenseISODate(a).localeCompare(expenseISODate(b)) || a.date.localeCompare(b.date)),
+    [homeExpenses],
   );
 
   if (!home) {
@@ -78,7 +80,7 @@ export default function HomeBalanceScreen() {
   // Who owes who and a rat's sheet can be about someone on a linked bill who isn't in the group.
   const debtPeople = withOutsiders(homePeople, records);
   const currency = home.currency ?? 'USD';
-  const monthLabel = `${MONTH_NAMES[viewMonth]} ${viewYear}`;
+  const monthLabel = ALL_MONTHS;
 
   const receipts: Record<string, PersonReceipt> = {};
   for (const p of homePeople) receipts[p] = personReceipt(records, myHomePayments.filter((x) => x.confirmed !== false), settlement, p);
@@ -90,15 +92,24 @@ export default function HomeBalanceScreen() {
       <PersonLinksProvider value={home.personLinks ?? {}}>
       <Stack.Screen options={{ headerShown: false }} />
 
-      <ScrollView {...groupScroll.scrollProps} contentContainerStyle={[s.scrollContent, groupScroll.contentStyle]} showsVerticalScrollIndicator={false}>
+      <ScrollView {...groupScroll.scrollProps} refreshControl={refreshControl} contentContainerStyle={[s.scrollContent, groupScroll.contentStyle]} showsVerticalScrollIndicator={false}>
         <GroupPageTop
           kind="Home"
           name={home.name}
-          subtitle={(ink) => <HeaderMonthPicker color={ink} label={monthLabel} onPrev={prevMonth} onNext={nextMonth} nextDisabled={isCurrentMonth} />}
+          dateText={monthLabel}
           people={homePeople} photoUri={home.photoUri}
           myName={myName} settlement={settlement} currency={currency}
           active="balance" groupId={id!}
-          onBack={() => router.back()} onMore={() => setActionsModal(true)}
+          onBack={() => router.back()} actions={{
+            closeLabel: "Mark as settled",
+            closed: home.status === 'closed',
+            // The edit form lives on the Expenses tab underneath, which opens it on the way back.
+            onEdit: () => { requestGroupEdit(home.id); router.back(); },
+            onShare: () => setShareModal(true),
+            onCloseGroup: () => closeHome(home.id),
+            onReopen: () => reopenHome(home.id),
+            onDelete: () => setDeleteConfirm(true),
+          }}
           onPressMine={setPersonSheet}
           onChangePhoto={(photo) => saveHomePhoto(home.id, photo)}
         />
@@ -106,12 +117,12 @@ export default function HomeBalanceScreen() {
         <SyncNotice />
 
         <MissingPayerNotice
-          expenses={monthExpenses.filter((e) => !e.paidByName)}
+          expenses={records.filter((e) => !e.paidByName)}
           onOpen={(e) => { useSplitStore.getState().loadSplit(e, true); router.push('/summary'); }}
         />
 
         {/* Only when an expense really has no payer — a one-person home has no debts either. */}
-        {monthExpenses.length > 0 && settlement.length === 0 && monthExpenses.some((t) => !t.paidByName && !t.paidById) && (
+        {records.length > 0 && settlement.length === 0 && records.some((t) => !t.paidByName && !t.paidById) && (
           <Text style={s.noSettlementNote}>Set a payer on each expense to see who owes who.</Text>
         )}
 
@@ -124,12 +135,13 @@ export default function HomeBalanceScreen() {
             </>
           ) : (
             <EveryoneRows
-              heading={heading} kind="Home" photoUri={home.photoUri}
+              heading={heading} kind={homeKind(home)} photoUri={home.photoUri}
               title={home.name} subtitle={monthLabel}
               people={homePeople} myName={myName} currency={currency}
               receipts={receipts} settlement={settlement}
               ledgerOf={(person) => personLedger(records, myHomePayments, person)}
               about={{ kind: 'home', id: home.id, name: home.name }}
+              onOpenExpense={(expenseId) => { const record = records.find((e) => e.id === expenseId); if (record) openGroupExpense(router, record, { homeId: home.id }); }}
             />
           )}
         </View>
@@ -141,9 +153,9 @@ export default function HomeBalanceScreen() {
       {/* Set as a bill's footer: mark settled (by line or all at once), nudge, share. */}
       <GroupSettleBar groupId={home.id} title={home.name} subtitle={monthLabel} people={debtPeople} myName={myName} currency={currency}
         settlement={settlement} payments={myHomePayments}
-        onPay={(debt, amount) => addHomePayment(home.id, debt.from, debt.to, amount, myName)}
+        onPay={(debt, amount, method) => addHomePayment(home.id, debt.from, debt.to, amount, myName, method)}
         onRemovePayment={(pid) => removeHomePayment(pid)}
-        receipts={{ kind: 'Home', photoUri: home.photoUri, people: homePeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myHomePayments, person) }} />
+        receipts={{ kind: 'Home', groupKind: homeKind(home), photoUri: home.photoUri, people: homePeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myHomePayments, person) }} />
 
       {personSheet && (
         <PayModal
@@ -158,39 +170,26 @@ export default function HomeBalanceScreen() {
           about={{ kind: 'home', id: home.id, name: home.name }}
           subtitle={monthLabel}
           onOpenExpense={(expenseId) => {
-            const record = monthExpenses.find((e) => e.id === expenseId);
+            const record = records.find((e) => e.id === expenseId);
             if (!record) return;
             reopenSheet.current = personSheet;
             setPersonSheet(null);
-            useSplitStore.getState().loadSplit(record, true);
-            router.push('/summary');
+            openGroupExpense(router, record, { homeId: home.id });
           }}
           canEditPayment={(pid) => { const p = myHomePayments.find((x) => x.id === pid); return !!p && canUndoPayment(p, myName); }}
           onEditPayment={(pid, amount) => { mediumHaptic(); updateHomePayment(pid, amount); }}
           onRemovePayment={(pid) => { mediumHaptic(); removeHomePayment(pid); }}
           onClose={() => setPersonSheet(null)}
-          onConfirm={(t, amount) => { mediumHaptic(); addHomePayment(home.id, t.from, t.to, amount, myName); }}
+          onConfirm={(t, amount, method) => { mediumHaptic(); addHomePayment(home.id, t.from, t.to, amount, myName, method); }}
+          onForgive={(t) => { mediumHaptic(); addHomePayment(home.id, t.from, t.to, t.amount, myName, 'forgiven'); }}
         />
       )}
 
-      {/* Actions modal */}
-      <GroupActionsMenu
-        visible={actionsModal}
-        onDismiss={() => setActionsModal(false)}
-        closeLabel="Mark as settled"
-        closed={home.status === 'closed'}
-        // The edit form lives on the Expenses tab underneath, which opens it on the way back.
-        onEdit={() => { requestGroupEdit(home.id); router.back(); }}
-        onShare={() => setShareModal(true)}
-        onCloseGroup={() => closeHome(home.id)}
-        onReopen={() => reopenHome(home.id)}
-        onDelete={() => setDeleteConfirm(true)}
-      />
 
       <ShareCodeModal
         visible={shareModal}
         onClose={() => setShareModal(false)}
-        title="Share home"
+        title={`Share ${groupLook(homeKind(home)).noun}`}
         code={home.joinCode}
         message={joinInviteMessage('home', home.joinCode ?? '', home.name)}
       />
@@ -202,7 +201,7 @@ export default function HomeBalanceScreen() {
         // Past this page and the home's expenses under it, back to wherever the home was opened from.
         onConfirm={() => { mediumHaptic(); setDeleteConfirm(false); deleteHome(home.id); router.dismiss(2); }}
         title={`Delete ${home.name}?`}
-        body="This will remove the home and all its expenses. This cannot be undone."
+        body={`This will remove the ${groupLook(homeKind(home)).noun} and all its expenses. This cannot be undone.`}
         confirmLabel="Delete"
         confirmVariant="destructive"
       />

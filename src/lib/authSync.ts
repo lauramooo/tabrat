@@ -1,15 +1,16 @@
 import { AppState } from 'react-native';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
-import { DEFAULT_PAY_APP_KEY, getStorageItem, PAYMENT_HANDLES_KEY, PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/app/settings';
+import { DEFAULT_PAY_APP_KEY, getStorageItem, NOTIFY_INVITES_KEY, NOTIFY_NUDGES_KEY, NOTIFY_SCAN_KEY, PAYMENT_HANDLES_KEY, PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/utils/profileStorage';
 import { refreshAccountNames, refreshAccountPhotos } from '@/lib/accountPhotos';
 import { flushOutbox, keepPending, markPulled, pendingRows, useSyncStore } from '@/lib/outbox';
 import { uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
+import { pullAutoNudges } from '@/lib/autoNudges';
 import { pullReminders } from '@/lib/reminders';
 import { supabase } from '@/lib/supabase';
 import { isUploadedUrl, setSyncUserId, setSyncUserName, syncProfilePayMethods, syncUserId } from '@/lib/sync';
 import { useSplitStore } from '@/store/useSplitStore';
-import type { ExtraCharge, Home, Payer, PaymentStatus, Person, ReceiptItem, SettlePayment, SplitRecord, Trip } from '@/types';
+import type { Dispute, ExtraCharge, Home, Payer, PaymentMethod, PaymentStatus, Person, ReceiptItem, Revision, SettlePayment, SplitRecord, Trip } from '@/types';
 import { fmt } from '@/utils/calculator';
 import { errorMessage } from '@/utils/errors';
 import { sameName } from '@/utils/sortPeople';
@@ -57,6 +58,7 @@ function logOthersActivity(prev: PulledState, next: PulledState, userId: string,
     logActivity({
       id: `exp:${r.id}`, kind: 'expense', tier: 'involves', target: { type: g.type, id: g.id },
       text: `New expense in ${g.name}: ${r.restaurantName || 'Expense'}, ${fmt(r.total, r.currency ?? g.currency)}`,
+      title: r.restaurantName || 'Expense', sub: g.name, amount: r.total, currency: r.currency ?? g.currency,
     });
   }
 
@@ -68,14 +70,25 @@ function logOthersActivity(prev: PulledState, next: PulledState, userId: string,
     if (!g || !knownGroups.has(g.id)) continue;
     const before = prevPayments.get(p.id);
     const target = { type: g.type, id: g.id };
+    if (!before && p.viaLink && p.confirmed === false && isMe(p.to)) {
+      logActivity({
+        id: `linkpay:${p.id}`, kind: 'payment', tier: 'involves', target,
+        text: `${p.from} says they paid you ${fmt(p.amount, g.currency)} in ${g.name} — confirm it on Balance`,
+        title: `${p.from} says they paid you`, sub: `${g.name} · confirm on Balance`, who: p.from, amount: p.amount, currency: g.currency, incoming: true,
+      });
+      continue;
+    }
     if (!before) {
-      if (isMe(p.recordedBy) || p.confirmed === false || !(isMe(p.from) || isMe(p.to))) continue;
+      // A debt let go tells nobody; one said to be paid on the web link waits on the bell as "needs you".
+      if (isMe(p.recordedBy) || p.confirmed === false || p.method === 'forgiven' || !(isMe(p.from) || isMe(p.to))) continue;
       logActivity({
         id: `paylog:${p.id}`, kind: 'payment', tier: 'involves', target,
         text: `${p.recordedBy ?? p.to} marked ${fmt(p.amount, g.currency)} paid from ${p.from} to ${p.to} in ${g.name}`,
+        title: `${p.from} paid ${isMe(p.to) ? 'you' : p.to}`, sub: isMe(p.to) ? undefined : 'Settled', who: isMe(p.from) ? undefined : p.from,
+        amount: p.amount, currency: g.currency, incoming: isMe(p.to),
       });
     } else if (before.confirmed === false && p.confirmed !== false && isMe(p.from)) {
-      logActivity({ id: `conf:${p.id}`, kind: 'payment', tier: 'involves', target, text: `${p.to} confirmed your ${fmt(p.amount, g.currency)} payment in ${g.name}` });
+      logActivity({ id: `conf:${p.id}`, kind: 'payment', tier: 'involves', target, text: `${p.to} confirmed your ${fmt(p.amount, g.currency)} payment in ${g.name}`, title: `${p.to} confirmed your payment`, sub: g.name, who: p.to, amount: p.amount, currency: g.currency });
     }
   }
 }
@@ -109,6 +122,8 @@ export async function pullRemoteStateAndReplace(userId: string) {
     currency: t.currency ?? undefined, currencies: t.currencies ?? undefined,
     budget: t.budget ?? undefined, groupBudget: t.group_budget ?? undefined,
     joinCode: t.join_code ?? undefined, personLinks: t.person_links ?? undefined, ownerId: t.user_id ?? undefined,
+    shareToken: t.share_token ?? undefined,
+    kind: t.kind ?? undefined, defaultSplit: t.default_split ?? undefined,
     photoUri: t.photo_url ?? (isUploadedUrl(localTripPhotos.get(t.id)) ? undefined : localTripPhotos.get(t.id)),
   }));
   const localHomePhotos = new Map(useSplitStore.getState().homes.map((h) => [h.id, h.photoUri]));
@@ -116,9 +131,12 @@ export async function pullRemoteStateAndReplace(userId: string) {
     id: h.id, name: h.name, emoji: h.emoji, members: h.members ?? [], createdAt: h.created_at,
     endDate: h.end_date ?? undefined, currency: h.currency ?? undefined, status: h.status ?? undefined,
     joinCode: h.join_code ?? undefined, personLinks: h.person_links ?? undefined, ownerId: h.user_id ?? undefined,
+    shareToken: h.share_token ?? undefined,
+    kind: h.kind ?? undefined, budget: h.budget ?? undefined, groupBudget: h.group_budget ?? undefined,
+    defaultSplit: h.default_split ?? undefined,
     photoUri: h.photo_url ?? (isUploadedUrl(localHomePhotos.get(h.id)) ? undefined : localHomePhotos.get(h.id)),
   }));
-  const mappedFriends: Person[] = (friends.data ?? []).map((f) => ({ id: f.id, name: f.name, userId: f.linked_user_id ?? undefined }));
+  const mappedFriends: Person[] = (friends.data ?? []).map((f) => ({ id: f.id, name: f.name, userId: f.linked_user_id ?? undefined, nickname: f.nickname ?? undefined }));
   // This device's own copies of receipt photos are local-only and survive the pull from here.
   const localImages = new Map(useSplitStore.getState().history.map((r) => [r.id, r.imageUri]));
   const mappedHistory: SplitRecord[] = (history.data ?? []).map((r) => ({
@@ -142,14 +160,19 @@ export async function pullRemoteStateAndReplace(userId: string) {
     paymentStatuses: (r.payment_statuses ?? undefined) as PaymentStatus[] | undefined,
     source: (r.source ?? undefined) as 'manual' | 'scan' | undefined,
     joinCode: r.join_code ?? undefined, ownerId: r.user_id ?? undefined,
+    revisions: (r.revisions ?? undefined) as Revision[] | undefined,
+    disputes: r.disputes?.length ? (r.disputes as Dispute[]) : undefined,
+    shareToken: r.share_token ?? undefined,
   }));
   const mappedTripPayments: (SettlePayment & { tripId: string })[] = (tripPayments.data ?? []).map((p) => ({
     id: p.id, tripId: p.trip_id, from: p.from_name, to: p.to_name, amount: p.amount, date: p.date,
     recordedBy: p.recorded_by ?? undefined, confirmed: p.confirmed ?? undefined,
+    method: (p.method ?? undefined) as PaymentMethod | undefined, viaLink: p.via_link || undefined,
   }));
   const mappedHomePayments: (SettlePayment & { homeId: string })[] = (homePayments.data ?? []).map((p) => ({
     id: p.id, homeId: p.home_id, from: p.from_name, to: p.to_name, amount: p.amount, date: p.date,
     recordedBy: p.recorded_by ?? undefined, confirmed: p.confirmed ?? undefined,
+    method: (p.method ?? undefined) as PaymentMethod | undefined, viaLink: p.via_link || undefined,
   }));
 
   // An empty device is a first sign-in, not news, so it logs nothing.
@@ -181,9 +204,19 @@ export async function pullRemoteStateAndReplace(userId: string) {
   if (profileRes.data?.display_name) await setStorageItem(PROFILE_USERNAME_KEY, profileRes.data.display_name);
   if (profileRes.data?.username) await setStorageItem(PROFILE_HANDLE_KEY, profileRes.data.username);
   if (profileRes.data?.photo_url) await setStorageItem(PROFILE_PHOTO_KEY, profileRes.data.photo_url);
-  if (profileRes.data) await reconcilePayMethods(profileRes.data);
+  if (profileRes.data) {
+    await reconcilePayMethods(profileRes.data);
+    // Notification choices follow the account onto every phone — unless a change made here is still queued.
+    const profilePending = useSyncStore.getState().entries.some((e) => e.uid === userId && e.key === 'update:profiles');
+    if (!profilePending) {
+      if (typeof profileRes.data.notify_invites === 'boolean') await setStorageItem(NOTIFY_INVITES_KEY, profileRes.data.notify_invites ? '1' : '0');
+      if (typeof profileRes.data.notify_scan === 'boolean') await setStorageItem(NOTIFY_SCAN_KEY, profileRes.data.notify_scan ? '1' : '0');
+      if (typeof profileRes.data.notify_nudges === 'boolean') await setStorageItem(NOTIFY_NUDGES_KEY, profileRes.data.notify_nudges ? '1' : '0');
+    }
+  }
 
   await pullReminders();
+  await pullAutoNudges();
 
   // Trips/homes/bills from before your own name was linked automatically get linked now.
   useSplitStore.getState().linkSelfEverywhere();
@@ -251,7 +284,7 @@ function subscribeRealtime(uid: string) {
     realtimeTimer = setTimeout(() => { void refreshFromServer({ force: true }); }, 500);
   };
   const ch = supabase.channel(`sync:${uid}`);
-  for (const table of ['trips', 'homes', 'split_records', 'trip_payments', 'home_payments']) {
+  for (const table of ['trips', 'homes', 'split_records', 'trip_payments', 'home_payments', 'auto_nudges']) {
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, bump);
   }
   channel = ch;

@@ -4,17 +4,19 @@ import { useEffect, useRef, useState } from 'react';
 import { Stack, usePathname, useRouter } from 'expo-router';
 import { Animated as RNAnimated, Image, Modal, Platform, Pressable, StyleProp, StyleSheet, useWindowDimensions, View, ViewStyle } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, runOnJS, useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, ChevronSize, CloseButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditSheet, FieldLabel, FooterBar, Input, IconMenu, ModalBackdrop, sheetCardStyle } from '@/components/design';
+import { Button, ChevronSize, CloseButton, ConfirmModal, DateRangeCalendarModal, DateRangeField, EditSheet, FieldLabel, FooterBar, HEADER_TITLE_GAP, HeaderSubtitle, HeaderTitle, Input, IconMenu, ModalBackdrop, ModalGrabber, MoreActions, sheetCardStyle, SwipeToClose } from '@/components/design';
 import { dropSheet, riseSheet } from '@/components/design/FullModal';
 import { BillInviteSheet, BillShareModal } from '@/components/BillShareModal';
-import { CalendarIcon, CameraIcon, ItemsIcon, MoreIcon, PencilIcon, ScanIcon, ScissorIcon, SendIcon, TagIcon, TrashIcon, WalletPaidIcon } from '@/components/FigmaIcons';
-import { CheckMark } from '@/components/design/CircleButtons';
+import { CalendarIcon, CameraIcon, CheckCircleIcon, ItemsIcon, LinkIcon, PencilIcon, SaveIcon, ScanIcon, ScissorIcon, SendIcon, TagIcon, TrashIcon, WalletPaidIcon } from '@/components/FigmaIcons';
+import { ShareLinkModal } from '@/components/ShareLinkModal';
+import { csvFileName, ledgerCsv, shareCsv } from '@/utils/exportCsv';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
+import { markBillOpened } from '@/utils/billChanged';
 import { billSwipeDrag, billSwipePos, resetBillSwipe, setBillSwipeArriving, takeBillSwipeArriving } from '@/utils/billSwipe';
 import { fmtDate, fmtDateRange } from '@/utils/date';
 import { COVER_HEADER_HEIGHT } from '@/constants/cover';
@@ -22,35 +24,15 @@ import { resolveReceiptUri } from '@/utils/receiptImage';
 import { receiptPhotoUri } from '@/lib/receiptPhotos';
 import { receiptHint, receiptIconRef, useReceiptFlight, useReceiptViewing } from '@/utils/receiptFlight';
 import { selectionHaptic, lightHaptic } from '@/utils/haptics';
+import { usePinchZoom } from '@/utils/usePinchZoom';
 import { Text } from '@/components/design/Text';
+import { Dim } from '@/components/design/Dim';
 
 // The title bar's sides: the ⋮ (20), a gap and the close X (22).
 const BH_SIDE = 64;
 // The receipt photo, a portrait slip the height of the name and date, left of them.
 export const RECEIPT_W = 36;
 export const RECEIPT_H = 46;
-
-// -- Large header title: name + date underneath, as its own full-width row so a long name never
-// runs behind header buttons. Used by trip/new; bills have their own bar in BillHeader below. -----
-
-export function ScreenHeaderTitle({ name, date, endDate, reserveDateSlot = true, children }: {
-  name: string; date?: string; endDate?: string; reserveDateSlot?: boolean; children?: React.ReactNode;
-}) {
-  const { width } = useWindowDimensions();
-  const maxTitleWidth = Math.max(140, width - 40);
-  const dateText = date ? fmtDateRange(date, endDate) || date : '00/00/0000';
-  return (
-    <View style={{ alignItems: 'center', maxWidth: maxTitleWidth }}>
-      <Text style={styles.screenTitle} numberOfLines={1} ellipsizeMode="tail">{name}</Text>
-      {(date || reserveDateSlot) && (
-        <View style={[styles.titleDate, !date && { opacity: 0 }]}>
-          <Text style={styles.screenDate}>{dateText}</Text>
-        </View>
-      )}
-      {children}
-    </View>
-  );
-}
 
 // -- The card a bill sits in: the bill's four tabs are each their own screen, presented over the page
 // the bill was opened from (transparentModal, in the root layout) and drawn in this one card, as tall
@@ -72,7 +54,7 @@ export function closeBillSheet(then: () => void) {
  * two of them stacked — a darker flash behind the card.
  */
 export function BillDim() {
-  return <RNAnimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.sheetDim, { opacity: billSheetEnter }]} />;
+  return <Dim opacity={billSheetEnter} />;
 }
 
 export function BillSheet({ children }: { children: React.ReactNode }) {
@@ -81,7 +63,7 @@ export function BillSheet({ children }: { children: React.ReactNode }) {
   // Checked while rendering, before the tab being replaced unmounts: none open means the bill's just been opened.
   const [opening] = useState(() => {
     const first = openBillSheets === 0;
-    if (first) { billSheetEnter.setValue(0); receiptHint.reset(); }
+    if (first) { billSheetEnter.setValue(0); receiptHint.reset(); markBillOpened(); }
     return first;
   });
   useEffect(() => {
@@ -89,24 +71,33 @@ export function BillSheet({ children }: { children: React.ReactNode }) {
     if (opening) riseSheet(billSheetEnter);
     return () => { openBillSheets--; };
   }, [opening]);
+  const leave = useLeaveBill();
   const rise = billSheetEnter.interpolate({ inputRange: [0, 1], outputRange: [win.height, 0] });
   return (
     <View style={[styles.sheetBackdrop, { paddingTop: insets.top + Spacing.md }]}>
-      <RNAnimated.View style={[sheetCardStyle, styles.sheetCard, { paddingBottom: insets.bottom, transform: [{ translateY: rise }] }]}>
-        {children}
-      </RNAnimated.View>
+      {/* A tap above the card leaves the bill, as a swipe down does. Behind the card, so taps on it stay its own. */}
+      <Pressable style={StyleSheet.absoluteFill} onPress={() => leave()} accessibilityLabel="Close tab" />
+      {/* Swiped down by the bar on its title bar (TitleBar), as every pop-up is. */}
+      <SwipeToClose style={styles.sheetMove}>
+        <RNAnimated.View style={[sheetCardStyle, styles.sheetCard, { paddingBottom: insets.bottom, transform: [{ translateY: rise }] }]}>
+          {children}
+        </RNAnimated.View>
+      </SwipeToClose>
     </View>
   );
 }
 
 /** Leaves the bill: the card drops, then back to where it was opened from. */
-function useLeaveBill() {
+export function useLeaveBill() {
   const router = useRouter();
-  return () => closeBillSheet(() => (router.canGoBack() ? router.back() : router.replace('/')));
+  return (after?: () => void) => closeBillSheet(() => {
+    if (router.canGoBack()) router.back(); else router.replace('/');
+    after?.();
+  });
 }
 
-// -- The top bar of a bill: the title with its date under it, and on the right one button then the
-// close X, as on every pop-up. The date's line is held open while there's no date.
+// -- The top bar of a bill: the bar it's swiped down by, as on every pop-up (ModalGrabber), then the title with
+// its date under it and the ⋮ on the right. The date's line is held open while there's no date.
 
 export function TitleBar({ title, date, left, right }: {
   title: string; date?: string; left?: React.ReactNode; right?: React.ReactNode;
@@ -114,26 +105,27 @@ export function TitleBar({ title, date, left, right }: {
   const leave = useLeaveBill();
   const viewing = useReceiptViewing((v) => v.viewing);
   const side = styles.bhSide;
-  // The bar is the same height and the name sits level with the ⋮ and the close X whatever is added to it:
+  // The bar is the same height and the name sits level with the ⋮ whatever is added to it:
   // anything in `left` (the receipt) is laid over the bar's left edge, and the name and date step in to clear it.
-  const inset = left ? RECEIPT_W + 10 : 0;
+  const inset = left ? RECEIPT_W + HEADER_TITLE_GAP : 0;
   return (
+    <ModalGrabber flush onDismiss={() => leave()}>
     <View style={styles.bhBar}>
       <View style={styles.bhBarRow}>
         <View style={[styles.bhCenter, { paddingLeft: inset }]}>
-          <Text style={[styles.bhTitle, styles.bhShrink]} numberOfLines={1}>{title}</Text>
+          <HeaderTitle>{title}</HeaderTitle>
         </View>
         <View style={[side, styles.bhRight, viewing && { opacity: 0 }]} pointerEvents={viewing ? 'none' : 'auto'}>
           {right}
-          <CloseButton onPress={leave} />
         </View>
       </View>
       {/* The date under the name, the name itself level with the buttons either side. */}
       <View style={[styles.bhDateRow, { paddingHorizontal: Spacing.screen, paddingLeft: Spacing.screen + inset }]}>
-        <Text style={styles.bhDate} numberOfLines={1}>{date ? (fmtDate(date) || date) : ' '}</Text>
+        <HeaderSubtitle>{date ? (fmtDate(date) || date) : ''}</HeaderSubtitle>
       </View>
       {!!left && <View style={styles.bhLeft}>{left}</View>}
     </View>
+    </ModalGrabber>
   );
 }
 
@@ -145,22 +137,18 @@ export function BillHeader() {
   const { items, restaurantName, receiptDate, imageUri, imageUrl, setRestaurantName, setReceiptDate, savedSplitId, deleteHistory, closeTab, reset } = useSplitStore();
   // This device's copy of the receipt photo if it has one, else the uploaded copy.
   const receiptUri = receiptPhotoUri(resolveReceiptUri(imageUri), imageUrl);
-  const router = useRouter();
-  const insets = useSafeAreaInsets();
-  // The actions menu renders in a full-screen Modal, which ignores the header's own layout
-  // entirely — position it using the safe-area inset plus the standard native header content
-  // height so it lands just under the header button regardless of notch/status-bar size, instead
-  // of a fixed pixel guess that only worked on the one device it was eyeballed against.
-  const headerContentHeight = Platform.OS === 'ios' ? 44 : 56;
-  const actionsTop = insets.top + Spacing.md + headerContentHeight + 6;
   const [editModal, setEditModal] = useState(false);
   const [editName, setEditName] = useState('');
   const [titleKey, setTitleKey] = useState(0);
   const [editDate, setEditDate] = useState('');
-  const [actionsModal, setActionsModal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const leave = useLeaveBill();
   const [shareVisible, setShareVisible] = useState(false);
   const [inviteVisible, setInviteVisible] = useState(false);
+  const [linkVisible, setLinkVisible] = useState(false);
+  // A saved bill on its own (not a trip's or home's — those share and export as the group).
+  const savedBill = useSplitStore((st) => (savedSplitId ? st.history.find((r) => r.id === savedSplitId && !r.tripId && !r.homeId) : undefined));
 
   // The ⋮ menu only once there's a bill to act on (not on a blank Receipt tab); its space stays.
   const hasBill = !!(savedSplitId || restaurantName || receiptUri || items.length);
@@ -171,58 +159,46 @@ export function BillHeader() {
 
   const handleDelete = () => {
     if (savedSplitId) deleteHistory(savedSplitId);
-    reset();
     setConfirmDelete(false);
-    closeBillSheet(() => router.replace('/'));
+    // The card drops and the bill is left the way it came (as a swipe down does), then emptied —
+    // emptying it first showed a blank "New bill" card on the way down.
+    leave(reset);
+  };
+
+  const handleClose = () => {
+    if (savedSplitId) closeTab(savedSplitId);
+    setConfirmClose(false);
+    leave(reset);
   };
 
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <TitleBar title={restaurantName || 'New bill'} date={receiptDate}
+      <TitleBar title={restaurantName || 'New tab'} date={receiptDate}
         left={receiptUri ? <ReceiptButton /> : undefined}
         right={hasBill && (
-          <PressBtn onPress={() => setActionsModal(true)} activeOpacity={0.5} hitSlop={12}>
-            <MoreIcon color={C.text} size={20} />
-          </PressBtn>
+          <MoreActions items={[
+            { key: 'edit', label: 'Edit', Icon: PencilIcon, pressBorderColor: C.yellowSoft, onPress: () => { lightHaptic(); openEdit(); } },
+            { key: 'share', label: 'Share', Icon: SendIcon, pressBorderColor: C.yellowSoft, onPress: () => { lightHaptic(); setShareVisible(true); } },
+            { key: 'invite', label: 'Invite to tab', Icon: SendIcon, pressBorderColor: C.yellowSoft, onPress: () => { lightHaptic(); setInviteVisible(true); } },
+            ...(savedBill ? [
+              { key: 'link', label: 'View-only link', Icon: LinkIcon, pressBorderColor: C.yellowSoft, onPress: () => { lightHaptic(); setLinkVisible(true); } },
+              { key: 'export', label: 'Export CSV', Icon: SaveIcon, pressBorderColor: C.yellowSoft,
+                onPress: () => { lightHaptic(); void shareCsv(csvFileName(savedBill.restaurantName || 'tab'), ledgerCsv([savedBill], [], savedBill.currency ?? 'USD')); } },
+            ] : []),
+            ...(savedSplitId ? [{ key: 'close', label: 'Close tab', Icon: CheckCircleIcon, pressBorderColor: C.yellowSoft,
+              onPress: () => { lightHaptic(); setConfirmClose(true); } }] : []),
+            { key: 'delete', label: 'Delete', Icon: TrashIcon, color: C.errorText, pressBorderColor: C.errorSoft, onPress: () => setConfirmDelete(true) },
+          ]} />
         )} />
-
-      {/* Actions menu — Apple-style dropdown from header button */}
-      <Modal visible={actionsModal} transparent animationType="fade" onRequestClose={() => setActionsModal(false)}>
-        <ModalBackdrop style={styles.actionsBackdrop} onPress={() => setActionsModal(false)}>
-          <View style={[styles.actionsCard, { top: actionsTop }]}>
-            <PressBtn style={styles.actionsRow} onPress={() => { setActionsModal(false); openEdit(); }} activeOpacity={0.6}>
-              <PencilIcon color={C.textSub} size={17} />
-              <Text style={styles.actionsRowText}>Edit</Text>
-            </PressBtn>
-            <PressBtn style={[styles.actionsRow, styles.actionsRowDivider]} onPress={() => { setActionsModal(false); setShareVisible(true); }} activeOpacity={0.6}>
-              <SendIcon color={C.textSub} size={17} />
-              <Text style={styles.actionsRowText}>Share</Text>
-            </PressBtn>
-            <PressBtn style={[styles.actionsRow, styles.actionsRowDivider]} onPress={() => { setActionsModal(false); setInviteVisible(true); }} activeOpacity={0.6}>
-              <SendIcon color={C.textSub} size={17} />
-              <Text style={styles.actionsRowText}>Invite to tab</Text>
-            </PressBtn>
-            {!!savedSplitId && (
-              <PressBtn style={[styles.actionsRow, styles.actionsRowDivider]} onPress={() => { setActionsModal(false); closeTab(savedSplitId); reset(); closeBillSheet(() => router.replace('/')); }} activeOpacity={0.6}>
-                <CheckMark selected={false} color={C.textSub} />
-                <Text style={styles.actionsRowText}>Close bill</Text>
-              </PressBtn>
-            )}
-            <PressBtn style={[styles.actionsRow, styles.actionsRowDivider]} onPress={() => { setActionsModal(false); setConfirmDelete(true); }} activeOpacity={0.6}>
-              <TrashIcon color={C.error} size={17} />
-              <Text style={[styles.actionsRowText, { color: C.error }]}>Delete</Text>
-            </PressBtn>
-          </View>
-        </ModalBackdrop>
-      </Modal>
 
       {shareVisible && <BillShareModal onClose={() => setShareVisible(false)} />}
       {inviteVisible && <BillInviteSheet onClose={() => setInviteVisible(false)} />}
+      {linkVisible && savedBill && <ShareLinkModal kind="bill" id={savedBill.id} name={savedBill.restaurantName || 'Tab'} token={savedBill.shareToken} onClose={() => setLinkVisible(false)} />}
 
       {/* Edit bill sheet */}
-      <EditSheet visible={editModal} onClose={() => setEditModal(false)} title="Edit bill">
-        <Input placeholder="Bill name" placeholderTextColor={C.textDim} value={editName} onChangeText={setEditName} />
+      <EditSheet visible={editModal} onClose={() => setEditModal(false)} title="Edit tab">
+        <Input placeholder="Tab name" placeholderTextColor={C.textDim} value={editName} onChangeText={setEditName} />
         <View>
           <FieldLabel>DATE</FieldLabel>
           <DateRangeField single clearable={false} startDate={editDate || receiptDate} onChange={(d) => setEditDate(d)} />
@@ -235,11 +211,21 @@ export function BillHeader() {
         </View>
       </EditSheet>
 
+      {/* Close confirmation */}
+      <ConfirmModal
+        visible={confirmClose}
+        onClose={() => setConfirmClose(false)}
+        title="Close tab?"
+        body="It's marked as settled. You can reopen it from Home: see all, under Settled."
+        confirmLabel="Close tab"
+        onConfirm={handleClose}
+      />
+
       {/* Delete confirmation */}
       <ConfirmModal
         visible={confirmDelete}
         onClose={() => setConfirmDelete(false)}
-        title="Remove bill?"
+        title="Remove tab?"
         body="This will remove the tab from your history."
         confirmLabel="Delete"
         confirmVariant="destructive"
@@ -317,61 +303,8 @@ export function ReceiptButton() {
     const w = Math.min(maxW, maxH * ratio);
     return { w, h: w / ratio };
   })();
-  // Pinch to zoom, drag to move about while zoomed, double-tap to jump in and out: the way a photo behaves on an
-  // iPhone. The frame (the photo's shape) never moves or resizes; only the picture inside it does, zooming about
-  // the fingers and never panned past its own edges, so the frame is always full and nothing slides out of it.
-  const scale = useSharedValue(1), baseScale = useSharedValue(1);
-  const tx = useSharedValue(0), ty = useSharedValue(0), baseX = useSharedValue(0), baseY = useSharedValue(0);
-  const pinchX = useSharedValue(0), pinchY = useSharedValue(0);
-  const frameW = useSharedValue(1), frameH = useSharedValue(1);
-  frameW.value = fit.w; frameH.value = fit.h;
-  const resetZoom = () => { scale.value = 1; baseScale.value = 1; tx.value = 0; ty.value = 0; baseX.value = 0; baseY.value = 0; };
-  const zoom = Gesture.Simultaneous(
-    Gesture.Pinch()
-      .onStart((e) => { pinchX.value = e.focalX; pinchY.value = e.focalY; baseX.value = tx.value; baseY.value = ty.value; })
-      .onUpdate((e) => {
-        'worklet';
-        const next = Math.min(5, Math.max(1, baseScale.value * e.scale));
-        const k = next / baseScale.value;
-        const cx = frameW.value / 2, cy = frameH.value / 2;
-        // The point under the fingers when they landed stays under them, wherever they've moved to.
-        const x = (e.focalX - cx) - k * (pinchX.value - cx - baseX.value);
-        const y = (e.focalY - cy) - k * (pinchY.value - cy - baseY.value);
-        const mx = ((next - 1) * frameW.value) / 2, my = ((next - 1) * frameH.value) / 2;
-        scale.value = next;
-        tx.value = Math.min(mx, Math.max(-mx, x));
-        ty.value = Math.min(my, Math.max(-my, y));
-      })
-      .onEnd(() => {
-        baseScale.value = scale.value; baseX.value = tx.value; baseY.value = ty.value;
-        if (scale.value <= 1.01) { scale.value = withTiming(1); tx.value = withTiming(0); ty.value = withTiming(0); baseScale.value = 1; baseX.value = 0; baseY.value = 0; }
-      }),
-    Gesture.Pan()
-      .minPointers(1).maxPointers(1)
-      .onUpdate((e) => {
-        'worklet';
-        if (baseScale.value <= 1) return;
-        const mx = ((scale.value - 1) * frameW.value) / 2, my = ((scale.value - 1) * frameH.value) / 2;
-        tx.value = Math.min(mx, Math.max(-mx, baseX.value + e.translationX));
-        ty.value = Math.min(my, Math.max(-my, baseY.value + e.translationY));
-      })
-      .onEnd(() => { baseX.value = tx.value; baseY.value = ty.value; }),
-    Gesture.Tap().numberOfTaps(2).onEnd((e) => {
-      'worklet';
-      const next = scale.value > 1 ? 1 : 2.5;
-      if (next === 1) { tx.value = withTiming(0); ty.value = withTiming(0); baseX.value = 0; baseY.value = 0; }
-      else {
-        const cx = frameW.value / 2, cy = frameH.value / 2;
-        const mx = ((next - 1) * frameW.value) / 2, my = ((next - 1) * frameH.value) / 2;
-        const x = Math.min(mx, Math.max(-mx, (cx - e.x) * (next - 1))), y = Math.min(my, Math.max(-my, (cy - e.y) * (next - 1)));
-        tx.value = withTiming(x); ty.value = withTiming(y); baseX.value = x; baseY.value = y;
-      }
-      scale.value = withTiming(next); baseScale.value = next;
-    }),
-  );
-  const zoomStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: scale.value }],
-  }));
+  // Pinch to zoom, drag about, double-tap in and out (usePinchZoom); the frame keeps the photo's shape.
+  const { gesture: zoom, style: zoomStyle, reset: resetZoom } = usePinchZoom(fit.w, fit.h);
   // Rescanning closes the viewer first and only then goes to the Items tab: navigating while the
   // pop-up is still dismissing leaves iOS holding a dead overlay over the page, which then ignores every touch.
   const wantsScan = useRef<'again' | 'change' | null>(null);
@@ -402,7 +335,7 @@ export function ReceiptButton() {
         </PressBtn>
       </View>
       <Modal visible={open} transparent animationType="fade" onShow={resetZoom} onRequestClose={() => setOpen(false)} onDismiss={goScan}>
-        <ModalBackdrop style={styles.receiptOverlay} onPress={() => setOpen(false)}>
+        <ModalBackdrop dim style={styles.receiptOverlay} onPress={() => setOpen(false)}>
           {/* Held invisible until the photo's shape is known, so it doesn't jump from a guess to its size. */}
           <GestureHandlerRootView style={[styles.receiptStage, { paddingTop: insets.top + COVER_HEADER_HEIGHT }]} onLayout={(e) => setStage({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
             <View style={[fit && { width: fit.w, height: fit.h }, { opacity: photo ? 1 : 0 }]}>
@@ -422,10 +355,11 @@ export function ReceiptButton() {
           {/* Scanning it again starts from here, on the Items tab. The pop-up's buttons take the place of the page's own
               footer (Pay, the receipt button), which this solid strip covers, so the two sets never show together. */}
           <FooterBar row edge background={RESCAN_STRIP}>
-            <Button variant="black" size="big" label="Rescan receipt" icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
-              onPress={() => { lightHaptic(); rescan('again'); }} style={{ flex: 1 }} />
+            {/* The main button on the right, as in every footer. */}
             <Button variant="secondary" size="big" label="Change receipt"
               onPress={() => { lightHaptic(); rescan('change'); }} style={{ flex: 1, backgroundColor: C.bg }} />
+            <Button variant="black" size="big" label="Rescan receipt" icon={<ScanIcon color={C.text} size={ChevronSize.medium} />}
+              onPress={() => { lightHaptic(); rescan('again'); }} style={{ flex: 1 }} />
           </FooterBar>
         </ModalBackdrop>
       </Modal>
@@ -596,17 +530,10 @@ export function BillSwipe({ active, enabled = true, style, children }: {
 }
 
 const styles = StyleSheet.create({
-  // Full-width row rendered below the native header bar (which shows only the back/more buttons)
-  // so the title never has to share horizontal space with them — see ScreenHeaderTitle above.
-  subHeaderRow: { backgroundColor: C.bg, alignItems: 'center', paddingBottom: 8 },
-  // ScreenHeaderTitle
-  screenTitle: { ...Type.h3, color: C.text, letterSpacing: 0.3 },
-  titleDate: { marginTop: -4 },
-  screenDate: { ...Type.cardDesc, color: C.textSub },
   // BillSheet: FullModal's backdrop and card, the tab drawing its own padding.
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end' },
-  sheetDim: { backgroundColor: C.scrim },
-  sheetCard: { flex: 1, padding: 0, gap: 0, backgroundColor: C.bg },
+  sheetMove: { flex: 1 },
+  sheetCard: { flex: 1, paddingHorizontal: 0, paddingVertical: 0, gap: 0, backgroundColor: C.bg },
   // BillHeader
   bhBar: { backgroundColor: C.bg, paddingBottom: 4 },
   // The buttons stay where they've always been (centred 28 down); the name is centred on them.
@@ -619,22 +546,9 @@ const styles = StyleSheet.create({
   bhCenter: { flex: 1, alignItems: 'flex-start', paddingRight: 8 },
   // Tucked up under the name (which ends 12 above the row's bottom), so the bar is no taller than before.
   bhDateRow: { alignItems: 'flex-start', marginTop: -10 },
-  // Tightened as CenteredModal's titles are, so the name sits level with the buttons rather than high.
-  bhTitle: { ...Type.h3, lineHeight: 24, color: C.text },
-  bhShrink: { flexShrink: 1 },
   bhTitleInput: { alignSelf: 'stretch', textAlign: 'left', padding: 0 },
-  bhDate: { ...Type.caption, color: C.textSub },
   bhBtn: { width: 30, height: 30, borderRadius: 8, backgroundColor: C.primaryDim, justifyContent: 'center', alignItems: 'center' },
   bhFieldLabel: { ...Type.fieldLabel, color: C.textSub },
-  actionsBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.08)' },
-  actionsCard: {
-    position: 'absolute', right: 10,
-    backgroundColor: C.bg, borderRadius: 14, width: 210,
-    overflow: 'hidden',
-  },
-  actionsRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 14 },
-  actionsRowText: { ...Type.bodySmall, color: C.text },
-  actionsRowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
 
 
   headerRow: {
@@ -647,7 +561,7 @@ const styles = StyleSheet.create({
   receiptBtn: { width: RECEIPT_W, height: RECEIPT_H, borderRadius: 6, backgroundColor: C.white, borderWidth: 2, borderColor: C.text, overflow: 'hidden' },
   receiptThumb: { width: '100%', height: '100%' },
   receiptPulse: { position: 'absolute', width: RECEIPT_W * 1.4, height: RECEIPT_H * 1.4, borderRadius: Radius.md, left: -RECEIPT_W * 0.2, top: -RECEIPT_H * 0.2, backgroundColor: C.yellow },
-  receiptOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
+  receiptOverlay: { flex: 1 },
   receiptStage: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
   receiptFrame: { width: '100%', height: '100%', borderRadius: 8, overflow: 'hidden' },
   receiptZoom: { width: '100%', height: '100%' },

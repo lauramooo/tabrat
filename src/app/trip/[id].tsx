@@ -1,4 +1,6 @@
 import { stillOwed } from '@/utils/billPayments';
+import { UndoDeleteChip } from '@/components/UndoDeleteChip';
+import { deleteWithUndo } from '@/utils/deletedExpense';
 import { PersonLinksProvider } from '@/components/PersonLinks';
 import { useSwipeGuard } from '@/utils/useSwipeGuard';
 import { BillTypeIcon, ExpenseIcon, LinkIcon, ReopenIcon, TrashIcon } from '@/components/FigmaIcons';
@@ -8,9 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ProgressBar } from 'react-native-paper';
 import { ActionPill } from '@/components/ActionPill';
-import { GroupActionsMenu } from '@/components/GroupActionsMenu';
 import { ShareCodeModal } from '@/components/ShareCodeModal';
 import { ClaimRatModal } from '@/components/ClaimRatModal';
 import { EditTripModal } from '@/components/EditTripModal';
@@ -18,6 +18,7 @@ import { resetGroupScroll, useGroupScroll } from '@/utils/useGroupScroll';
 import { takeGroupEditRequest } from '@/utils/pendingGroupEdit';
 import { Avatar } from '@/components/Avatar';
 import { AddExpenseMenu } from '@/components/AddExpenseMenu';
+import { GroupBudget } from '@/components/GroupBudget';
 import { GroupPageTop } from '@/components/GroupPageTop';
 import { saveTripPhoto } from '@/lib/accountPhotos';
 import { useTripSettleUp } from '@/utils/useSettleUp';
@@ -26,7 +27,7 @@ import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
-import { fmt, fmtWhole, getCurrencySymbol } from '@/utils/calculator';
+import { fmt, fmtWhole } from '@/utils/calculator';
 import { getCategoryColorMap, getCategoryData } from '@/utils/categoryColors';
 import { fmtDate, expenseISODate, fmtDateRange } from '@/utils/date';
 import { useMyName, personShare, sortWithMeFirst } from '@/utils/sortPeople';
@@ -36,6 +37,8 @@ import { Text } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
 import { openTripExpense } from '@/utils/openExpense';
 import { useServerRefresh } from '@/utils/useServerRefresh';
+import { usePullToRefresh } from '@/utils/usePullToRefresh';
+import { groupLook, tripKind } from '@/utils/groupKinds';
 
 // ── Swipeable expense row ─────────────────────────────────────────────────────
 
@@ -181,18 +184,18 @@ function ExpenseQuickModal({ item, onClose }: { item: SplitRecord; onClose: () =
 export default function TripExpensesScreen() {
   const { id: tripId } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { history, deleteHistory, unlinkTabFromTrip, updateTrip, closeTrip, deleteTrip } = useSplitStore();
+  const { history, unlinkTabFromTrip, updateTrip, closeTrip, deleteTrip } = useSplitStore();
 
   const groupScroll = useGroupScroll(tripId!);
 
   // Opening the trip is when its expense list should catch up with what everyone else added.
   useServerRefresh();
+  const refreshControl = usePullToRefresh({ underStatusBar: true });
   useEffect(() => () => resetGroupScroll(tripId!), [tripId]);
   const [scopePerson, setScopePerson] = useState(''); // '' = all rats, else = person name
   const myName = useMyName();
   const [quickEditTab, setQuickEditTab] = useState<SplitRecord | null>(null);
   const [unlinkTab, setUnlinkTab] = useState<SplitRecord | null>(null);
-  const [actionsMenu, setActionsMenu] = useState(false);
   const [shareModal, setShareModal] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [editModalVisible, setEditModalVisible] = useState(false);
@@ -274,7 +277,7 @@ export default function TripExpensesScreen() {
       <PersonLinksProvider value={trip.personLinks ?? {}}>
       <Stack.Screen options={{ headerShown: false }} />
 
-      <ScrollView {...groupScroll.scrollProps} style={s.scroll} contentContainerStyle={[s.content, groupScroll.contentStyle]} showsVerticalScrollIndicator={false}>
+      <ScrollView {...groupScroll.scrollProps} refreshControl={refreshControl} style={s.scroll} contentContainerStyle={[s.content, groupScroll.contentStyle]} showsVerticalScrollIndicator={false}>
         <GroupPageTop
           kind="Trip"
           name={editHeaderPreview?.name || trip.name}
@@ -286,7 +289,13 @@ export default function TripExpensesScreen() {
           people={tripPeople} photoUri={trip.photoUri}
           myName={myName} settlement={settlement} currency={tripCurrency}
           active="expenses" groupId={tripId!}
-          onBack={() => router.back()} onMore={() => setActionsMenu(true)}
+          onBack={() => router.back()} actions={{
+            closeLabel: "Mark as settled",
+            onEdit: () => setEditModalVisible(true),
+            onShare: () => setShareModal(true),
+            onCloseGroup: () => { closeTrip(trip.id); router.back(); },
+            onDelete: () => setDeleteConfirm(true),
+          }}
           onChangePhoto={(photo) => saveTripPhoto(trip.id, photo)}
         />
 
@@ -320,41 +329,8 @@ export default function TripExpensesScreen() {
         )}
 
         {/* ── Budget: your own only when scoped to you, the group's only for all rats ── */}
-        {(
-          (!!trip.budget && scopePerson === myName) || (!!trip.groupBudget && !scopePerson)
-        ) && (
-          <View style={s.chartSection}>
-            <Text style={s.sectionLabel}>BUDGET</Text>
-            <View style={{ gap: 14 }}>
-              {!!trip.budget && scopePerson === myName && (() => {
-                const remaining = fromOwn(trip.budget) - myBudgetSpent;
-                const over = remaining < 0;
-                return (
-                  <View style={s.budgetRow}>
-                    <Text style={{ alignSelf: 'flex-end' }}>
-                      <Text style={[s.budgetAmt, over && { color: C.error }]}>{getCurrencySymbol(tripCurrency)}{Math.round(Math.abs(remaining))}</Text>
-                      <Text style={s.budgetSub}> {over ? 'over budget' : 'left to spend'}</Text>
-                    </Text>
-                    <ProgressBar progress={Math.min(1, myBudgetSpent / fromOwn(trip.budget))} color={over ? C.error : C.yellow} style={s.budgetBar} />
-                  </View>
-                );
-              })()}
-              {!!trip.groupBudget && !scopePerson && (() => {
-                const remaining = fromOwn(trip.groupBudget) - groupBudgetSpent;
-                const over = remaining < 0;
-                return (
-                  <View style={s.budgetRow}>
-                    <Text style={{ alignSelf: 'flex-end' }}>
-                      <Text style={[s.budgetAmt, over && { color: C.error }]}>{getCurrencySymbol(tripCurrency)}{Math.round(Math.abs(remaining))}</Text>
-                      <Text style={s.budgetSub}> {over ? 'over budget' : 'left to spend'}</Text>
-                    </Text>
-                    <ProgressBar progress={Math.min(1, groupBudgetSpent / fromOwn(trip.groupBudget))} color={over ? C.error : C.yellow} style={s.budgetBar} />
-                  </View>
-                );
-              })()}
-            </View>
-          </View>
-        )}
+        <GroupBudget budget={trip.budget ? fromOwn(trip.budget) : undefined} groupBudget={trip.groupBudget ? fromOwn(trip.groupBudget) : undefined}
+          mySpent={myBudgetSpent} groupSpent={groupBudgetSpent} currency={tripCurrency} scopePerson={scopePerson} myName={myName} />
 
         <View style={s.section}>
           {scopedTabs.length === 0 ? (
@@ -370,7 +346,7 @@ export default function TripExpensesScreen() {
                     {group.items.map((tab) => (
                       <ExpenseRow key={tab.id} tab={convertedTabs.find((c) => c.id === tab.id) ?? tab} catColor={catColorByLabel.get(tab.expenseCategory ?? 'Other')} scopePerson={scopePerson}
                         onEdit={() => openTripExpense(router, tab, tripId!)}
-                        onDelete={() => { lightHaptic(); deleteHistory(tab.id); }}
+                        onDelete={() => { lightHaptic(); deleteWithUndo(tab.id); }}
                         onUnlink={() => { lightHaptic(); setUnlinkTab(tab); }}
                         onLongPress={() => showExpenseActions(tab)}
                         onOpen={(ref) => { if (activeSwipeable.current && activeSwipeable.current !== ref) activeSwipeable.current.close(); activeSwipeable.current = ref; }} />
@@ -386,19 +362,10 @@ export default function TripExpensesScreen() {
       </ScrollView>
 
 
-      <GroupActionsMenu
-        visible={actionsMenu}
-        onDismiss={() => setActionsMenu(false)}
-        closeLabel="Mark as settled"
-        onEdit={() => setEditModalVisible(true)}
-        onShare={() => setShareModal(true)}
-        onCloseGroup={() => { closeTrip(trip.id); router.back(); }}
-        onDelete={() => setDeleteConfirm(true)}
-      />
       <ShareCodeModal
         visible={shareModal}
         onClose={() => setShareModal(false)}
-        title="Share trip"
+        title={`Share ${groupLook(tripKind(trip)).noun}`}
         code={trip.joinCode}
         message={joinInviteMessage('trip', trip.joinCode ?? '', trip.name)}
       />
@@ -411,7 +378,7 @@ export default function TripExpensesScreen() {
           deleteTrip(trip.id);
           router.back();
         }}
-        title="Delete trip?"
+        title={`Delete ${groupLook(tripKind(trip)).noun}?`}
         body={`This will permanently remove "${trip.name}" and all its expenses.`}
         confirmLabel="Delete"
         confirmVariant="destructive"
@@ -426,8 +393,8 @@ export default function TripExpensesScreen() {
           unlinkTabFromTrip(unlinkTab.id);
           setUnlinkTab(null);
         }}
-        title="Unlink from trip?"
-        body={`"${unlinkTab?.restaurantName || 'This bill'}" goes back to being its own bill and comes off this trip's who owes who.`}
+        title={`Unlink from ${groupLook(tripKind(trip)).noun}?`}
+        body={`"${unlinkTab?.restaurantName || 'This tab'}" goes back to being its own tab and comes off this ${groupLook(tripKind(trip)).noun}'s who owes who.`}
         confirmLabel="Unlink"
         confirmIcon={<LinkIcon size={16} color={C.text} />}
       />
@@ -441,6 +408,8 @@ export default function TripExpensesScreen() {
 
       {quickEditTab && <ExpenseQuickModal item={quickEditTab} onClose={() => setQuickEditTab(null)} />}
       </PersonLinksProvider>
+      {/* Undo after deleting an expense, here or from its edit pop-up. */}
+      <UndoDeleteChip />
     </SafeAreaView>
   );
 }
@@ -461,10 +430,6 @@ const s = StyleSheet.create({
 
   chartSection: { paddingHorizontal: Spacing.screen, paddingTop: 16 },
   noDataNote: { ...Type.note, color: C.textDim, textAlign: 'center', paddingVertical: 16 },
-  budgetRow: { gap: 6 },
-  budgetAmt: { ...Type.cardTitle, color: C.text },
-  budgetSub: { ...Type.cardDesc, color: C.textSub },
-  budgetBar: { height: 8, borderRadius: 4, backgroundColor: C.border },
 
   section: { paddingHorizontal: Spacing.screen, paddingTop: 16 },
   sectionLabel: { ...Type.fieldLabel, color: C.textSub, marginBottom: 10 },
@@ -484,5 +449,5 @@ const qst = StyleSheet.create({
   paidAmountRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   paidAmountText: { ...Type.cardTitle, color: C.textSub, textDecorationLine: 'line-through' },
   savedRow: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 18 },
-  savedText: { fontFamily: 'Poppins_500Medium', fontSize: 12, color: C.success },
+  savedText: { fontFamily: 'Poppins_500Medium', fontSize: 12, color: C.successText },
 });

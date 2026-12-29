@@ -1,19 +1,23 @@
 import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { RealNamesOnly, useNickname } from '@/utils/nicknames';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
 import { ActivityLog, type ActivityEntry } from '@/components/ActivityLog';
 import { SendIcon, TrashIcon } from '@/components/FigmaIcons';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
+import type { PaymentMethod } from '@/types';
 import { fmt, getCurrencySymbol, sanitizeNumberInput, type LedgerLine, type PersonReceipt, type Settlement, parseAmount } from '@/utils/calculator';
 import { fmtMonthDay } from '@/utils/date';
-import { lightHaptic, mediumHaptic } from '@/utils/haptics';
+import { mediumHaptic } from '@/utils/haptics';
 import { sameName, useMyName } from '@/utils/sortPeople';
 import { Button } from './Button';
 import { CenteredModal } from './CenteredModal';
+import { SegmentedToggle } from './SegmentedToggle';
 import { PayChips, PersonReceiptContent, personReceiptText, usePayTargets } from './Receipts';
 import { captureView, ReceiptFrame, shareImage } from './ShareImageModal';
+import { PopupScrollView } from './ModalGrabber';
 import { Text } from './Text';
 import { AppInput } from './AppInput';
 import { PaidCard, SettleForm } from './WhoOwesWho';
@@ -31,7 +35,7 @@ const TABS: { key: Tab; label: string }[] = [
  * shares exactly that as an image.
  * One canonical version, so every screen that settles up looks and behaves the same.
  */
-export function PayModal({ person, index, people, payments, currency, ledger, receipt, title, subtitle, about, onOpenExpense, canEditPayment, onEditPayment, onRemovePayment, onClose, onConfirm }: {
+export function PayModal({ person, index, people, payments, currency, ledger, receipt, title, subtitle, about, onOpenExpense, canEditPayment, onEditPayment, onRemovePayment, onClose, onConfirm, onForgive }: {
   person: string;
   /** Their place in the group's avatar-color order. */
   index: number;
@@ -56,11 +60,14 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
   onEditPayment?: (id: string, amount: number) => void;
   onRemovePayment?: (id: string) => void;
   onClose: () => void;
-  onConfirm: (payment: Settlement, amount: number) => void;
+  onConfirm: (payment: Settlement, amount: number, method?: PaymentMethod) => void;
+  /** The person owed letting a debt go (a write-off nobody is told about). */
+  onForgive?: (payment: Settlement) => void;
 }) {
   const [tab, setTab] = useState<Tab>('statement');
   const myName = useMyName();
   const [sharing, setSharing] = useState(false);
+  const nick = useNickname();
   const receiptRef = useRef<View>(null);
   // The payment line being edited (amount field + delete / save under it), and its typed amount.
   const [editing, setEditing] = useState<{ id: string; amount: string } | null>(null);
@@ -89,7 +96,9 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
       if (!l.payment || !l.paidTo) continue;
       out.push({
         key: `pay-${l.paymentId ?? l.at}`, who: { name: l.paidBy[0], index: colorIdx(l.paidBy[0]) },
-        parts: [subj(l.paidBy[0]), { t: ' paid ' }, obj(l.paidTo), { t: ` ${fmt(Math.abs(l.amount), currency)}${l.pending ? ' · waiting to confirm' : ''}` }],
+        parts: l.method === 'forgiven'
+          ? [subj(l.paidTo), { t: ' let ' }, obj(l.paidBy[0]), { t: ` off ${fmt(Math.abs(l.amount), currency)}` }]
+          : [subj(l.paidBy[0]), { t: ' paid ' }, obj(l.paidTo), { t: ` ${fmt(Math.abs(l.amount), currency)}${l.method === 'cash' ? ' in cash' : l.method === 'other' ? ' outside the app' : ''}${l.pending ? ' · waiting to confirm' : ''}` }],
         date: fmtMonthDay(l.date), at: l.at,
       });
     }
@@ -113,7 +122,8 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
     setSharing(true);
     // Close any payment editor first, so it isn't in the picture.
     setEditing(null);
-    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    // Two frames: the real names (and the closed editor) have to be drawn before the snapshot.
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(() => r(null)));
     let uri: string | null = null;
     try {
       if (receiptRef.current) uri = await captureView(receiptRef.current);
@@ -128,20 +138,17 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
   };
 
   return (
-    <CenteredModal visible onClose={onClose} title={<Text style={s.title} numberOfLines={1}>{person}</Text>}>
-      <View style={s.tabs}>
-        {TABS.map((t) => (
-          <Button key={t.key} variant="filter" size="small" active={tab === t.key} label={t.label}
-            onPress={() => { lightHaptic(); setTab(t.key); }} />
-        ))}
-      </View>
+    <CenteredModal visible onClose={onClose} title={<Text style={s.title} numberOfLines={1}>{nick(person)}</Text>}>
+      <SegmentedToggle options={TABS} value={tab} onChange={setTab} />
 
       {/* One height for both tabs, so switching never moves the pop-up. */}
       <View style={{ height: bodyH, flexShrink: 1 }}>
         {tab === 'statement' && (
           <View style={s.statement}>
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 8 }}>
+            <PopupScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingTop: 8 }}>
               <View ref={receiptRef} collapsable={false} style={{ backgroundColor: C.bg }}>
+                {/* While it's being snapshotted to send, the receipt shows real names, never your nicknames. */}
+                <RealNamesOnly on={sharing}>
                 <ReceiptFrame fluid>
                   <PersonReceiptContent
                     person={person} index={index} people={people} receipt={receipt} ledger={ledger} currency={currency} title={title} subtitle={subtitle}
@@ -168,11 +175,12 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
                     )}
                   />
                 </ReceiptFrame>
+                </RealNamesOnly>
               </View>
               {/* Under the receipt, not on it (so not in the shared image): copy where to pay, open the app, or ask for it. */}
               <PayChips targets={payTargets} currency={currency} about={about} />
               <ActivityLog entries={logEntries} />
-            </ScrollView>
+            </PopupScrollView>
             <Button variant="primary" size="small" label="Share receipt" icon={<SendIcon color={C.text} size={13} />}
               onPress={share} disabled={sharing} style={{ alignSelf: 'flex-end' }} />
           </View>
@@ -181,26 +189,27 @@ export function PayModal({ person, index, people, payments, currency, ledger, re
         {tab === 'settle' && (
           // Its own gesture root: on Android, swipes inside a Modal need one.
           <GestureHandlerRootView style={{ flex: 1 }}>
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 16, paddingTop: 4 }}>
+            <PopupScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 16, paddingTop: 4 }}>
               {payments.map((p) => (
                 <SettleForm key={`${p.from}→${p.to}`} debt={p} people={people} myName={myName} currency={currency}
-                  onSettle={(amount) => onConfirm(p, amount)} />
+                  onSettle={(amount, method) => onConfirm(p, amount, method)}
+                  onForgive={onForgive && (() => onForgive(p))} />
               ))}
 
               {/* Nothing left to pay: just what's already been paid, newest first. */}
               {payments.length === 0 && (
                 <View style={{ gap: 8 }}>
-                  <Text style={s.settled}>{myName && sameName(person, myName) ? 'You are' : `${person} is`} all settled</Text>
+                  <Text style={s.settled}>{myName && sameName(person, myName) ? 'You are' : `${nick(person)} is`} all settled</Text>
                   {paid.length > 0 && <Text style={s.paidLabel}>Already settled</Text>}
                   {paid.map((l) => (
                     <PaidCard key={l.paymentId} people={people} myName={myName} currency={currency}
-                      payment={{ id: l.paymentId!, from: l.paidBy[0], to: l.paidTo!, amount: Math.abs(l.amount), date: l.date }}
+                      payment={{ id: l.paymentId!, from: l.paidBy[0], to: l.paidTo!, amount: Math.abs(l.amount), date: l.date, method: l.method }}
                       onUndo={onRemovePayment && canEditPayment?.(l.paymentId!) ? () => { mediumHaptic(); onRemovePayment(l.paymentId!); } : undefined}
                       onSwipeOpen={handleSwipeOpen} />
                   ))}
                 </View>
               )}
-            </ScrollView>
+            </PopupScrollView>
           </GestureHandlerRootView>
         )}
       </View>
@@ -213,7 +222,6 @@ const s = StyleSheet.create({
   title: { flexShrink: 1, ...Type.h3, color: C.text },
   settled: { ...Type.note, color: C.textDim, marginBottom: 8 },
   paidLabel: { ...Type.caption, color: C.textDim },
-  tabs: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 8 },
   partialRow: { flex: 1, gap: 8, paddingHorizontal: 12 },
   partialSign: { ...Type.buttonLg, color: C.textSub },

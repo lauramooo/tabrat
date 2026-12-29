@@ -15,7 +15,7 @@ export function ProgressSummary({ left, right, progress, over, style }: {
     <View style={[s.wrap, style]}>
       <View style={s.header}>
         <Text style={s.text}>{left}</Text>
-        <Text style={[s.text, over && { color: C.error }]}>{right}</Text>
+        <Text style={[s.text, over && { color: C.errorText }]}>{right}</Text>
       </View>
       <ProgressBar progress={Math.min(1, Math.max(0, progress))} color={over ? C.error : C.yellow} style={s.bar} />
     </View>

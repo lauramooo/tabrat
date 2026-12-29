@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { AccountRows, FriendLabel, GuestRow, RatSearchNote, useAccountSearch, useGuestName, useIsGuest, useSubmitRat } from '@/components/AccountMatches';
 import { Avatar } from '@/components/Avatar';
 import { RatBubble } from '@/components/RatBubble';
-import { BUBBLE_ROW_TOP } from '@/components/RatBubbles';
-import { Dropdown, DropdownRow, FieldLabel } from '@/components/design';
+import { RatBubbleRow, RatBubbleSection } from '@/components/RatBubbles';
+import { Dropdown, DropdownRow, SectionLabel } from '@/components/design';
 import { Text, type TextInput } from '@/components/design/Text';
 import { AppInput } from '@/components/design/AppInput';
 import { C } from '@/constants/colors';
-import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
 import type { Person } from '@/types';
@@ -45,8 +44,7 @@ export function AddRats({ colorIndex, onChange }: {
   const names = people.map((p) => p.name);
   const links = useMemo(() => Object.fromEntries(people.flatMap((p) => (p.userId ? [[p.name, p.userId]] : []))), [people]);
   return (
-    <View style={s.wrap}>
-      <FieldLabel>{people.length > 0 ? `SPLITTING WITH  (${people.length})` : 'SPLITTING WITH'}</FieldLabel>
+    <RatBubbleSection heading={<SectionLabel>{people.length > 0 ? `SPLITTING WITH  (${people.length})` : 'SPLITTING WITH'}</SectionLabel>}>
       <RatBubblesField
         names={names}
         links={links}
@@ -61,7 +59,7 @@ export function AddRats({ colorIndex, onChange }: {
           onChange?.();
         }}
       />
-    </View>
+    </RatBubbleSection>
   );
 }
 
@@ -150,7 +148,7 @@ export function RatBubblesField({ names, onAdd, onRemove, links, colorIndex }: {
   return (
     <View style={s.wrap}>
       <View style={s.chipsSection}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={s.scroll} contentContainerStyle={s.row}>
+        <RatBubbleRow>
           {/* Dashed and first: there's no rat there yet. */}
           <RatBubble kind="invite" label="Invite" reserveCaption onPress={() => { selectionHaptic(); setAdding(true); setDropOpen(true); }} />
           {sorted.map(({ name, i }) => {
@@ -167,7 +165,7 @@ export function RatBubblesField({ names, onAdd, onRemove, links, colorIndex }: {
             <RatBubble key={`r-${name}`} reserveCaption name={name} index={names.length + i} faded emphasis="off"
               accessibilityLabel={`Add ${name}`} onPress={() => handleAdd(name)} />
           ))}
-        </ScrollView>
+        </RatBubbleRow>
         {adding && (
           <AppInput
               ref={inputRef}
@@ -209,11 +207,9 @@ export function RatBubblesField({ names, onAdd, onRemove, links, colorIndex }: {
 const s = StyleSheet.create({
   wrap: {},
   chipsSection: {},
-  scroll: { flexGrow: 0, flexShrink: 0, marginHorizontal: -Spacing.screen },
-  row: { paddingHorizontal: Spacing.screen, paddingTop: BUBBLE_ROW_TOP, gap: 4 },
   addField: {
     marginTop: 10, paddingHorizontal: 13, backgroundColor: 'transparent',
     borderRadius: 999, borderWidth: 1.5, borderColor: C.textDim, borderStyle: 'dashed',
   },
-  errorText: { color: C.error, ...Type.cardDesc, marginTop: 10 },
+  errorText: { color: C.errorText, ...Type.cardDesc, marginTop: 10 },
 });

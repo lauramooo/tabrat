@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
-import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { SaveFormat } from 'expo-image-manipulator';
+import { manipulableImage } from '@/utils/manipulableImage';
 
 // The phone's own document scanner (VisionKit on iPhone, Google's on Android): it finds the paper's
 // four corners itself and flattens the photo, which a plain camera shot never is. A receipt shot
@@ -34,7 +35,7 @@ export async function scanReceiptDocument(): Promise<ScannedPhoto | 'cancelled' 
     if (!path) return res.status === 'cancel' ? 'cancelled' : null;
     const uri = path.startsWith('file://') || path.includes('://') ? path : `file://${path}`;
     // The manipulator gives back the size and the base64 together, so nothing else has to read the file.
-    const rendered = await ImageManipulator.manipulate(uri).renderAsync();
+    const { rendered } = await manipulableImage(uri);
     const saved = await rendered.saveAsync({ compress: 0.85, format: SaveFormat.JPEG, base64: true });
     if (!saved.base64) return null;
     return { uri: saved.uri, width: saved.width, height: saved.height, base64: saved.base64 };

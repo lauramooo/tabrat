@@ -1,177 +1,126 @@
-import { CameraView, useCameraPermissions } from 'expo-camera';
-import { Stack, useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { AccountRows, findAccountByHandle, useAccountSearch, useAddAccountAsking } from '@/components/AccountMatches';
+import { useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { AppTitle } from '@/components/AppTitle';
 import { Avatar } from '@/components/Avatar';
-import { Button, Dropdown, FieldLabel, IconBadge, Input, KeyboardAwareScrollView, DROPDOWN_REVEAL, CopiedToastHost } from '@/components/design';
-import { ScanIcon, SendIcon } from '@/components/FigmaIcons';
-import { CODE_FIELD_WIDTH, CopyField, QrCard } from '@/components/ShareCodeModal';
+import { EditProfileSheet } from '@/components/EditProfileSheet';
+import { SendIcon } from '@/components/FigmaIcons';
+import { ScanCode } from '@/components/ScanRatCode';
+import { QR_CARD_WIDTH, QrCard } from '@/components/ShareCodeModal';
+import { Button, CopiedToastHost, FooterBar, RouteModal, SegmentedToggle, UsernameChip, PopupScrollView } from '@/components/design';
+import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
-import { parseJoinCode } from '@/utils/joinCode';
-import { addRatLink, parseRatHandle } from '@/utils/ratLinks';
-import { useMyName } from '@/utils/sortPeople';
+import { addRatLink } from '@/utils/ratLinks';
+import { useMyName, useMyPhoto } from '@/utils/sortPeople';
 import { useInviteRats } from '@/utils/useInviteRats';
-import { Text } from '@/components/design/Text';
 
-type View_ = 'code' | 'scan';
+export type ProfileTab = 'code' | 'scan';
+type Tab = ProfileTab;
 
-// "My code", from the top right of the Account page (like WhatsApp's): your QR code, which adds you
-// as a rat when scanned (by this screen's scanner or the iPhone Camera), with your username above it
-// (tap to copy) and your invite link below (tap to share). "Scan or add" scans another rat's code (or a tab's join
-// link, which joins it), or adds them by typing their username.
+// Your photo on the code card, and the white ring round it.
+const PHOTO = 88;
+const PHOTO_RING = 4;
+
+// Profile, from the rat bubble on Home. "My code": your QR code on the yellow card, which adds you as a rat when
+// scanned (by Scan code or the iPhone Camera), with your photo, your @username in a `UsernameChip` (tap to copy) over your name, big; under it Edit, which opens Edit
+// profile from the bottom (your photo — View / Change / Delete — first and last name and username), and Share for your link. "Scan": scan a rat's code or a tab's, or add a rat by username.
+// A pop-up (RouteModal) with no title: a bar on top to swipe it down by, and the full-width My code | Scan toggle
+// under it. As tall as My code; Scan is given that same height, so switching never changes its size. From the rat bubble on Home and your card on Rats. `?tab=scan` opens it on Scan.
 export default function MyCodeScreen() {
-  const [view, setView] = useState<View_>('code');
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState<Tab>(params.tab === 'scan' ? 'scan' : 'code');
+  // My code's height. It stays mounted (invisible, out of the flow) while Scan shows, so Scan can take the same
+  // height even when Profile opens on it.
+  const [codeHeight, setCodeHeight] = useState(0);
   return (
-    <SafeAreaView style={s.safe} edges={['bottom']}>
+    <RouteModal header={<SegmentedToggle options={TABS} value={tab} onChange={setTab} />}>
       <CopiedToastHost>
-        <Stack.Screen options={{ title: 'My code', headerTransparent: false, headerStyle: { backgroundColor: C.bg } }} />
-        <View style={s.chips}>
-          <Button variant="filter" size="small" active={view === 'code'} label="My code"
-            onPress={() => { selectionHaptic(); setView('code'); }} />
-          <Button variant="filter" size="small" active={view === 'scan'} label="Scan or add"
-            onPress={() => { selectionHaptic(); setView('scan'); }} />
+        <View style={tab === 'code' ? s.shown : s.hidden} pointerEvents={tab === 'code' ? 'auto' : 'none'}
+          onLayout={(e) => setCodeHeight(e.nativeEvent.layout.height)}>
+          <MyCode />
         </View>
-        {view === 'code' ? <MyCode /> : <ScanCode />}
+        {tab === 'scan' && (
+          <View style={[s.shown, codeHeight > 0 && { height: codeHeight }]}><ScanCode /></View>
+        )}
       </CopiedToastHost>
-    </SafeAreaView>
+    </RouteModal>
   );
 }
+
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'code', label: 'My code' },
+  { key: 'scan', label: 'Scan' },
+];
 
 function MyCode() {
   const myName = useMyName();
+  const myPhoto = useMyPhoto();
   const { handle, invite } = useInviteRats();
+  const [editing, setEditing] = useState(false);
   const link = handle ? addRatLink(handle) : '';
 
   return (
-    <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-      <View style={s.codeCard}>
-        <Avatar name={myName} index={0} size={56} fontSize={22} />
-        <Text style={s.name}>{myName || 'You'}</Text>
-        {handle ? (
-          <>
-            <QrCard value={link} outlined />
-            <View style={s.codeWidth}><CopyField label="USERNAME" value={`@${handle}`} big /></View>
-            <View style={s.shareRow}>
-              <Button variant="primary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />} onPress={() => { mediumHaptic(); invite(); }} />
+    // Shrinks rather than fills, so the pop-up is as tall as the card and its Share button.
+    <View style={{ flexShrink: 1 }}>
+      <PopupScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+        {/* Your photo sits on the card's top edge, half over it; under the card, what the code is for. */}
+        <View style={s.codeWrap}>
+          <View style={s.codeCard}>
+            {/* Your @username in its chip on top (tap it to copy), your whole name big under it. */}
+            {handle && <UsernameChip handle={handle} style={s.handleChip} />}
+            <View style={handle ? s.handleRow : s.nameRow}>
+              {/* `full`: your whole name, as you edit it (first and last), not just the first name shown elsewhere. */}
+              <Text full style={s.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{myName || 'You'}</Text>
             </View>
-          </>
-        ) : (
-          <Text style={s.hint}>Set a username to get your code.</Text>
+            {handle ? (
+              <>
+                <QrCard value={link} />
+                {/* The app's name big under the code, as payment apps sign theirs: as wide as the code's card. */}
+                <AppTitle size={QR_CARD_WIDTH / 5.1} style={s.wordmark} />
+              </>
+            ) : (
+              <Text style={s.hint}>Set a username with Edit to get your code.</Text>
+            )}
+          </View>
+          <View style={s.photo}>
+            <Avatar name={myName} index={0} size={PHOTO} fontSize={32} />
+          </View>
+        </View>
+      </PopupScrollView>
+      {/* Mounted only while open, so it starts from what's saved; the card follows the saved name and username. */}
+      {editing && <EditProfileSheet name={myName} handle={handle ?? ''} photo={myPhoto} onClose={() => setEditing(false)} onSaved={() => {}} />}
+      {/* Edit (your photo, name and username) to the left of Share, the main button, on the right. */}
+      <FooterBar row>
+        <Button variant="secondary" size="big" label="Edit" style={{ flex: 1 }}
+          onPress={() => { selectionHaptic(); setEditing(true); }} />
+        {handle && (
+          <Button variant="primary" size="big" label="Share" icon={<SendIcon color={C.text} size={16} />}
+            style={{ flex: 1 }} onPress={() => { mediumHaptic(); invite(); }} />
         )}
-      </View>
-    </ScrollView>
-  );
-}
-
-// Add someone by typing their username (with or without the @) — under the scanner, for when they're
-// not in the room. Matches show as you type; Enter adds the exact username straight away.
-function AddByUsername() {
-  const [search, setSearch] = useState('');
-  const [result, setResult] = useState<{ added: string } | { notFound: string } | null>(null);
-  const accounts = useAccountSearch(search, []);
-  const asking = useAddAccountAsking();
-
-  const added = (name: string) => { mediumHaptic(); setSearch(''); setResult({ added: name }); };
-  const submit = async () => {
-    const handle = search.trim().replace(/^@/, '');
-    if (!handle) return;
-    const account = await findAccountByHandle(handle);
-    if (!account) { setResult({ notFound: handle }); return; }
-    asking.add(account, added);
-  };
-
-  return (
-    <View style={{ alignSelf: 'stretch' }}>
-      <FieldLabel>OR ADD BY USERNAME</FieldLabel>
-      <Input
-        suggests
-        value={search}
-        onChangeText={(v) => { setSearch(v); setResult(null); }}
-        onSubmitEditing={submit}
-        returnKeyType="search"
-        placeholder="@username to find new rats"
-        placeholderTextColor={C.textDim}
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
-      <Dropdown mode="inline" visible={accounts.length > 0} position={{ top: 4 }} onClose={() => setSearch('')}>
-        <AccountRows accounts={accounts} add={(a) => asking.add(a, added)} onPick={() => setSearch('')} />
-      </Dropdown>
-      {result && 'added' in result && <Text style={s.added}>{`Added ${result.added} to your rats.`}</Text>}
-      {result && 'notFound' in result && <Text style={s.notFound}>{`No one has the username @${result.notFound}.`}</Text>}
-      {asking.modal}
+      </FooterBar>
     </View>
   );
 }
 
-function ScanCode() {
-  const router = useRouter();
-  const [permission, requestPermission] = useCameraPermissions();
-  const [notRatCode, setNotRatCode] = useState(false);
-  // One scan per visit: the camera reports the same code many times a second.
-  const handled = useRef(false);
-  useFocusEffect(useCallback(() => { handled.current = false; }, []));
-
-  return (
-    <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} contentContainerStyle={s.scanContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-      {permission?.granted ? (
-        <>
-          <View style={s.cameraFrame}>
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-              onBarcodeScanned={({ data }) => {
-                if (handled.current) return;
-                // A tab's join link joins it (in place of this screen, so back doesn't scan it again).
-                const code = parseJoinCode(data);
-                if (code) {
-                  handled.current = true;
-                  mediumHaptic();
-                  router.replace({ pathname: '/join/[code]', params: { code } });
-                  return;
-                }
-                const handle = parseRatHandle(data);
-                if (!handle) { setNotRatCode(true); return; }
-                handled.current = true;
-                mediumHaptic();
-                router.push({ pathname: '/add/[handle]', params: { handle } });
-              }}
-            />
-          </View>
-          <Text style={s.body}>{notRatCode ? "That isn't a Tab Rat code — try another." : "Point at a rat's code to add them, or a tab's to join it."}</Text>
-        </>
-      ) : permission ? (
-        <View style={s.permission}>
-          <IconBadge size={72} bg={C.card}><ScanIcon size={32} color={C.textSub} /></IconBadge>
-          <Text style={s.body}>Allow camera access to scan a rat&apos;s code.</Text>
-          <Button variant="primary" size="big" label="Allow camera" onPress={requestPermission} style={{ alignSelf: 'stretch' }} />
-        </View>
-      ) : null}
-      <AddByUsername />
-    </KeyboardAwareScrollView>
-  );
-}
-
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: C.bg },
-  chips: { flexDirection: 'row', justifyContent: 'center', gap: 8, paddingHorizontal: Spacing.screen, paddingTop: 4, paddingBottom: 8 },
-  content: { paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingBottom: 40 },
-  codeCard: { alignItems: 'center', gap: 12 },
-  name: { ...Type.h2, color: C.text },
-  // The username field is as wide as the QR card above it.
-  codeWidth: { width: CODE_FIELD_WIDTH, maxWidth: '100%', alignSelf: 'center' },
-  shareRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.sm, alignSelf: 'stretch' },
-  hint: { ...Type.cardDesc, color: C.textDim, textAlign: 'center' },
-  added: { ...Type.cardDesc, color: C.success, marginTop: 8 },
-  notFound: { ...Type.cardDesc, color: C.textSub, marginTop: 8 },
-  permission: { alignItems: 'center', gap: 16, paddingVertical: 24, alignSelf: 'stretch' },
-  body: { ...Type.bodySmall, color: C.textSub, textAlign: 'center' },
-  scanContent: { alignItems: 'center', paddingHorizontal: Spacing.screen, paddingVertical: 16, paddingBottom: 40, gap: 16 },
-  cameraFrame: { width: '100%', maxWidth: 320, aspectRatio: 1, borderRadius: Radius.lg, overflow: 'hidden', backgroundColor: C.card },
+  shown: { flexShrink: 1 },
+  hidden: { position: 'absolute', top: 0, left: 0, right: 0, opacity: 0 },
+  content: { paddingHorizontal: Spacing.screen, paddingVertical: Spacing.lg },
+  wordmark: { marginTop: Spacing.lg },
+  codeWrap: { alignItems: 'center' },
+  // Yellow, with room on top for the photo's lower half.
+  codeCard: {
+    alignSelf: 'stretch', alignItems: 'center', backgroundColor: C.yellow, borderRadius: Radius.xl,
+    marginTop: PHOTO / 2 + PHOTO_RING, paddingTop: PHOTO / 2 + PHOTO_RING + Spacing.sm, paddingBottom: Spacing.xl, paddingHorizontal: Spacing.xl,
+  },
+  photo: { position: 'absolute', top: 0, borderRadius: PHOTO, borderWidth: PHOTO_RING, borderColor: C.white },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, maxWidth: '100%' },
+  name: { ...Type.h1, color: C.text, flexShrink: 1 },
+  handleChip: { marginBottom: Spacing.sm },
+  // Your name under the chip, with room under it before the code.
+  handleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, maxWidth: '100%', marginBottom: Spacing.lg },
+  hint: { ...Type.cardDesc, color: C.text, textAlign: 'center', marginTop: Spacing.sm },
 });

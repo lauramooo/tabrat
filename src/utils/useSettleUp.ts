@@ -18,6 +18,8 @@ function paymentTabs(payments: { from: string; to: string; amount: number }[]) {
 export const statusPaymentId = (billId: string, personId: string) => `billstatus:${billId}:${personId}`;
 /** A payment as settled, whatever an older version left it as (it used to wait for the person paid to confirm). */
 const settledPayment = (p: SettlePayment): SettlePayment => (p.confirmed === false ? { ...p, confirmed: true } : p);
+/** The payments that count, from a group's recorded ones: every one, whoever recorded it (the view-only link's too). */
+export const countedPayments = <P extends SettlePayment>(payments: P[]) => payments.filter((p) => !isCopiedPayment(p)).map(settledPayment) as P[];
 
 /** Payments an older version copied over when a bill was linked. The bill's marks are the truth now, so these are left out or they'd count twice. */
 export const isCopiedPayment = (p: { id: string }) => p.id.startsWith('bill:');
@@ -81,11 +83,6 @@ export function expenseInMonth(r: SplitRecord, year: number, month: number) {
   return y === year && mo - 1 === month;
 }
 
-export function paymentInMonth(p: { date: string }, year: number, month: number) {
-  const d = new Date(p.date);
-  return d.getFullYear() === year && d.getMonth() === month;
-}
-
 /** What `me` owes and is owed in a settlement. */
 export function myBalance(settlement: Settlement[], me: string) {
   let owe = 0, owed = 0;
@@ -112,7 +109,7 @@ export function useTripSettleUp(tripId: string | undefined) {
   [history, tripId]);
 
   // Nothing waits to be confirmed any more: payments recorded that way before count as settled.
-  const ownPayments = useMemo(() => (tripPayments ?? []).filter((p) => p.tripId === tripId && !isCopiedPayment(p)).map(settledPayment), [tripPayments, tripId]);
+  const ownPayments = useMemo(() => countedPayments((tripPayments ?? []).filter((p) => p.tripId === tripId)), [tripPayments, tripId]);
 
   // The currencies this trip deals in, and the one it's being shown in.
   const currencyOptions = useMemo(
@@ -153,11 +150,14 @@ export function useTripSettleUp(tripId: string | undefined) {
 
   return {
     trip, currency, currencyOptions, setCurrency: (code: string) => setTripViewCurrency(tripId!, code), toOwn, fromOwn,
-    tabs, convertedTabs, needsConversion, payments, settlementInput, settlement,
+    tabs, convertedTabs, needsConversion, payments, settlementInput, settlement, rates,
   };
 }
 
-/** One month (0-based `month`) of a home — its expenses and the payments recorded that month. */
+/**
+ * A home: who owes who from every expense and payment it has ever had (what's unpaid carries over from one
+ * month to the next), and the month in view (0-based `month`) — its expenses, for the list, the chart and the budget.
+ */
 export function useHomeSettleUp(homeId: string | undefined, year: number, month: number) {
   const { homes, history, homePayments } = useSplitStore();
   const home = homes.find((h) => h.id === homeId);
@@ -167,14 +167,15 @@ export function useHomeSettleUp(homeId: string | undefined, year: number, month:
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
   [history, homeId]);
 
+  // The month in view is only a view: the balance below is all of them.
   const monthExpenses = useMemo(() => homeExpenses.filter((r) => expenseInMonth(r, year, month)), [homeExpenses, year, month]);
 
   const payments = useMemo(() => [
-    ...(homePayments ?? []).filter((p) => p.homeId === homeId && paymentInMonth(p, year, month) && !isCopiedPayment(p)).map(settledPayment),
-    ...statusPayments(monthExpenses),
-  ], [homePayments, homeId, year, month, monthExpenses]);
+    ...countedPayments((homePayments ?? []).filter((p) => p.homeId === homeId)),
+    ...statusPayments(homeExpenses),
+  ], [homePayments, homeId, homeExpenses]);
 
-  const settlementInput = useMemo(() => [...toSettlementTabs(monthExpenses), ...paymentTabs(payments)], [monthExpenses, payments]);
+  const settlementInput = useMemo(() => [...toSettlementTabs(homeExpenses), ...paymentTabs(payments)], [homeExpenses, payments]);
   const settlement = useMemo(() => calculateTripSettlement(settlementInput), [settlementInput]);
 
   return { home, homeExpenses, monthExpenses, payments, settlementInput, settlement };
