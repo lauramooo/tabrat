@@ -68,5 +68,12 @@
     "lint": "expo lint",
     "postinstall": "patch-package"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "autolinking": {
+      "exclude": [
+        "expo-contacts"
+      ]
+    }
+  }
 }
