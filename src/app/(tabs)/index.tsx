@@ -11,17 +11,18 @@ import { useOpenBill } from '@/components/BillPeek';
 import { useOpenGroup } from '@/components/GroupPeek';
 import { CoverCard, GroupCarousel } from '@/components/GroupCarousel';
 import { BillListRow } from '@/components/TabRow';
-import { BellIcon, EmptyStateIcon } from '@/components/FigmaIcons';
-import { homeKind, tripKind } from '@/utils/groupKinds';
+import { BellIcon, ClockIcon, EmptyStateIcon } from '@/components/FigmaIcons';
+import { useNickname } from '@/utils/nicknames';
+import { groupRat, homeKind, tripKind } from '@/utils/groupKinds';
 import { fromNames, toNames } from '@/utils/households';
 import { CopiedToastHost, EmptyHint, ListRows, SeeAllHeading } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { pullReminders } from '@/lib/reminders';
+import { canRemind, pullReminders } from '@/lib/reminders';
 import { useSplitStore } from '@/store/useSplitStore';
-import { mediumHaptic, selectionHaptic, successHaptic } from '@/utils/haptics';
+import { selectionHaptic, successHaptic } from '@/utils/haptics';
 import { usePinnedFirst } from '@/utils/usePinnedFirst';
 import { useMyName } from '@/utils/sortPeople';
 import { useMyDebts, type MyDebt } from '@/utils/useMyDebts';
@@ -36,21 +37,17 @@ const CHEESE_SIZE = 30;
 // How a card slides into its new spot when pinning reorders a section.
 const REORDER = LinearTransition.duration(300);
 
-/** How many different people are on the other end of these debts. */
-function ratCount(debts: MyDebt[], side: 'from' | 'to') {
-  return ratNames(debts, side).length;
-}
-
-/** Who they are, each once, as first written; a household is everyone in it. */
-function ratNames(debts: MyDebt[], side: 'from' | 'to') {
-  const seen = new Set<string>();
-  return debts.flatMap((d) => (side === 'from' ? fromNames(d.debt) : toNames(d.debt))).filter((n) => !seen.has(n.toLowerCase()) && !!seen.add(n.toLowerCase()));
+/** Who's on the other end of these debts, for a balance card: how many, counting everyone in a household, and the name when it's just one. */
+function ratsOn(debts: MyDebt[], side: 'from' | 'to', nick: (name: string) => string) {
+  const names = debts.flatMap((d) => (side === 'from' ? fromNames(d.debt) : toNames(d.debt)));
+  const rats = new Set(names.map((n) => n.toLowerCase())).size;
+  return { rats, who: rats === 1 ? nick(names[0]) : undefined };
 }
 
 // The tinted card up top: everything the user is owed (green) or owes (pink) across their open trips,
 // homes and bills; both, they stack as Wallet stacks passes (`BalanceStack`). Tapping the one in front opens its debts
 // (`BalanceDetailsModal`): straight on settling when there's one, else a row each, each a back chevron from its slide;
-// its button nudges or settles up. Payments someone else recorded to you are on the Activity tab, not here.
+// its button nudges (View when several debts are owed to you) or settles up. Payments someone else recorded to you are on the Activity tab, not here.
 type SideCard = ComponentProps<typeof BalanceStack>['cards'][number];
 function BalanceCards({ owed, owe, currency }: { owed: SideCard; owe: SideCard; currency: string }) {
   const cards = [owed, owe].filter((c) => c.amount > 0.005);
@@ -108,24 +105,22 @@ export default function HomeTab() {
     const found = bills.find((b) => b.bill.id === d.itemId);
     if (found) { const { bill, ...balance } = found; openBill(bill, balance, back); }
   };
-  // The card's own buttons: Nudge everyone who can be nudged now (then Squeak! in the sheet), or Settle up straight
-  // to the settle step for everything you owe. Beside Nudge, when the last went and when the next can.
+  // The card's own buttons: Nudge (the sheet on who owes you, as the card itself: nudging is on a debt's green card), or Settle up straight
+  // to the settle step for everything you owe. Until the next nudge can go, the button says when. Owed on several
+  // debts, one Nudge can't speak for them all: the button is View, and each debt's own card says where it stands.
   const nudging = useNudgeState(owedToMe);
-  // Squeak! straight away; the sheet sends the nudge once it's left, unless it's undone.
-  const nudgeAll = () => {
-    if (!myName) return;
-    mediumHaptic();
-    setDetails({ side: 'owed', step: { to: 'squeak', debts: nudging.ready } });
-  };
   // One debt opens straight on its slide to settle; several, a row each to pick from (back to them from the slide).
   const openOn = (debts: MyDebt[]): SettleUpStep => (debts.length === 1 ? { to: 'settle', keys: [debts[0].key] } : { to: 'list' });
+  const nick = useNickname();
   const owedCard: SideCard = {
-    side: 'owed', amount: total.owed, rats: ratCount(owedToMe, 'from'), names: ratNames(owedToMe, 'from'), onPress: () => setDetails({ side: 'owed', step: openOn(owedToMe) }),
-    action: nudging.ready.length ? { label: 'Nudge', icon: <BellIcon color={C.text} />, onPress: nudgeAll } : undefined,
-    note: nudging.line,
+    side: 'owed', amount: total.owed, ...ratsOn(owedToMe, 'from', nick), onPress: () => setDetails({ side: 'owed', step: openOn(owedToMe) }),
+    // Guests can always be nudged, by text.
+    action: owedToMe.length > 1 ? { label: 'View', onPress: () => setDetails({ side: 'owed', step: openOn(owedToMe) }) }
+      : nudging.ready.length || owedToMe.some((d) => !canRemind(d)) ? { label: 'Nudge', icon: <BellIcon color={C.text} />, onPress: () => setDetails({ side: 'owed', step: openOn(owedToMe) }) }
+      : nudging.wait ? { label: nudging.wait, icon: <ClockIcon />, disabled: true, onPress: () => {} } : undefined,
   };
   const oweCard: SideCard = {
-    side: 'owe', amount: total.owe, rats: ratCount(iOwe, 'to'), names: ratNames(iOwe, 'to'), onPress: () => setDetails({ side: 'owe', step: openOn(iOwe) }),
+    side: 'owe', amount: total.owe, ...ratsOn(iOwe, 'to', nick), onPress: () => setDetails({ side: 'owe', step: openOn(iOwe) }),
     action: { label: 'Settle up', onPress: () => setDetails({ side: 'owe', step: openOn(iOwe) }) },
   };
   // Reminders other people sent show up on the bell without waiting for a restart.
@@ -139,11 +134,11 @@ export default function HomeTab() {
   // Homes and trips share the Groups carousel — homes first, as before, until pinning reorders them.
   const groups = pinnedFirst([
     ...homes.map(({ home, ...balance }) => ({
-      id: home.id, kind: homeKind(home), title: home.name, photoUri: home.photoUri, names: home.members, balance,
+      id: home.id, kind: homeKind(home), rat: groupRat(homeKind(home), home), title: home.name, photoUri: home.photoUri, names: home.members, balance,
       onPress: () => openGroup('home', home.id),
     })),
     ...trips.map(({ trip, ...balance }) => ({
-      id: trip.id, kind: tripKind(trip), title: trip.name, photoUri: trip.photoUri, names: trip.people ?? [], balance,
+      id: trip.id, kind: tripKind(trip), rat: groupRat(tripKind(trip), trip), title: trip.name, photoUri: trip.photoUri, names: trip.people ?? [], balance,
       onPress: () => openGroup('trip', trip.id),
     })),
   ], (g) => g.id);

@@ -39,6 +39,8 @@ export function syncUpsertTrip(trip: Trip) {
       kind: trip.kind ?? null, default_split: trip.defaultSplit ?? null,
       // Migration 0041: rats who share money and settle up as one.
       households: trip.households ?? null,
+      // Migration 0043: the rat picked for its picture.
+      ...(trip.rat && { rat: trip.rat }),
       // The share token is never sent — it's set by set_share_link.
       // Only once someone's linked, so trips without links don't depend on migration 0012's column.
       ...(trip.personLinks && Object.keys(trip.personLinks).length > 0 && { person_links: trip.personLinks }),
@@ -64,6 +66,8 @@ export function syncUpsertHome(home: Home) {
       // Migration 0039.
       kind: home.kind ?? null, budget: home.budget ?? null, group_budget: home.groupBudget ?? null,
       default_split: home.defaultSplit ?? null, households: home.households ?? null,
+      // Migration 0042.
+      ...(home.rat && { rat: home.rat }),
       ...(home.personLinks && Object.keys(home.personLinks).length > 0 && { person_links: home.personLinks }),
       // As for trips: only an uploaded or removed photo, never a device-local file: URI.
       ...((home.photoUri === null || isUploadedUrl(home.photoUri)) && { photo_url: home.photoUri }),
@@ -241,13 +245,15 @@ export function syncProfileIdentity(patch: Partial<{ displayName: string; photoU
 
 // -- Profile: which notifications this account gets --
 
-export function syncNotifyPrefs(patch: Partial<{ invites: boolean; scan: boolean; nudges: boolean }>) {
+export function syncNotifyPrefs(patch: Partial<{ invites: boolean; scan: boolean; nudges: boolean; autoRemind: boolean; autoRemindMe: boolean }>) {
   queue('update:profiles', null, (user_id) => ({
     kind: 'update', table: 'profiles', match: { id: user_id },
     patch: {
       ...(patch.invites !== undefined && { notify_invites: patch.invites }),
       ...(patch.scan !== undefined && { notify_scan: patch.scan }),
       ...(patch.nudges !== undefined && { notify_nudges: patch.nudges }),
+      ...(patch.autoRemind !== undefined && { auto_remind: patch.autoRemind }),
+      ...(patch.autoRemindMe !== undefined && { auto_remind_me: patch.autoRemindMe }),
     },
   }));
 }

@@ -18,8 +18,8 @@ import { ownPayPageUrl } from '@/utils/payMethods';
 /**
  * Settings' Payment apps, as Apple Pay shows bank cards: a card per app you use (`PayWallet`, as a rat's Wallet) —
  * its logo, your handle on it, Preferred on the one you'd most like to be paid on, which starts in the middle. Under
- * the middle card you can share your handle, open your page on the app (where it has one), or Edit it in a sheet from
- * the bottom to change or remove; the + just after the heading opens one to add another. Edits go
+ * the middle card you can Edit it in a sheet from the bottom to change or remove, open your page on the app (where it
+ * has one), or share your handle, the main one; the + just after the heading opens one to add another. Edits go
  * into `prefs`, which Settings saves as they change.
  */
 export function PaymentApps({ prefs }: { prefs: PayPreferences }) {
@@ -42,23 +42,23 @@ export function PaymentApps({ prefs }: { prefs: PayPreferences }) {
             const handle = payHandles[id];
             return { app: id, name: appOf(id).name, handle: handle ? displayHandle(handle) : handleAsk(id), missing: !handle, preferred: defaultApp === id };
           })}
-          // The card in the middle's ways: share your handle (and your page's link) and open your page on the app
-          // (where it has one), once there's a handle; Edit opens it in the sheet, to change the handle, make it
-          // preferred or remove it.
+          // The card in the middle's ways: Edit on the left (the sheet: change the handle, make it preferred
+          // or remove it), then, once there's a handle, open your page on the app (where it has one) and, as the main
+          // one on the right, share your handle (and your page's link).
           actions={(id) => {
             const handle = payHandles[id];
             return (
               <>
-                {!!handle && (
-                  <Button variant="secondary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />}
-                    onPress={() => { mediumHaptic(); void shareText(payShareMessage(id, handle)); }} />
-                )}
-                {!!handle && !!ownPayPageUrl(id, handle) && (
-                  <Button variant="secondary" size="small" label="Open app" icon={<LinkIcon color={C.text} size={14} />}
-                    onPress={() => { selectionHaptic(); void Linking.openURL(ownPayPageUrl(id, handle)!).catch(() => {}); }} />
-                )}
                 <Button variant="secondary" size="small" label="Edit" icon={<PencilIcon color={C.text} size={14} />}
                   onPress={() => { selectionHaptic(); setEditing(id); }} />
+                {!!handle && !!ownPayPageUrl(id, handle) && (
+                  <Button variant="secondary" size="small" keepCase label={`Open ${appOf(id).name}`} icon={<LinkIcon color={C.text} size={14} />}
+                    onPress={() => { selectionHaptic(); void Linking.openURL(ownPayPageUrl(id, handle)!).catch(() => {}); }} />
+                )}
+                {!!handle && (
+                  <Button variant="primary" size="small" label="Share" icon={<SendIcon color={C.text} size={13} />}
+                    onPress={() => { mediumHaptic(); void shareText(payShareMessage(id, handle)); }} />
+                )}
               </>
             );
           }} />

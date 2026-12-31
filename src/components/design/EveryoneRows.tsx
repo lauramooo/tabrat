@@ -10,17 +10,19 @@ import { type LedgerLine, type PersonReceipt, type Settlement } from '@/utils/ca
 import { selectionHaptic } from '@/utils/haptics';
 import { EveryoneReceiptContent, everyoneReceiptText, PayChips, PersonReceiptContent, usePayTargets } from './Receipts';
 import { ReceiptFrame, ShareImageModal } from './ShareImageModal';
-import type { GroupKind } from '@/types';
+import type { GroupKind, GroupRatId } from '@/types';
 
 /**
  * A trip or home Balance tab's BALANCES section, set like a bill's Split tab: the rats side by side (All first), and
  * under them the receipt of the one picked — everyone's, or their own statement with, under it, chips to copy where to pay. Settling is the page's footer. A plane icon shares the rats summary. One canonical version, so trips and homes stay identical.
  */
-export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people, myName, currency, receipts, ledgerOf, settlement, about, onOpenExpense }: {
+export function EveryoneRows({ heading, kind, rat, photoUri, title, subtitle, people, myName, currency, receipts, ledgerOf, settlement, about, onOpenExpense }: {
   /** Draws a section heading the way this screen draws its other ones. */
   heading: (text: string) => React.ReactNode;
   /** What the group is (its receipt's picture). */
   kind: GroupKind;
+  /** A couple's picture. */
+  rat?: GroupRatId;
   /** The trip or home's cover photo, shown on the shared summary. */
   photoUri?: string | null;
   /** The trip or home's name, and its dates or month — the heading on the shared image. */
@@ -70,7 +72,7 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
               onPressLine={(l) => { if (l.id) onOpenExpense?.(l.id); }}
             />
           ) : (
-            <EveryoneReceiptContent kind={kind} photoUri={photoUri} people={people} receipts={receipts} settlements={settlement} currency={currency} title={title} subtitle={subtitle} />
+            <EveryoneReceiptContent kind={kind} rat={rat} photoUri={photoUri} people={people} receipts={receipts} settlements={settlement} currency={currency} title={title} subtitle={subtitle} />
           )}
         </ReceiptFrame>
       </View>
@@ -85,7 +87,7 @@ export function EveryoneRows({ heading, kind, photoUri, title, subtitle, people,
           variants={[{
             key: 'everyone',
             label: 'Balances',
-            content: <EveryoneReceiptContent kind={kind} photoUri={photoUri} people={people} receipts={receipts} settlements={settlement} currency={currency} title={title} subtitle={subtitle} />,
+            content: <EveryoneReceiptContent kind={kind} rat={rat} photoUri={photoUri} people={people} receipts={receipts} settlements={settlement} currency={currency} title={title} subtitle={subtitle} />,
             text: everyoneReceiptText(people, receipts, settlement, currency, title, subtitle),
           }]}
         />

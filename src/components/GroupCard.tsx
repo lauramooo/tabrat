@@ -5,7 +5,7 @@ import { Badge } from '@/constants/spacing';
 import { C } from '@/constants/colors';
 import { fmtDateRange } from '@/utils/date';
 import type { ItemBalance } from '@/utils/useMyBalances';
-import type { GroupKind, Home, SplitRecord, Trip } from '@/types';
+import type { GroupKind, GroupRatId, Home, SplitRecord, Trip } from '@/types';
 import { groupLook } from '@/utils/groupKinds';
 
 /** A trip's dates as its row shows them (nothing for a trip with no start). */
@@ -25,8 +25,10 @@ export function homeMonthTotal(history: SplitRecord[], home: Home): number {
  * dates over the name over the group's rats, and your amount over what it is (you owe, you're owed, or the paid
  * total) on the right. One component for the Tabs page and anywhere else a group is shown as a card.
  */
-export function GroupCard({ kind, title, dates, people, photoUri, balance, total, closed, right, onPress, onLongPress }: {
+export function GroupCard({ kind, rat, title, dates, people, photoUri, balance, total, closed, right, onPress, onLongPress }: {
   kind: GroupKind;
+  /** A couple's picture. */
+  rat?: GroupRatId;
   title: string; dates: string; people: string[]; photoUri?: string | null;
   /** Open groups show where the user stands; paid ones (and even ones) show the total instead. */
   balance?: ItemBalance; total: number;
@@ -40,7 +42,7 @@ export function GroupCard({ kind, title, dates, people, photoUri, balance, total
   return (
     <ItemCard
       closed={closed}
-      badge={<GroupBadge kind={kind} photoUri={photoUri} size={Badge.size} />}
+      badge={<GroupBadge kind={kind} rat={rat} photoUri={photoUri} size={Badge.size} />}
       meta={dates}
       title={title}
       sub={<AvatarStrip names={people} size={22} align="left" ringColor={C.card} />}

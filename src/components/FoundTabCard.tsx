@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { BillCard } from '@/components/BillCard';
 import { GroupCard, homeMonthTotal, tripDates } from '@/components/GroupCard';
-import { homeKind, HOME_WHEN, tripKind } from '@/utils/groupKinds';
+import { groupRat, homeKind, HOME_WHEN, tripKind } from '@/utils/groupKinds';
 import { ItemAmount, ItemCaption } from '@/components/design';
 import { fmt } from '@/utils/calculator';
 import { fmtDateRange } from '@/utils/date';
@@ -27,7 +27,7 @@ export function FoundTabCard({ code, onOpen, fallback = null }: {
   if (trip) {
     const balance = balances.trips.find((b) => b.trip.id === trip.id);
     return (
-      <GroupCard kind={tripKind(trip)} title={trip.name} dates={tripDates(trip)} people={trip.people ?? []} photoUri={trip.photoUri}
+      <GroupCard kind={tripKind(trip)} rat={groupRat(tripKind(trip), trip)} title={trip.name} dates={tripDates(trip)} people={trip.people ?? []} photoUri={trip.photoUri}
         balance={balance} total={history.filter((r) => r.tripId === trip.id).reduce((sum, r) => sum + r.total, 0)}
         closed={trip.status === 'closed'}
         onPress={() => onOpen(() => router.push({ pathname: '/trip/[id]', params: { id: trip.id } } as any))} />
@@ -37,7 +37,7 @@ export function FoundTabCard({ code, onOpen, fallback = null }: {
   if (home) {
     const balance = balances.homes.find((b) => b.home.id === home.id);
     return (
-      <GroupCard kind={homeKind(home)} title={home.name} dates={HOME_WHEN} people={home.members}
+      <GroupCard kind={homeKind(home)} rat={groupRat(homeKind(home), home)} title={home.name} dates={HOME_WHEN} people={home.members}
         balance={balance} total={homeMonthTotal(history, home)} closed={home.status === 'closed'}
         onPress={() => onOpen(() => router.push({ pathname: '/home/[id]', params: { id: home.id } } as any))} />
     );

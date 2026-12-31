@@ -27,7 +27,7 @@ const stamp = () => Date.now();
 const TURN: Record<Way, string> = { right: '0deg', down: '90deg', left: '0deg', up: '-90deg' };
 
 /**
- * Rat pack, behind Home's cheese: a line of rats following their leader round the kitchen floor. Swipe to turn the
+ * Rat conga, behind Home's cheese: a line of rats following their leader round the kitchen floor. Swipe to turn the
  * leader (a quick swipe-swipe is two turns, taken one a step); every cheese picked up brings another rat to the
  * back, and the line speeds up as it grows. The edge, or a rat of your own, ends it. The score is the rats in line.
  */
@@ -155,7 +155,7 @@ export default function RatPackScreen() {
 
   return (
     <SafeAreaView style={s.safe} edges={['bottom']}>
-      <Stack.Screen options={{ title: 'Rat pack', headerTransparent: false, headerStyle: { backgroundColor: C.bg } }} />
+      <Stack.Screen options={{ title: 'Rat conga', headerTransparent: false, headerStyle: { backgroundColor: C.bg } }} />
 
       <View style={s.scores}>
         <Text style={s.score}>{rats} rats</Text>

@@ -25,7 +25,7 @@ import { joinInviteMessage } from '@/utils/joinCode';
 import { openGroupExpense } from '@/utils/openExpense';
 import { useServerRefresh } from '@/utils/useServerRefresh';
 import { usePullToRefresh } from '@/utils/usePullToRefresh';
-import { groupLook, homeKind } from '@/utils/groupKinds';
+import { groupLook, groupRat, homeKind } from '@/utils/groupKinds';
 
 // Who owes who carries over from month to month, so the Balance tab is every month at once.
 const ALL_MONTHS = 'All months';
@@ -136,7 +136,7 @@ export default function HomeBalanceScreen() {
             </>
           ) : (
             <EveryoneRows
-              heading={heading} kind={homeKind(home)} photoUri={home.photoUri}
+              heading={heading} kind={homeKind(home)} rat={groupRat(homeKind(home), home)} photoUri={home.photoUri}
               title={home.name} subtitle={monthLabel}
               people={homePeople} myName={myName} currency={currency}
               receipts={receipts} settlement={settlement}
@@ -156,7 +156,7 @@ export default function HomeBalanceScreen() {
         settlement={settlement} payments={myHomePayments}
         onPay={(debt, amount, method) => addHomePayment(home.id, debt.from, debt.to, amount, myName, method)}
         onRemovePayment={(pid) => removeHomePayment(pid)}
-        receipts={{ kind: 'Home', groupKind: homeKind(home), photoUri: home.photoUri, people: homePeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myHomePayments, person, members(person)) }} />
+        receipts={{ kind: 'Home', groupKind: homeKind(home), rat: groupRat(homeKind(home), home), photoUri: home.photoUri, people: homePeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myHomePayments, person, members(person)) }} />
 
       {personSheet && (
         <PayModal

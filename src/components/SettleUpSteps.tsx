@@ -3,10 +3,11 @@ import Animated, { Easing, cancelAnimation, interpolate, useAnimatedStyle, useSh
 import { StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { HouseholdAvatar } from '@/components/HouseholdAvatar';
-import { BillTypeIcon, HomeTypeIcon, PayAppLogoIcon, PencilIcon, TripTypeIcon } from '@/components/FigmaIcons';
+import { balanceBg } from '@/components/BalanceCard';
+import { BillTypeIcon, HomeTypeIcon, MoneyHandsArt, PayAppLogoIcon, PencilIcon, TripTypeIcon } from '@/components/FigmaIcons';
 import { PressBtn } from '@/components/PressBtn';
-import { HoldNudges, useSettleDebt } from '@/components/SettleDebtsModal';
-import { AskHowToPayButton, BigAmountInput, Button, SlideToConfirm, useCopy } from '@/components/design';
+import { useSettleDebt } from '@/components/SettleDebtsModal';
+import { AskHowToPayButton, BigAmount, BigAmountInput, Button, SlideToConfirm, useCopy } from '@/components/design';
 import { useAskHowToPay, usePayTargets } from '@/components/design/Receipts';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
@@ -85,10 +86,10 @@ export function SettleDebtStep({ d, mine, between, background = C.bg, onPaid, on
         <Text style={s.who} numberOfLines={1}>{owesText(d.debt, { me: myName, nick })}</Text>
         {text === null ? (
           <View style={s.amountRow}>
-            <Text style={s.big} numberOfLines={1} adjustsFontSizeToFit>{fmt(owed, d.currency)}</Text>
+            <BigAmount amount={owed} currency={d.currency} beside={PENCIL + Spacing.sm} />
             <PressBtn onPress={() => { selectionHaptic(); setText(''); }} noShadow hitSlop={12} activeOpacity={0.6}
               accessibilityRole="button" accessibilityLabel="Settle part of it">
-              <PencilIcon color={C.text} size={22} />
+              <PencilIcon color={C.text} size={PENCIL} />
             </PressBtn>
           </View>
         ) : (
@@ -112,7 +113,6 @@ export function SettleDebtStep({ d, mine, between, background = C.bg, onPaid, on
           {extra}
         </View>
       )}
-      <HoldNudges debt={d} />
       {/* Tab Rat only keeps the record: the money goes however they already pay each other. */}
       <Text style={s.noMoney}>{NO_MONEY}</Text>
       <SlideToConfirm label={mine ? `Slide to settle ${part ? fmt(amount, d.currency) : ''}`.trim() : `Slide to mark ${part ? `${fmt(amount, d.currency)} ` : ''}settled`} onConfirm={pay} />
@@ -124,6 +124,12 @@ export function SettleDebtStep({ d, mine, between, background = C.bg, onPaid, on
 const NO_MONEY = "Tab Rat doesn’t transfer money, it just keeps track.";
 
 type PayOption = PayMethod & { preferred: boolean };
+
+// The pencil beside the amount.
+const PENCIL = 22;
+
+// The hands holding money over All settled!
+const HANDS_W = 170;
 
 // How many crumbs make the trail.
 const CRUMB_COUNT = 7;
@@ -171,8 +177,8 @@ function PayHandleButton({ method, whose }: { method: PayMethod; /** Said before
 }
 
 /**
- * The payment recorded: the sheet turns yellow under the peeking rat, what's still to go (or that it's settled), who
- * was paid how much for what, Done, and Undo to take it back.
+ * The payment recorded: the sheet pink when it was you paying, else green (`paidSide`), the rat's hands holding up money over what's still to go (or that it's settled),
+ * how much you settled with whom (both bold) for what, Undo settle to take it back, and Done.
  */
 export function PaidStep({ paid, onDone, onUndo }: { paid: SettledPayment; onDone: () => void; onUndo: () => void }) {
   const nick = useNickname();
@@ -180,41 +186,38 @@ export function PaidStep({ paid, onDone, onUndo }: { paid: SettledPayment; onDon
   const myName = useMyName();
   const mine = useIsMine(d);
   const toMe = !!myName && sameName(d.debt.to, myName);
+  const from = togetherName(fromNames(d.debt), nick);
+  const to = togetherName(toNames(d.debt), nick);
+  const bold = (words: string) => <Text style={s.paidBold}>{words}</Text>;
   return (
     <DoneStep title={left > 0.005 ? `${fmt(left, d.currency)} to go` : 'All settled!'}
-      text={mine ? `You marked ${fmt(amount, d.currency)} to ${togetherName(toNames(d.debt), nick)} settled for ${d.itemName}.`
-        : toMe ? `You marked ${fmt(amount, d.currency)} from ${togetherName(fromNames(d.debt), nick)} settled for ${d.itemName}.`
-        : `You marked ${fmt(amount, d.currency)} from ${togetherName(fromNames(d.debt), nick)} to ${togetherName(toNames(d.debt), nick)} settled for ${d.itemName}.`}
-      onDone={onDone} onUndo={paid.undo ? onUndo : undefined} />
+      art={<MoneyHandsArt width={HANDS_W} color={C.text} fillColor={C.bg} moneyColor={C.successSoft} fadeColor={balanceBg(paidSide(d, myName))} />}
+      text={<>You settled {bold(fmt(amount, d.currency))} {mine || toMe ? <>with {bold(mine ? to : from)}</> : <>between {bold(from)} and {bold(to)}</>} for {d.itemName}.</>}
+      undoLabel="Undo settle" onDone={onDone} onUndo={paid.undo ? onUndo : undefined} />
   );
 }
 
 /**
- * The yellow sheet's words after something's done: big words, what happened (and a smaller `note` under it), Done,
- * and Undo when it can be taken back — plain under Done, or given `undoLabel`, a secondary button to Done's left.
+ * The sheet's words after something's done: big words, what happened (and a smaller `note` under it), then Done, the
+ * primary one, on the right, and the way to take it back (`undoLabel`), when it can be, to its left.
  */
-export function DoneStep({ title, text, note, undoLabel, onDone, onUndo }: {
-  title: string; text: string; note?: string; undoLabel?: string; onDone: () => void; onUndo?: () => void;
+export function DoneStep({ art, title, text, note, undoLabel = 'Undo', onDone, onUndo }: {
+  /** A drawing over the big words, which sit just under where it fades out. */
+  art?: React.ReactNode;
+  title: string; text: React.ReactNode; note?: string; undoLabel?: string; onDone: () => void; onUndo?: () => void;
 }) {
-  const done = <Button variant="black" size="small" label="Done" onPress={onDone} />;
   return (
     <View style={s.paid}>
+      {!!art && <View style={s.art} pointerEvents="none">{art}</View>}
       <Text style={s.paidTitle} numberOfLines={1} adjustsFontSizeToFit>{title}</Text>
       <View>
         <Text style={s.paidText}>{text}</Text>
         {!!note && <Text style={s.doneNote}>{note}</Text>}
       </View>
-      {undoLabel && onUndo ? (
-        <View style={s.answer}>
-          <Button variant="secondary" size="small" label={undoLabel} onPress={() => { selectionHaptic(); onUndo(); }} />
-          {done}
-        </View>
-      ) : done}
-      {!!onUndo && !undoLabel && (
-        <PressBtn onPress={() => { selectionHaptic(); onUndo(); }} noShadow hitSlop={8} activeOpacity={0.6} style={s.undo} accessibilityRole="button">
-          <Text style={s.undoText}>Undo</Text>
-        </PressBtn>
-      )}
+      <View style={s.answer}>
+        {!!onUndo && <Button variant="secondary" size="small" label={undoLabel} onPress={() => { selectionHaptic(); onUndo(); }} />}
+        <Button variant="primary" size="small" label="Done" onPress={onDone} />
+      </View>
     </View>
   );
 }
@@ -249,7 +252,7 @@ export function PaymentNoticeStep({ item, onGotIt, onDidntGet, onOpenGroup }: {
       </View>
       <View style={s.what}>
         <Text style={s.who} numberOfLines={1}>{nick(item.from)} says they paid you</Text>
-        <Text style={s.big} numberOfLines={1} adjustsFontSizeToFit>{fmt(item.amount, item.currency)}</Text>
+        <BigAmount amount={item.amount} currency={item.currency} />
         <Text style={s.left} numberOfLines={1}>On {item.group.name}</Text>
       </View>
       {/* As the settle step's View receipt: the whole of what it's on, a tap away. */}
@@ -268,6 +271,9 @@ export function PaymentNoticeStep({ item, onGotIt, onDidntGet, onOpenGroup }: {
   );
 }
 
+/** Whose balance card a payment made is coloured as: pink for one you made, green for one made to you (or between two others). */
+export const paidSide = (d: MyDebt, myName: string | null | undefined) => (!!myName && sameName(d.debt.from, myName) ? 'owe' : 'owed');
+
 function useIsMine(d: MyDebt) {
   const myName = useMyName();
   return !!myName && sameName(d.debt.from, myName);
@@ -284,7 +290,6 @@ const s = StyleSheet.create({
   who: { ...Type.labelMedium, color: C.text },
   // The pencil's bottom on the amount's baseline (a view's baseline is its bottom edge).
   amountRow: { flexDirection: 'row', alignItems: 'baseline', gap: Spacing.sm },
-  big: { ...Type.hero, fontSize: 52, color: C.text, flexShrink: 1 },
   left: { ...Type.pillLabel, color: C.textTint },
   // Over the slider: that the app records a payment, it doesn't make one.
   // Got it the main one, on the right, as a footer has it.
@@ -295,12 +300,12 @@ const s = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: Spacing.sm },
 
 
-  // Big words in the middle of the yellow sheet, as Squeak! has them.
+  // Big words in the middle of the sheet, as Squeak! has them.
   paid: { gap: Spacing.lg, paddingTop: Spacing.sm },
+  art: { alignItems: 'center', marginBottom: -HANDS_W * 0.2 },
   paidTitle: { ...Type.hero, color: C.text, textAlign: 'center' },
   paidText: { ...Type.bodySmall, color: C.text, textAlign: 'center', marginTop: -Spacing.md },
+  paidBold: { ...Type.bodySmall, fontFamily: 'Poppins_700Bold', color: C.text },
   // Under what happened, in the muted line the no-money note has.
   doneNote: { ...Type.caption, color: C.textTint, textAlign: 'center', marginTop: Spacing.xs },
-  undo: { alignSelf: 'center' },
-  undoText: { ...Type.pillLabel, color: C.text },
 });

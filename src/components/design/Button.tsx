@@ -16,7 +16,7 @@ export type ButtonSize = 'small' | 'big';
 const BIG_HEIGHT = 54;
 
 export function Button({
-  variant, size = 'big', active = false, filled = false, label, keepCase = false, icon, iconRight = false, copied, onPress, disabled, style,
+  variant, size = 'big', active = false, filled = false, label, keepCase = false, icon, iconRight = false, copied, onPress, disabled, onTint, style,
 }: {
   variant: ButtonVariant; size?: ButtonSize; active?: boolean;
   /** A secondary button that rests on a gray fill instead of the page, for one that would blend into its background (a pop-up). */
@@ -30,6 +30,8 @@ export function Button({
   /** A copy button (`useCopy`): given, it says just Copied! for a moment after a tap, keeping its size (`CopyFace`). */
   copied?: boolean;
   onPress?: () => void; disabled?: boolean;
+  /** On a coloured card: disabled, its stroke and label, one faint colour, take the card's tint, in place of the grey. */
+  onTint?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const [pressed, setPressed] = useState(false);
@@ -91,8 +93,8 @@ export function Button({
       break;
     case 'inactive':
       borderWidth = 1.5;
-      borderColor = C.textDim;
-      textColor = C.textDim;
+      borderColor = onTint ? C.disabledTint : C.textDim;
+      textColor = onTint ? C.disabledTint : C.textDim;
       break;
   }
 

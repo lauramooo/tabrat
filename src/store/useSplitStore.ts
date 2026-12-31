@@ -2,7 +2,7 @@ import { effectivePayers } from '@/utils/billPayments';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { ActivityItem, ExtraCharge, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentMethod, PaymentStatus, Person, ReceiptItem, SettlePayment, SplitRecord, Trip } from '@/types';
+import type { ActivityItem, DefaultSplit, ExtraCharge, GroupRatId, Home, OpenClosedStatus, ParsedReceipt, Payer, PaymentMethod, PaymentStatus, Person, ReceiptItem, SettlePayment, SplitRecord, Trip } from '@/types';
 import { describeChanges, withRevision } from '@/utils/revisions';
 import { applyGifts, calculateSplits, cardChargeName, chargesTotal, equalShares, fmt, setDisplayCurrency, splitWithGifts } from '@/utils/calculator';
 import { fmtDate } from '@/utils/date';
@@ -76,9 +76,12 @@ interface SplitState {
   activitySeenAt: number;
   logActivity: (item: Omit<ActivityItem, 'id' | 'at'> & { id?: string }) => void;
   markActivitySeen: () => void;
+  /** Takes a row off Activity (or, undone, puts it back). */
+  setActivityHidden: (id: string, hidden: boolean) => void;
   /** Payments someone else recorded to you whose notice (Home's card, Activity) you've closed or answered. */
   dismissedPaymentNotices: string[];
   dismissPaymentNotices: (ids: string[]) => void;
+  restorePaymentNotice: (id: string) => void;
 
   setImage: (uri: string | null, base64: string | null) => void;
   /** `doubt` is why the scan couldn't be fully trusted, if it couldn't — see `scanDoubt`. */
@@ -148,8 +151,9 @@ interface SplitState {
   // Per-person settle-up tracking on a saved tab ("mark as paid").
   setPersonPaid: (tabId: string, personId: string, paid: boolean, amountPaid?: number) => void;
   homes: Home[];
-  addHome: (name: string, emoji: string, members: string[], currency?: string, extra?: Pick<Home, 'kind' | 'budget' | 'groupBudget' | 'defaultSplit' | 'households'>) => string;
-  updateHome: (id: string, name: string, emoji: string, members: string[], startDate?: string, endDate?: string, households?: string[][]) => void;
+  addHome: (name: string, emoji: string, members: string[], currency?: string, extra?: Pick<Home, 'kind' | 'rat' | 'budget' | 'groupBudget' | 'defaultSplit' | 'households'>) => string;
+  /** `defaultSplit`: null = split equally; left out, it stays as it is. */
+  updateHome: (id: string, name: string, emoji: string, members: string[], startDate?: string, endDate?: string, households?: string[][], defaultSplit?: DefaultSplit | null) => void;
   deleteHome: (id: string) => void;
   closeHome: (id: string) => void;
   reopenHome: (id: string) => void;
@@ -189,10 +193,11 @@ interface SplitState {
   updateFriend: (id: string, name: string) => void;
   /** Your own name for a rat; blank clears it. Only you see it (utils/nicknames.tsx). */
   setFriendNickname: (id: string, nickname: string) => void;
-  addTrip: (name: string, emoji: string, startDate: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number, extra?: Pick<Trip, 'kind' | 'endDate' | 'defaultSplit' | 'households'>) => string;
-  updateTrip: (id: string, name: string, emoji: string, startDate: string, endDate?: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number, households?: string[][]) => void;
+  addTrip: (name: string, emoji: string, startDate: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number, extra?: Pick<Trip, 'kind' | 'rat' | 'endDate' | 'defaultSplit' | 'households'>) => string;
+  updateTrip: (id: string, name: string, emoji: string, startDate: string, endDate?: string, people?: string[], currency?: string, currencies?: string[], budget?: number, groupBudget?: number, households?: string[][], defaultSplit?: DefaultSplit | null) => void;
   setTripPhoto: (id: string, photoUri: string | null) => void;
   setHomePhoto: (id: string, photoUri: string | null) => void;
+  setGroupRat: (type: 'trip' | 'home', id: string, rat: GroupRatId) => void;
   deleteTrip: (id: string) => void;
   // `recordedBy` is the name of whoever is marking it — see newPayment below.
   addTripPayment: (tripId: string, from: string, to: string, amount: number, recordedBy: string, method?: PaymentMethod) => string;
@@ -659,6 +664,7 @@ export const useSplitStore = create<SplitState>()(
       dismissedPaymentNotices: [],
       // The newest 200 are plenty: a notice only shows for a payment from the last few weeks.
       dismissPaymentNotices: (ids) => set((s) => ({ dismissedPaymentNotices: [...new Set([...ids, ...(s.dismissedPaymentNotices ?? [])])].slice(0, 200) })),
+      restorePaymentNotice: (id) => set((s) => ({ dismissedPaymentNotices: (s.dismissedPaymentNotices ?? []).filter((x) => x !== id) })),
 
       logActivity: (item) => set((s) => {
         const id = item.id ?? uid();
@@ -666,6 +672,7 @@ export const useSplitStore = create<SplitState>()(
         return { activity: [{ ...item, id, at: Date.now() }, ...(s.activity ?? [])].slice(0, ACTIVITY_LIMIT) };
       }),
       markActivitySeen: () => set({ activitySeenAt: Date.now() }),
+      setActivityHidden: (id, hidden) => set((s) => ({ activity: (s.activity ?? []).map((a) => (a.id === id ? { ...a, hidden } : a)) })),
 
       setImage: (uri, base64) => {
         // A new photo makes any previously uploaded one stale, so the URL is cleared here and the
@@ -1107,10 +1114,10 @@ export const useSplitStore = create<SplitState>()(
         return id;
       },
 
-      updateHome: (id, name, emoji, members, startDate, endDate, households) => {
+      updateHome: (id, name, emoji, members, startDate, endDate, households, defaultSplit) => {
         set((s) => ({
           homes: s.homes.map((h) => h.id === id
-            ? { ...h, name, emoji, members, ...(startDate !== undefined && { createdAt: startDate }), endDate, households: keepHouseholds(households ?? h.households, members), personLinks: linksFor(members, h.personLinks, s.friends) }
+            ? { ...h, name, emoji, members, ...(startDate !== undefined && { createdAt: startDate }), endDate, households: keepHouseholds(households ?? h.households, members), ...(defaultSplit !== undefined && { defaultSplit: defaultSplit ?? undefined }), personLinks: linksFor(members, h.personLinks, s.friends) }
             : h),
         }));
         const updated = get().homes.find((h) => h.id === id);
@@ -1252,12 +1259,12 @@ export const useSplitStore = create<SplitState>()(
         return id;
       },
 
-      updateTrip: (id, name, emoji, startDate, endDate, people, currency, currencies, budget, groupBudget, households) => {
+      updateTrip: (id, name, emoji, startDate, endDate, people, currency, currencies, budget, groupBudget, households, defaultSplit) => {
         set((s) => ({
           trips: s.trips.map((t) => {
             if (t.id !== id) return t;
             const currList = currencies && currencies.length > 0 ? currencies : (currency ? [currency] : t.currencies ?? [t.currency ?? 'USD']);
-            return { ...t, name, emoji, startDate, endDate, people, currency: currList[0], currencies: currList, budget, groupBudget, households: keepHouseholds(households ?? t.households, people ?? []), personLinks: linksFor(people ?? [], t.personLinks, s.friends) };
+            return { ...t, name, emoji, startDate, endDate, people, currency: currList[0], currencies: currList, budget, groupBudget, households: keepHouseholds(households ?? t.households, people ?? []), ...(defaultSplit !== undefined && { defaultSplit: defaultSplit ?? undefined }), personLinks: linksFor(people ?? [], t.personLinks, s.friends) };
           }),
         }));
         const updated = get().trips.find((t) => t.id === id);
@@ -1268,6 +1275,18 @@ export const useSplitStore = create<SplitState>()(
         set((s) => ({ trips: s.trips.map((t) => (t.id === id ? { ...t, photoUri } : t)) }));
         const updated = get().trips.find((t) => t.id === id);
         if (updated) syncUpsertTrip(updated);
+      },
+
+      setGroupRat: (type, id, rat) => {
+        if (type === 'trip') {
+          set((s) => ({ trips: s.trips.map((t) => (t.id === id ? { ...t, rat } : t)) }));
+          const trip = get().trips.find((t) => t.id === id);
+          if (trip) syncUpsertTrip(trip);
+          return;
+        }
+        set((s) => ({ homes: s.homes.map((h) => (h.id === id ? { ...h, rat } : h)) }));
+        const updated = get().homes.find((h) => h.id === id);
+        if (updated) syncUpsertHome(updated);
       },
 
       setHomePhoto: (id, photoUri) => {

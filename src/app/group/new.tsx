@@ -9,9 +9,8 @@ import { HouseholdsField } from '@/components/HouseholdsField';
 import { GroupKindCarousel } from '@/components/GroupKindCarousel';
 import { GroupNameField } from '@/components/GroupPhotoButton';
 import { pageHeaderOptions } from '@/components/PageHeader';
-import { PersonChip } from '@/components/PersonChip';
 import type { PickedPhoto } from '@/components/PhotoSourceModal';
-import { ShareRows } from '@/components/ShareRows';
+import { UsualSplitField } from '@/components/UsualSplitField';
 import {
   Button, CurrencyField, DateRangeField, DetailsToggle, DROPDOWN_REVEAL, FieldLabel, FooterBar, KeyboardAwareScrollView, ToggleSwitch,
 } from '@/components/design';
@@ -23,21 +22,14 @@ import { InputMetrics, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
 import { saveHomePhoto, saveTripPhoto } from '@/lib/accountPhotos';
 import { useSplitStore } from '@/store/useSplitStore';
-import type { DefaultSplit, GroupKind, HomeKind, TripKind } from '@/types';
+import type { GroupKind, GroupRatId, HomeKind, TripKind } from '@/types';
 import { parseAmount, sanitizeNumberInput } from '@/utils/calculator';
 import { fmtDateRange } from '@/utils/date';
 import { keepHouseholds } from '@/utils/households';
-import { groupLook, KIND_PRESET } from '@/utils/groupKinds';
+import {
+  evenPercents, GROUP_KINDS, groupLook, KIND_PRESET, percentsError, type Percents, randomRat, splitFromPercents,
+} from '@/utils/groupKinds';
 import { mediumHaptic, selectionHaptic } from '@/utils/haptics';
-
-type SplitChoice = 'equal' | 'shares';
-const SPLITS: { key: SplitChoice; label: string }[] = [{ key: 'equal', label: 'Equally' }, { key: 'shares', label: 'By percent' }];
-
-/** An even split in whole percents, the odd ones to the first rats: 34 / 33 / 33. */
-const evenPercents = (people: string[]) => {
-  const base = Math.floor(100 / Math.max(1, people.length));
-  return Object.fromEntries(people.map((n, i) => [n, String(base + (i < 100 - base * people.length ? 1 : 0))]));
-};
 
 // Ongoing's switch springs into the dates' place as they fade off to the left, and back again: the barest bounce.
 // The mass has to be set: Reanimated's own is 4, which makes the same spring overshoot by a quarter of the way.
@@ -57,6 +49,10 @@ export default function NewGroupScreen() {
   const [kind, setKind] = useState<GroupKind>('trip');
   const [name, setName] = useState('');
   const [photo, setPhoto] = useState<PickedPhoto | null>(null);
+  // Its picture is one of its kind's own rats, at random, until you choose one.
+  const [pickedRat, setRat] = useState<GroupRatId | undefined>(undefined);
+  const [startRats] = useState(() => Object.fromEntries(GROUP_KINDS.map((k) => [k, randomRat(k)])) as Record<GroupKind, GroupRatId>);
+  const rat = pickedRat ?? startRats[kind];
   const [ongoing, setOngoing] = useState(KIND_PRESET.trip.ongoing);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -66,8 +62,8 @@ export default function NewGroupScreen() {
   const [currencies, setCurrencies] = useState<string[]>([defaultCurrency ?? 'USD']);
   const [myBudget, setMyBudget] = useState('');
   const [groupBudget, setGroupBudget] = useState('');
-  const [split, setSplit] = useState<SplitChoice>('equal');
-  const [percents, setPercents] = useState<Record<string, string>>({});
+  // The usual split: each rat's percent, or null for equally.
+  const [percents, setPercents] = useState<Percents | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // You're on it to start with.
@@ -91,7 +87,7 @@ export default function NewGroupScreen() {
     const preset = KIND_PRESET[next];
     setKind(next);
     pickOngoing(preset.ongoing);
-    if (preset.shares) { setSplit('shares'); setMore(true); setPercents(evenPercents(people)); } else setSplit('equal');
+    if (preset.shares) { setMore(true); setPercents(evenPercents(people)); } else setPercents(null);
     setError(null);
   };
   // Ongoing hides the dates; an ongoing group has the one currency.
@@ -99,16 +95,11 @@ export default function NewGroupScreen() {
     setOngoing(next);
     if (next) { setStartDate(''); setEndDate(''); setCurrencies((prev) => prev.slice(0, 1)); }
   };
-  const pickSplit = (next: SplitChoice) => {
-    setSplit(next);
-    if (next === 'shares') setPercents(evenPercents(people));
-    setError(null);
-  };
   // A rat added or taken off while splitting by percent: back to even between everyone.
   const changePeople = (next: string[]) => {
     setPeople(next);
     setHouseholds((prev) => keepHouseholds(prev, next) ?? []);
-    if (split === 'shares') setPercents(evenPercents(next));
+    if (percents) setPercents(evenPercents(next));
   };
 
   const toggleCurrency = (code: string) => {
@@ -117,22 +108,25 @@ export default function NewGroupScreen() {
     setCurrencies((prev) => (prev.includes(code) ? (prev.length > 1 ? prev.filter((c) => c !== code) : prev) : [...prev, code]));
   };
   const currencySymbol = CURRENCIES.find((c) => c.code === currencies[0])?.symbol ?? '$';
-  const percentSum = people.reduce((sum, n) => sum + (parseAmount(percents[n] ?? '') || 0), 0);
+
+  // "Split 60 / 40" for two rats, once it adds up; more than two would be a row of numbers.
+  const splitSummary = !percents ? 'Split equally'
+    : people.length === 2 && !percentsError(percents, people)
+      ? `Split ${people.map((n) => parseAmount(percents[n] ?? '') || 0).join(' / ')}`
+      : 'Split by percent';
 
   const handleCreate = () => {
     if (!name.trim()) { setError('Give it a name.'); return; }
-    let defaultSplit: DefaultSplit | undefined;
-    if (split === 'shares') {
-      if (Math.abs(percentSum - 100) > 0.005) { setMore(true); setError(`The split adds up to ${+percentSum.toFixed(2)}%, not 100%.`); return; }
-      defaultSplit = Object.fromEntries(people.map((n) => [n, parseAmount(percents[n] ?? '') || 0]));
-    }
+    const splitError = percentsError(percents, people);
+    if (splitError) { setMore(true); setError(splitError); return; }
+    const defaultSplit = splitFromPercents(percents, people);
     mediumHaptic();
     const budget = parseAmount(myBudget) > 0 ? parseAmount(myBudget) : undefined;
     const group = parseAmount(groupBudget) > 0 ? parseAmount(groupBudget) : undefined;
     if (ongoing) {
       const homeKind: HomeKind = kind === 'home' || kind === 'couple' ? kind : 'other';
       const id = addHome(name.trim(), '', people, currencies[0] ?? 'USD', {
-        kind: homeKind, budget, groupBudget: group, defaultSplit, households: keepHouseholds(households, people),
+        kind: homeKind, rat, budget, groupBudget: group, defaultSplit, households: keepHouseholds(households, people),
       });
       if (photo) saveHomePhoto(id, photo);
       router.replace({ pathname: '/home/[id]', params: { id } } as any);
@@ -140,7 +134,7 @@ export default function NewGroupScreen() {
     }
     const tripKind: TripKind = kind === 'trip' || kind === 'event' ? kind : 'other';
     const id = addTrip(name.trim(), '', startDate.trim(), people.length > 0 ? people : undefined, currencies[0] ?? 'USD', currencies, budget, group, {
-      kind: tripKind, endDate: endDate || undefined, defaultSplit, households: keepHouseholds(households, people),
+      kind: tripKind, rat, endDate: endDate || undefined, defaultSplit, households: keepHouseholds(households, people),
     });
     if (photo) saveTripPhoto(id, photo);
     router.replace({ pathname: '/trip/[id]', params: { id } } as any);
@@ -163,7 +157,7 @@ export default function NewGroupScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* -- Name, with its photo before it -- */}
-        <GroupNameField kind={kind} photoUri={photo?.uri} onPhoto={setPhoto}
+        <GroupNameField kind={kind} rat={rat} onRat={setRat} photoUri={photo?.uri} onPhoto={setPhoto}
           name={name} onChangeName={(v) => { setName(v); setError(null); }} placeholder={KIND_PRESET[kind].placeholder} autoFocus />
 
         {/* -- What it is -- */}
@@ -194,7 +188,8 @@ export default function NewGroupScreen() {
           </Animated.View>
         </View>
 
-        <DetailsToggle open={more} noun="options" onPress={() => setMore((v) => !v)} style={s.more} />
+        {/* The split stays on when it's folded away, so the toggle says what it is. */}
+        <DetailsToggle open={more} noun="options" summary={splitSummary} onPress={() => setMore((v) => !v)} style={s.more} />
         {more && (
           <>
             {/* -- Currency: an ongoing group has one, a dated one can take several -- */}
@@ -221,23 +216,7 @@ export default function NewGroupScreen() {
             />
 
             {/* -- How a new expense is split; any expense can still be split another way -- */}
-            <FieldLabel>SPLIT</FieldLabel>
-            <View style={s.field}>
-              <View style={s.chips}>
-                {SPLITS.map((o) => (
-                  <PersonChip key={o.key} black name={o.label} index={0} selected={split === o.key}
-                    onPress={() => { selectionHaptic(); pickSplit(o.key); }} />
-                ))}
-              </View>
-              <Text style={s.hint}>How a new expense starts out split. Any one can be changed. A tab linked in keeps the split it was made with.</Text>
-            </View>
-            {split === 'shares' && people.length > 0 && (
-              <View style={s.field}>
-                <ShareRows people={people} values={percents} symbol="%" placeholder="0" what="percent"
-                  onChange={(n, v) => { setPercents((prev) => ({ ...prev, [n]: v })); setError(null); }} />
-                {Math.abs(percentSum - 100) > 0.005 && <Text style={s.hint}>{`${+percentSum.toFixed(2)}% of 100%`}</Text>}
-              </View>
-            )}
+            <UsualSplitField people={people} percents={percents} onChange={(next) => { setPercents(next); setError(null); }} />
           </>
         )}
 
@@ -259,11 +238,9 @@ const s = StyleSheet.create({
   content: { paddingHorizontal: Spacing.screen, paddingVertical: 20, paddingTop: 16 },
   carousel: { marginBottom: 16 },
   field: { marginBottom: 16, gap: Spacing.sm },
-  hint: { ...Type.cardDesc, color: C.textSub },
   // The dates, with Ongoing at their right: each a label over its control, the switch as tall as the date field so they line up.
   datesRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.md, marginBottom: 16 },
   ongoingSwitch: { height: InputMetrics.height, alignSelf: 'flex-start' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   more: { marginBottom: 16 },
   moneyPrefix: { ...Type.bodySmall, color: C.textSub },
   moneyField: { marginBottom: 16, gap: 4 },

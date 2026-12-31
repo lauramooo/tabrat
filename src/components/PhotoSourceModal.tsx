@@ -1,19 +1,31 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Modal, Platform, StyleSheet, View, useWindowDimensions, type View as RNView } from 'react-native';
+import { Image, Modal, Platform, Pressable, StyleSheet, View, useWindowDimensions, type View as RNView } from 'react-native';
 import { GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronSize, CloseButton, fanSide, MENU_PILL_ICON, MenuPill } from '@/components/design';
+import { CheckMark, ChevronSize, CloseButton, fanSide, MENU_PILL_ICON, MenuPill, SnapCarousel, type SnapCarouselHandle } from '@/components/design';
 import { FanDim, FanRise, useFanMotion } from '@/components/design/fanMotion';
 import { ModalBackdrop } from '@/components/design/ModalBackdrop';
-import { CameraIcon, PhotoIcon, TrashIcon } from '@/components/FigmaIcons';
+import { CameraIcon, PhotoIcon, RatIcon, TrashIcon } from '@/components/FigmaIcons';
 import { PhotoCropModal, type CropShape, type CropSource } from '@/components/PhotoCropModal';
 import { AVATAR_PALETTE, C } from '@/constants/colors';
 import { COVER_HEADER_HEIGHT } from '@/constants/cover';
 import { Radius, Spacing } from '@/constants/spacing';
+import { selectionHaptic } from '@/utils/haptics';
 import { usePinchZoom } from '@/utils/usePinchZoom';
 
+/** Ready-made pictures to pick from in place of a photo (a group's rats): adds a pill that opens them in a carousel on the dimmed page. */
+export type PictureChoices = {
+  /** The pill that opens them: "Choose a rat". */
+  label: string;
+  /** The pill under the carousel: "Use this rat". */
+  pickLabel: string;
+  options: { key: string; label: string; bg: string; art: (width: number, height: number) => React.ReactNode }[];
+  /** The one in place now; null while there's a photo instead. */
+  selected: string | null;
+  onPick: (key: string) => void;
+};
 export type PickedPhoto = { uri: string; base64: string | null };
 /** Where the button that opened the menu sits on screen, so the pills come out of it. */
 export type PhotoAnchor = { x: number; y: number; width: number; height: number };
@@ -31,6 +43,8 @@ const GAP = Spacing.sm;
 const BUBBLE = 28;
 // The stand-in picture's height for its width when viewed: a group card's photo.
 const FALLBACK_RATIO = 0.72;
+// A ready-made picture's width in the carousel, at its biggest.
+const CHOICE_MAX = 260;
 
 // The photo menu behind every photo picker (profile, trip, home), so they all look and behave the same:
 // like the + button's menu, the page dims and pills spring out of the button that was tapped — View photo
@@ -38,7 +52,7 @@ const FALLBACK_RATIO = 0.72;
 // A profile photo's (`single`) is shorter: View photo, Change photo (from the library) and Delete.
 // The photo then goes through "Move and scale" to pick exactly what shows in its circle or cover,
 // and comes back cropped to that with base64 for uploading.
-export function PhotoSourceModal({ visible, anchor, title, shape = 'circle', photoUri, fallback, single = false, onClose, onPicked, onRemove }: {
+export function PhotoSourceModal({ visible, anchor, title, shape = 'circle', photoUri, fallback, choices, single = false, onClose, onPicked, onRemove }: {
   visible: boolean;
   /** The button that opened it (see `measureAnchor`). Without one the pills come out of the screen's centre. */
   anchor?: PhotoAnchor | null;
@@ -50,6 +64,7 @@ export function PhotoSourceModal({ visible, anchor, title, shape = 'circle', pho
   photoUri?: string | null;
   /** The picture shown while there's no photo (a group's rat on its colour): View photo shows it, as it would a photo. */
   fallback?: { bg: string; art: (width: number, height: number) => React.ReactNode };
+  choices?: PictureChoices;
   /** One Change photo pill (Add photo with none) in place of Take photo and Upload photo, and Remove reads Delete. */
   single?: boolean;
   onClose: () => void;
@@ -64,6 +79,7 @@ export function PhotoSourceModal({ visible, anchor, title, shape = 'circle', pho
   // Where the photo being framed came from, so "Change photo" goes back there.
   const [from, setFrom] = useState<Source>('library');
   const [viewing, setViewing] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   // A stale web blob: URI fails after reload — then there's nothing to show.
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
   const showPhoto = !!photoUri && photoUri !== failedPhoto;
@@ -107,9 +123,9 @@ export function PhotoSourceModal({ visible, anchor, title, shape = 'circle', pho
   };
 
   // ── The menu's motion: the shared fan motion (fanMotion.tsx), the same as every fan menu's. ──
-  const { fade, pop, show, hide } = useFanMotion(4);
+  const { fade, pop, show, hide } = useFanMotion(5);
   // How many pills there are: View photo only with a photo, Remove only when there's one to remove.
-  const count = (single ? 1 : 2) + (canView ? 1 : 0) + (onRemove ? 1 : 0);
+  const count = (single ? 1 : 2) + (canView ? 1 : 0) + (choices ? 1 : 0) + (onRemove ? 1 : 0);
   const closing = useRef(false);
   useEffect(() => {
     if (!visible) return;
@@ -140,6 +156,11 @@ export function PhotoSourceModal({ visible, anchor, title, shape = 'circle', pho
       icon={showPhoto
         ? <Image source={{ uri: photoUri! }} onError={() => setFailedPhoto(photoUri!)} style={s.bubble} />
         : <View style={[s.bubble, { backgroundColor: fallback!.bg }]}>{fallback!.art(BUBBLE, BUBBLE)}</View>} />,
+  });
+  if (choices) items.push({
+    key: 'choose',
+    node: <MenuPill label={choices.label} pressBorderColor={AVATAR_PALETTE[3].bg} onPress={() => setChoosing(true)}
+      icon={<RatIcon size={MENU_PILL_ICON} color={C.text} />} />,
   });
   if (single) items.push({
     key: 'library',
@@ -180,7 +201,7 @@ export function PhotoSourceModal({ visible, anchor, title, shape = 'circle', pho
       <ModalBackdrop style={s.fill} onPress={() => {}} lift={false}>
         {/* Closing is the dim layer's job, a sibling behind the pills, so a tap on them doesn't close it. */}
         <FanDim fade={fade} onPress={() => close()} />
-        <View style={[s.stack, place]} pointerEvents="box-none">
+        <View style={[s.stack, place, choosing && s.hidden]} pointerEvents={choosing ? 'none' : 'box-none'}>
           {shown.map((it) => (
             <FanRise key={it.key} v={pop[items.indexOf(it)]} from={below ? 'above' : 'below'}>{it.node}</FanRise>
           ))}
@@ -206,6 +227,14 @@ export function PhotoSourceModal({ visible, anchor, title, shape = 'circle', pho
             style={[s.viewClose, { top: insets.top + (COVER_HEADER_HEIGHT - ChevronSize.big) / 2 }]} />
         </ModalBackdrop>
       </Modal>
+      {/* The ready-made pictures, straight on the dimmed page in place of the pills. A tap beside them comes back to the menu. */}
+      {choices && (
+        <Modal visible={choosing} transparent animationType="fade" onRequestClose={() => setChoosing(false)}>
+          <ModalBackdrop style={s.chooser} onPress={() => setChoosing(false)} lift={false}>
+            <ChoiceCarousel choices={choices} onPick={(key) => { selectionHaptic(); choices.onPick(key); setChoosing(false); close(); }} />
+          </ModalBackdrop>
+        </Modal>
+      )}
     </Modal>
     {/* "Change photo" picks over the top of this, so backing out of the picker keeps the current one. */}
     <PhotoCropModal source={cropSource} shape={shape} changeLabel={from === 'camera' ? 'Retake photo' : 'Change photo'}
@@ -215,14 +244,60 @@ export function PhotoSourceModal({ visible, anchor, title, shape = 'circle', pho
   );
 }
 
+/**
+ * The ready-made pictures, whole, in a row that snaps one at a time: the one in place now in the middle to start with
+ * (and ticked), its neighbours a little smaller either side. The pill under the row, or a tap on the one in the middle, picks it.
+ */
+function ChoiceCarousel({ choices, onPick }: { choices: PictureChoices; onPick: (key: string) => void }) {
+  const win = useWindowDimensions();
+  const ref = useRef<SnapCarouselHandle>(null);
+  const { selected } = choices;
+  // As they were when it opened: picking one puts it first next time, not under your finger as this fades.
+  const [options] = useState(choices.options);
+  const startAt = Math.max(0, options.findIndex((o) => o.key === selected));
+  const [focus, setFocus] = useState(startAt);
+  const width = Math.min(CHOICE_MAX, Math.round(win.width * 0.62)), height = Math.round(width * FALLBACK_RATIO);
+  return (
+    <GestureHandlerRootView style={s.chooserStage}>
+      <View style={{ width: win.width, height }}>
+        <SnapCarousel ref={ref} lead={Math.round((win.width - width) / 2)} gap={-Spacing.xs} initialIndex={startAt} onFocus={setFocus} itemStyle={asideSmaller}>
+          {options.map((o, i) => (
+            <Pressable key={o.key} accessibilityRole="button" accessibilityLabel={o.label} accessibilityState={{ selected: o.key === selected }}
+              onPress={() => (i === focus ? onPick(o.key) : ref.current?.scrollToIndex(i))}>
+              <View style={[s.choice, { width, height, backgroundColor: o.bg }]} pointerEvents="none">
+                {o.art(width, height)}
+                {o.key === selected && <View style={s.choiceTick}><CheckMark /></View>}
+              </View>
+            </Pressable>
+          ))}
+        </SnapCarousel>
+      </View>
+      <MenuPill fill={C.overlayPill} pressBorderColor={C.stampOwe} label={choices.pickLabel} onPress={() => onPick(options[focus].key)} />
+    </GestureHandlerRootView>
+  );
+}
+
+// A picture shrinking as it leaves the middle.
+const asideSmaller = (distance: number) => {
+  'worklet';
+  return { transform: [{ scale: 1 - 0.14 * Math.min(Math.abs(distance), 1) }] };
+};
+
 const s = StyleSheet.create({
   fill: { flex: 1 },
   stack: { position: 'absolute', gap: GAP },
+  // The pills step aside while the pictures are up.
+  hidden: { opacity: 0 },
   bubble: { width: BUBBLE, height: BUBBLE, borderRadius: BUBBLE / 2, backgroundColor: C.border, overflow: 'hidden' },
   // The same stage, frame and close button as the receipt viewer (FlowSteps).
   viewBackdrop: { flex: 1 },
   viewStage: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: Spacing.screen },
   viewFrame: { borderRadius: Radius.sm, overflow: 'hidden' },
   viewFill: { width: '100%', height: '100%' },
+  chooser: { flex: 1 },
+  // Lets a tap beside the pictures through to the backdrop, which closes it.
+  chooserStage: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.lg, pointerEvents: 'box-none' },
+  choice: { borderRadius: Radius.md, overflow: 'hidden' },
+  choiceTick: { position: 'absolute', top: Spacing.sm, right: Spacing.sm },
   viewClose: { position: 'absolute', right: Spacing.screen, zIndex: 10 },
 });

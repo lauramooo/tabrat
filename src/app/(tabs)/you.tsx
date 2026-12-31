@@ -6,8 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PressBtn } from '@/components/PressBtn';
 import { MyRatCard } from '@/components/MyRatCard';
 import { AlertIcon, BellIcon, LogoutIcon, MessageBubbleIcon, MoneyIcon, SaveIcon, TrashIcon } from '@/components/FigmaIcons';
-import { Chevron, ConfirmModal, Divider, ListRow, ListRows } from '@/components/design';
-import { RowTile } from '@/components/TabRow';
+import { Chevron, ConfirmModal, Divider, ListRow, ListRows, RowBadge } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
@@ -75,21 +74,21 @@ export default function YouTab() {
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         <MyRatCard />
 
-        {/* A row per part, as the Rats tab's and All tabs' (ListRow, no card, the tile big), each opening its own
+        {/* A row per part, as the Rats tab's and All tabs' (ListRow, no card, the circle big), each opening its own
             page; Contact us opens its pop-up. ListRow keeps the page margins itself, so the list runs past this one's. */}
         <View style={s.rows}>
           <ListRows>
             <ListRow onPress={() => open('/settings/money')}
-              lead={<RowTile bg={C.homeBg}><MoneyIcon color={C.homeFg} size={22} /></RowTile>}
+              lead={<RowBadge Icon={MoneyIcon} bg={C.homeBg} fg={C.homeFg} />}
               title="Money" sub="Default currency and payment apps" right={<Chevron direction="right" />} />
             <ListRow onPress={() => open('/settings/notifications')}
-              lead={<RowTile bg={C.tripBg}><BellIcon color={C.tripFg} size={22} /></RowTile>}
+              lead={<RowBadge Icon={BellIcon} bg={C.tripBg} fg={C.tripFg} />}
               title="Notifications" sub="Invites, receipts and nudges" right={<Chevron direction="right" />} />
             <ListRow onPress={() => open('/settings/data')}
-              lead={<RowTile bg={C.billBg}><SaveIcon color={C.billFg} size={22} /></RowTile>}
+              lead={<RowBadge Icon={SaveIcon} bg={C.billBg} fg={C.billFg} />}
               title="Your data" sub="Export everything as a CSV" right={<Chevron direction="right" />} />
             <ListRow onPress={() => open('/contact')}
-              lead={<RowTile bg={C.purpleBg}><MessageBubbleIcon color={C.purpleFg} size={22} /></RowTile>}
+              lead={<RowBadge Icon={MessageBubbleIcon} bg={C.purpleBg} fg={C.purpleFg} />}
               title="Contact us" sub="An idea, a bug or a question" right={<Chevron direction="right" />} />
           </ListRows>
           {/* A line under the last one too, setting the rows off from Log out and Delete account under them. */}

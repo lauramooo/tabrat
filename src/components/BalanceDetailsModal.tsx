@@ -1,27 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { HouseholdAvatar } from '@/components/HouseholdAvatar';
-import { AutoNudgeToggle } from '@/components/AutoNudgeToggle';
-import { BellIcon, SendIcon } from '@/components/FigmaIcons';
-import { useSendText } from '@/components/ShareCodeModal';
-import { joinInviteMessage } from '@/utils/joinCode';
-import { BottomSheet, Button, Chevron, EmptyHint, ListRow, ListRowFigure, ListRows, useShowToast, PopupScrollView } from '@/components/design';
+import { BellIcon, ClockIcon, SendIcon } from '@/components/FigmaIcons';
+import { guestNudgeMessage } from '@/utils/joinCode';
+import { BottomSheet, Button, Chevron, EmptyHint, ListRow, ListRowFigure, ListRows, useCopy, useShowToast, PopupScrollView } from '@/components/design';
 import { RAT_BUBBLE } from '@/components/RatBubble';
-import { PeekingRat, peekSize } from '@/components/GameParts';
-import { DoneStep, PaymentNoticeStep, PaidStep, SettleDebtStep, type SettledPayment } from '@/components/SettleUpSteps';
+import { DoneStep, PaymentNoticeStep, PaidStep, paidSide, SettleDebtStep, type SettledPayment } from '@/components/SettleUpSteps';
 import { balanceBg } from '@/components/BalanceCard';
 import { usePaymentNotices, type PaymentNotice } from '@/utils/useActivity';
-import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
-import { Radius, Spacing } from '@/constants/spacing';
-import { Type } from '@/constants/typography';
+import { Spacing } from '@/constants/spacing';
 import { canRemind, remindedPrefix, sendReminders } from '@/lib/reminders';
 import { useSplitStore } from '@/store/useSplitStore';
 import { fmt } from '@/utils/calculator';
-import { fmtMonthDay } from '@/utils/date';
+import { hasShareSheet, shareText } from '@/utils/share';
 import { errorMessage } from '@/utils/errors';
 import { mediumHaptic } from '@/utils/haptics';
-import { fromNames, owesText, toNames } from '@/utils/households';
+import { fromNames, owesText, toNames, togetherName } from '@/utils/households';
 import { useNickname } from '@/utils/nicknames';
 import { sameName, useMyName } from '@/utils/sortPeople';
 import type { Settlement } from '@/utils/calculator';
@@ -33,7 +28,7 @@ const NUDGE_GAP_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Where nudging these debts stands: the ones that can be nudged now (on Tab Rat, not nudged in the last 24 hours),
- * when the last nudge went, and how many hours until the next can go when none can yet. `now` is fixed when the
+ * and, when none can go yet, what its greyed button says ("Nudge again in 16h"). `now` is fixed when the
  * caller first draws: a nudge sent moves on to Squeak!, so it needn't tick.
  */
 export function useNudgeState(debts: MyDebt[]) {
@@ -44,20 +39,8 @@ export function useNudgeState(debts: MyDebt[]) {
   const remindable = debts.filter(canRemind);
   const waits = remindable.map((d) => { const l = lastOf(d); return l ? new Date(l).getTime() + NUDGE_GAP_MS - now : 0; });
   const ready = remindable.filter((_, i) => waits[i] <= 0);
-  const lasts = remindable.map(lastOf).filter((x): x is number => x != null).sort((a, b) => a - b);
-  const last = lasts[lasts.length - 1];
   const waitHours = ready.length ? 0 : Math.ceil(Math.min(...waits, Infinity) / (60 * 60 * 1000));
-  const line = !last ? undefined
-    : `Last nudged ${nudgeDay(last, now)}${waitHours > 0 ? ` · can nudge again in ${waitHours} ${waitHours === 1 ? 'hour' : 'hours'}` : ''}`;
-  return { remindable: remindable.length > 0, ready, last, waitHours, line };
-}
-
-/** When a nudge went, short: "today", "yesterday", else "Dec 20". */
-function nudgeDay(at: number, now: number) {
-  const day = (ms: number) => new Date(ms).toDateString();
-  if (day(at) === day(now)) return 'today';
-  if (day(at) === day(now - 24 * 60 * 60 * 1000)) return 'yesterday';
-  return fmtMonthDay(new Date(at));
+  return { ready, wait: waitHours > 0 && Number.isFinite(waitHours) ? `Nudge again in ${waitHours}h` : undefined };
 }
 
 /** Sends the nudge Squeak! was holding, once: a nudge that didn't go says so in a toast, as the sheet may be gone. */
@@ -80,18 +63,16 @@ function squeakText(debts: MyDebt[], nick: (name: string) => string) {
 /** "Sam", "Sam and Jo", "Sam, Jo and Max". */
 const joinNames = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 // What the sheet shows: every debt, one debt's slide to settle, the payment just made, or the nudge just sent.
-export type SettleUpStep = { to: 'list' } | { to: 'nudge'; debts: MyDebt[] } | { to: 'settle'; keys: string[] } | { to: 'paid'; paid: SettledPayment; /** The debts being settled, to carry on with the next. */ keys: string[] } | { to: 'squeak'; debts: MyDebt[]; /** Where Undo goes back to; unset, Undo closes the sheet. */ from?: SettleUpStep }
+export type SettleUpStep = { to: 'list' } | { to: 'settle'; keys: string[] } | { to: 'paid'; paid: SettledPayment; /** The debts being settled, to carry on with the next. */ keys: string[] } | { to: 'squeak'; debts: MyDebt[]; /** Where Undo goes back to; unset, Undo closes the sheet. */ from?: SettleUpStep }
   // A payment someone else recorded to you (from its Activity row); then one just taken off ("I wasn't paid"), with Undo.
   | { to: 'notice'; ids: string[] } | { to: 'takenOff'; item: PaymentNotice; ids: string[] };
-
-const PEEK_RAT = 150;
 
 /**
  * Home's balance card opened, from the bottom (`BottomSheet`, one of the exceptions to centred pop-ups): a `ListRow`
  * per open debt, as Home's tabs and the Rats tab list theirs — their bubble, who owes who, the tab, the amount and a chevron. Tapping one opens its slide to settle, where its receipt, how to pay
  * them, Nudge and Ask how to pay are. Settling and nudging stay in the sheet, a step with a back chevron to the list: the debt's slide to settle
- * (`SettleDebtStep`; the pencil changes the amount, the back chevron undoes that), then the sheet turned yellow under the
- * peeking rat with what's still to go and Undo (`PaidStep`); or — the nudge sent — yellow too: Squeak!, and when the
+ * (`SettleDebtStep`; the pencil changes the amount, the back chevron undoes that), then, the sheet the same colour, the
+ * rat's hands holding up money over what's still to go and Undo settle (`PaidStep`); or — the nudge sent — yellow too: Squeak!, and when the
  * next one can go. The Activity tab opens it on a payment someone else recorded to you (`PaymentNoticeStep`), yellow:
  * I got paid closes the notice; I wasn't paid takes the payment off (Taken off, with Undo).
  */
@@ -130,7 +111,7 @@ export function BalanceDetailsModal({ owedToMe, iOwe, others = [], initialStep, 
   // A nudge on Squeak! isn't sent yet: it goes when the sheet's left that way (Done, back, closed), and Undo takes it back unsent.
   const myName = useMyName();
   const showToast = useShowToast();
-  const unsent = useRef<MyDebt[] | null>(initialStep?.to === 'squeak' ? initialStep.debts : null);
+  const unsent = useRef<MyDebt[] | null>(null);
   const sender = useRef({ myName, showToast });
   useEffect(() => { sender.current = { myName, showToast }; });
   const sendNow = () => sendUnsent(unsent, sender);
@@ -141,26 +122,25 @@ export function BalanceDetailsModal({ owedToMe, iOwe, others = [], initialStep, 
   const settling = step.to === 'settle' ? step.keys.map((k) => all.find((d) => d.key === k)).find((d) => !!d) : undefined;
   const mineOf = (d: MyDebt) => iOwe.some((x) => x.key === d.key);
   const sideOf = (d: MyDebt): DebtSide => (mineOf(d) ? 'owe' : others.some((x) => x.key === d.key) ? 'between' : 'owed');
-  // Yellow for a nudge sent or a payment made; the slide to settle in its balance card's pink (you owe) or green
-  // (you're owed); the list, and a debt between two others, on the page's colour.
+  // Yellow for a nudge sent or a payment notice; the slide to settle, and All settled! after it, in its balance card's
+  // pink (you owe) or green (you're owed); the list, and a debt between two others, on the page's colour (settled, green).
   const settleSide = settling ? sideOf(settling) : undefined;
-  const background = step.to === 'squeak' || step.to === 'paid' || step.to === 'notice' || step.to === 'takenOff' ? C.yellow
+  const background = step.to === 'squeak' || step.to === 'notice' || step.to === 'takenOff' ? C.yellow
+    : step.to === 'paid' ? balanceBg(paidSide(step.paid.debt, myName))
     : settleSide && settleSide !== 'between' ? balanceBg(settleSide) : undefined;
   // Opened straight on settling (Home's balance card), the settle step is the sheet: no list to go back to.
   const [openedOnSettle] = useState(initialStep?.to === 'settle');
   // Back to the list only when there's a list to go back to.
-  const onBack = stepBack ?? (step.to === 'list' || step.to === 'paid' || step.to === 'notice' || step.to === 'takenOff' || step.to === 'nudge' || (step.to === 'squeak' && !all.length) || (step.to === 'settle' && (all.length < 2 || openedOnSettle)) ? undefined
+  const hasList = all.length > 0 && !openedOnSettle;
+  const onBack = stepBack ?? (step.to === 'list' || step.to === 'paid' || step.to === 'notice' || step.to === 'takenOff' || (step.to === 'squeak' && !hasList) || (step.to === 'settle' && (all.length < 2 || openedOnSettle)) ? undefined
     : step.to === 'squeak' ? () => { sendNow(); back(); } : back);
   return (
-    <BottomSheet title={step.to === 'list' ? 'Settle up' : step.to === 'nudge' ? 'Nudge' : undefined} onBack={onBack} background={background} onClose={() => { sendNow(); onClose(); }}
-      peek={step.to === 'paid' ? { art: <PeekingRat width={PEEK_RAT} />, above: peekSize(PEEK_RAT).above } : undefined}>
+    <BottomSheet title={step.to === 'list' ? 'Settle up' : undefined} onBack={onBack} background={background} onClose={() => { sendNow(); onClose(); }}>
       {(close) => step.to === 'squeak' ? (
-        // As a payment made: the same yellow card, who got it about what, when the next can go, Undo nudge and Done.
+        // As a payment made, but yellow: who got it about what, when the next can go, Undo nudge and Done.
         <DoneStep title="Squeak!" text={squeakText(step.debts, nick)} note="You can nudge again in 24 hours" undoLabel="Undo nudge"
-          onDone={() => { sendNow(); if (all.length) back(); else close(); }}
+          onDone={() => { sendNow(); if (hasList) back(); else close(); }}
           onUndo={() => { unsent.current = null; if (step.from) setStep(step.from); else close(); }} />
-      ) : step.to === 'nudge' ? (
-        <NudgeStep debts={step.debts} onSent={(debts) => squeak(debts, step)} />
       ) : step.to === 'paid' ? (
         // Done: on to the next debt being settled, else the list while anything's still open, else the sheet's work is done.
         <PaidStep paid={step.paid}
@@ -181,7 +161,7 @@ export function BalanceDetailsModal({ owedToMe, iOwe, others = [], initialStep, 
       ) : step.to === 'settle' ? (
         settling
           ? <SettleDebtStep key={settling.key} d={settling} mine={mineOf(settling)} between={sideOf(settling) === 'between'} background={background} onBackChange={(b) => setStepBack(() => b)}
-              extra={sideOf(settling) !== 'owed' ? undefined : <NudgeChip d={settling} onSqueak={() => squeak([settling], step)} />}
+              extra={sideOf(settling) !== 'owed' ? undefined : <NudgeButton d={settling} onSqueak={() => squeak([settling], step)} />}
               onPaid={(paid) => setStep({ to: 'paid', paid, keys: step.keys })} onWhy={() => close(() => onOpen(settling, step))} />
           : <EmptyHint text="All settled up" />
       ) : (
@@ -234,76 +214,30 @@ export function SettleUpOn({ owedToMe, iOwe, others = [], withRat, onOpen, onClo
 
 /**
  * The one Nudge, wherever it's opened (a tab's or group's More options, its receipt peek, a rat's page, a group's
- * balance card): Home's sheet on who's being reminded, then the yellow Squeak! as Home's card has it.
+ * balance card): Home's Settle up sheet on who owes you — one debt straight on its green card, several a row each to
+ * pick from. The nudging is the card's own (`NudgeButton`); there's no nudge screen apart from it.
  */
-export function NudgeSheet({ debts, onClose }: { debts: MyDebt[]; onClose: () => void }) {
-  const [initialStep] = useState<SettleUpStep>({ to: 'nudge', debts });
-  return <BalanceDetailsModal owedToMe={[]} iOwe={[]} initialStep={initialStep} onOpen={() => {}} onClose={onClose} />;
+export function NudgeSheet({ debts, onOpen, onClose }: { debts: MyDebt[]; onOpen?: (d: MyDebt) => void; onClose: () => void }) {
+  return <SettleUpOn owedToMe={debts} iOwe={[]} onOpen={onOpen} onClose={onClose} />;
 }
 
 /**
- * Who'll be reminded, a line each: their bubble, who owes you on what, and how much, with when they were last nudged —
- * or, for a rat not on Tab Rat yet, Invite (the group's code). Then Tab Rat's weekly nudges, and Nudge for everyone
- * who can be nudged now.
+ * On the green card, beside View receipt: Nudge. On Tab Rat, it goes on to Squeak! (for 24 hours after a nudge it's
+ * a quiet green clock saying when it can go again); a guest's is a text, the share sheet at once over the card (copied where
+ * there's no share sheet).
  */
-function NudgeStep({ debts, onSent }: { debts: MyDebt[]; onSent: (debts: MyDebt[]) => void }) {
-  const nudging = useNudgeState(debts);
-  const { send: sendText, ways } = useSendText();
-  // Squeak! next; the nudge itself goes once that's left (see `unsent`).
-  const nudge = () => { mediumHaptic(); onSent(nudging.ready); };
-  const count = nudging.ready.length;
-  return (
-    <View style={s.nudge}>
-      <PopupScrollView style={s.scroll} contentContainerStyle={s.list} showsVerticalScrollIndicator={false}>
-        {debts.map((d) => (
-          <NudgeLine key={d.key} d={d} onInvite={d.joinCode && !canRemind(d) ? () => sendText(joinInviteMessage(d.kind, d.joinCode!, d.itemName)) : undefined} />
-        ))}
-        {debts.length === 0 && <EmptyHint text="Nobody owes you here" />}
-      </PopupScrollView>
-      <AutoNudgeToggle debts={debts} />
-      {/* Where the invite goes when the device has no share sheet of its own (some web browsers). */}
-      {!!ways && <View style={s.buttons}>{ways}</View>}
-      {!!nudging.line && !count && <Text style={[s.note, s.nudgeInfo, { color: C.textSub }]}>{nudging.line}</Text>}
-      <View style={s.buttons}>
-        <Button variant="primary" size="small" label={count > 1 ? `Nudge ${count} rats` : 'Nudge'} icon={<BellIcon color={C.text} />}
-          disabled={!count} onPress={nudge} />
-      </View>
-    </View>
-  );
-}
-
-/** One rat on the Nudge step, in the green of what you're owed. */
-function NudgeLine({ d, onInvite }: { d: MyDebt; onInvite?: () => void }) {
-  const nick = useNickname();
-  const myName = useMyName();
+function NudgeButton({ d, onSqueak }: { d: MyDebt; onSqueak: () => void }) {
   const nudging = useNudgeState([d]);
-  return (
-    <View style={[s.card, s.nudgeCard]}>
-      <View style={s.top}>
-        <HouseholdAvatar names={fromNames(d.debt)} indexOf={(n) => d.people.indexOf(n)} size={48} avoid={C.billBg} />
-        <View style={s.text}>
-          <View style={s.headRow}>
-            <Text style={s.name} numberOfLines={2}>{owesText(d.debt, { me: myName, nick })}</Text>
-            <Text style={s.amount} numberOfLines={1}>{fmt(d.debt.amount, d.currency)}</Text>
-          </View>
-          <Text style={s.sub} numberOfLines={1}>{d.itemName}</Text>
-        </View>
-      </View>
-      {!canRemind(d) ? (
-        <View style={s.guestRow}>
-          <Text style={[s.note, { color: C.billFg, flex: 1 }]}>{"Not on Tab Rat yet, so there's no one to nudge"}</Text>
-          {!!onInvite && <Button variant="secondary" size="small" label="Invite" style={{ alignSelf: 'center' }} icon={<SendIcon color={C.text} size={14} />} onPress={onInvite} />}
-        </View>
-      ) : !!nudging.line && <Text style={[s.note, { color: C.billFg }]}>{nudging.line}</Text>}
-    </View>
-  );
-}
-
-/** On the settle step for what you're owed, beside the tab's button: Nudge them, when they can be nudged now; then Squeak! */
-function NudgeChip({ d, onSqueak }: { d: MyDebt; onSqueak: () => void }) {
-  const nudging = useNudgeState([d]);
-  if (!nudging.ready.length) return null;
-  return <Button variant="secondary" size="small" label="Nudge" icon={<BellIcon color={C.text} />} onPress={() => { mediumHaptic(); onSqueak(); }} />;
+  const { copied, copy } = useCopy();
+  if (canRemind(d)) {
+    return <Button variant="secondary" size="small" label={nudging.wait ?? 'Nudge'} icon={nudging.wait ? <ClockIcon /> : <BellIcon color={C.text} />}
+      disabled={!nudging.ready.length} onTint
+      onPress={() => { mediumHaptic(); onSqueak(); }} />;
+  }
+  // Their real name: they're the one reading it.
+  const text = guestNudgeMessage(togetherName(fromNames(d.debt)), fmt(d.debt.amount, d.currency), d.itemName, d.joinCode);
+  return <Button variant="secondary" size="small" label="Nudge" icon={<SendIcon color={C.text} size={14} />} copied={copied}
+    onPress={() => { mediumHaptic(); if (hasShareSheet()) void shareText(text); else void copy(text); }} />;
 }
 
 /** Whose debt a card is: yours, owed to you, or between two other rats on the tab or group. */
@@ -332,26 +266,8 @@ function DebtRow({ d, side, onPress }: { d: MyDebt; side: DebtSide; onPress: () 
 
 const s = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
-  list: { gap: Spacing.md },
   // ListRow keeps the page margin itself: out to the sheet's edges, so its rows line up with everything else in it.
   rows: { marginHorizontal: -Spacing.screen },
   rowRight: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  card: { gap: Spacing.md, padding: Spacing.lg },
-  top: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  text: { flex: 1, gap: 2 },
-  name: { ...Type.button, color: C.text, flex: 1 },
-  sub: { ...Type.cardDesc, color: C.textSub },
-  amount: { ...Type.h2, color: C.text },
-  // At the card's right, the main (black) one last.
-  buttons: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, alignSelf: 'flex-end' },
-  note: { ...Type.caption },
-  // Its own line under the buttons, at the right as they are.
-  nudgeInfo: { alignSelf: 'flex-end' },
-  error: { ...Type.note, color: C.errorText },
-
-  // The nudge sent: big words in the middle of the yellow sheet, when the next can go, and Done.
-  nudge: { gap: Spacing.md },
-  nudgeCard: { backgroundColor: C.billBg, borderRadius: Radius.lg },
-  guestRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  // Under the card's buttons, centred as they are.
 });

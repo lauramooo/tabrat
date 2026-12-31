@@ -28,6 +28,12 @@ export function joinInviteMessage(kind: 'bill' | 'trip' | 'home', code: string, 
   return `Join my ${what} on Tab Rat! Tap to join: ${joinLink(code)}\n(or enter tab code ${code})`;
 }
 
+/** A nudge to a rat who isn't on Tab Rat, sent as a text by whoever they owe: what they owe on what, and the way in to see it. */
+export function guestNudgeMessage(name: string, amount: string, itemName: string, code?: string): string {
+  const nudge = `Hey ${name}! A friendly nudge: you owe me ${amount} for ${itemName}.`;
+  return code ? `${nudge} See it on Tab Rat: ${joinLink(code)}\n(or enter tab code ${code})` : nudge;
+}
+
 // The code in a scanned join link (the page above, or tabrat://join/<code>), or null if it isn't one.
 export function parseJoinCode(text: string): string | null {
   const m = /\/tabrat\/join(?:\.html)?\/?\?(?:.*&)?code=(\d+)/.exec(text.trim()) ?? /^tabrat:\/\/join\/(\d+)/.exec(text.trim());

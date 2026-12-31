@@ -26,7 +26,7 @@ import { fmtDate, fmtDateRange, fmtMonthYear, parseLocalDate } from '@/utils/dat
 import { useMyName, sortWithMeFirst } from '@/utils/sortPeople';
 import { useMyBalances } from '@/utils/useMyBalances';
 import type { Home, SplitRecord, Trip } from '@/types';
-import { homeKind, HOME_WHEN, tripKind } from '@/utils/groupKinds';
+import { groupRat, homeKind, HOME_WHEN, tripKind } from '@/utils/groupKinds';
 import { Text } from '@/components/design/Text';
 
 
@@ -347,24 +347,24 @@ export default function AllTabsScreen() {
   // Groups: trips and homes together.
   const openGroups = !wantGroups ? [] : [
     ...tripBalances.filter(({ trip }) => matches(trip.name, ...(trip.people ?? []))).map(({ trip, ...balance }) => ({
-      kind: 'group' as const, type: 'trip' as const, groupKind: tripKind(trip), id: trip.id, ms: dateMs(trip.createdAt), trip, balance,
+      kind: 'group' as const, type: 'trip' as const, groupKind: tripKind(trip), rat: groupRat(tripKind(trip), trip), id: trip.id, ms: dateMs(trip.createdAt), trip, balance,
       title: trip.name, photoUri: trip.photoUri, dates: tripDates(trip), people: trip.people ?? [],
       total: history.filter((r) => r.tripId === trip.id).reduce((sum, r) => sum + r.total, 0),
     })),
     ...homeBalances.filter(({ home }) => matches(home.name, ...home.members)).map(({ home, ...balance }) => ({
-      kind: 'group' as const, type: 'home' as const, groupKind: homeKind(home), id: home.id, ms: dateMs(home.createdAt), trip: undefined, balance,
+      kind: 'group' as const, type: 'home' as const, groupKind: homeKind(home), rat: groupRat(homeKind(home), home), id: home.id, ms: dateMs(home.createdAt), trip: undefined, balance,
       title: home.name, photoUri: home.photoUri, dates: HOME_WHEN, people: home.members, total: monthTotal(home),
     })),
   ].sort((a, b) => b.ms - a.ms);
 
   const closedGroups = !wantGroups ? [] : [
     ...trips.filter((t) => t.status === 'closed' && matches(t.name, ...(t.people ?? []))).map((trip) => ({
-      kind: 'group' as const, type: 'trip' as const, groupKind: tripKind(trip), id: trip.id, ms: dateMs(trip.createdAt), trip,
+      kind: 'group' as const, type: 'trip' as const, groupKind: tripKind(trip), rat: groupRat(tripKind(trip), trip), id: trip.id, ms: dateMs(trip.createdAt), trip,
       title: trip.name, photoUri: trip.photoUri, dates: tripDates(trip), people: trip.people ?? [],
       total: history.filter((r) => r.tripId === trip.id).reduce((sum, r) => sum + r.total, 0),
     })),
     ...homes.filter((h) => h.status === 'closed' && matches(h.name, ...h.members)).map((home) => ({
-      kind: 'group' as const, type: 'home' as const, groupKind: homeKind(home), id: home.id, ms: dateMs(home.createdAt), trip: undefined,
+      kind: 'group' as const, type: 'home' as const, groupKind: homeKind(home), rat: groupRat(homeKind(home), home), id: home.id, ms: dateMs(home.createdAt), trip: undefined,
       title: home.name, photoUri: home.photoUri, dates: HOME_WHEN, people: home.members, total: monthTotal(home),
     })),
   ];
@@ -395,7 +395,7 @@ export default function AllTabsScreen() {
 
   type Entry = (typeof openList)[number] | (typeof closedList)[number];
 
-  // Plain rows, as the Rats tab lays out its rats: a bill's receipt tile or a group's photo, its name over its date
+  // Plain rows, as the Rats tab lays out its rats: a tab's receipt badge or a group's photo, its name over its date
   // (or Trip / Home) and how many rats, and where you stand.
   const renderEntry = (e: Entry, isClosed: boolean) => {
     if (e.kind === 'bill') {
@@ -407,7 +407,7 @@ export default function AllTabsScreen() {
       );
     }
     return (
-      <GroupListRow key={e.id} kind={e.groupKind} title={e.title} photoUri={e.photoUri} people={e.people}
+      <GroupListRow key={e.id} kind={e.groupKind} rat={e.rat} title={e.title} photoUri={e.photoUri} people={e.people}
         balance={'balance' in e ? e.balance : undefined} total={e.total} closed={isClosed}
         onPress={() => router.push((e.type === 'trip' ? { pathname: '/trip/[id]', params: { id: e.id } } : { pathname: '/home/[id]', params: { id: e.id } }) as any)}
         onLongPress={e.trip ? () => setQuickEditTrip(e.trip!) : undefined} />

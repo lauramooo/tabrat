@@ -9,6 +9,8 @@ export const DEFAULT_PAY_APP_KEY = 'default_pay_app';
 export const NOTIFY_INVITES_KEY = 'notify_invites';
 export const NOTIFY_SCAN_KEY = 'notify_scan';
 export const NOTIFY_NUDGES_KEY = 'notify_nudges';
+export const AUTO_REMIND_KEY = 'auto_remind';
+export const AUTO_REMIND_ME_KEY = 'auto_remind_me';
 
 const mem = new Map();
 export const getStorageItem = async (k) => mem.get(k) ?? null;

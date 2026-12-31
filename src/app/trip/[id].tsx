@@ -31,7 +31,7 @@ import { getCategoryColorMap, getCategoryData } from '@/utils/categoryColors';
 import { fmtDate, expenseISODate, fmtDateRange } from '@/utils/date';
 import { useMyName, personShare, sortWithMeFirst } from '@/utils/sortPeople';
 import { lightHaptic, mediumHaptic } from '@/utils/haptics';
-import type { SplitRecord } from '@/types';
+import type { DefaultSplit, SplitRecord } from '@/types';
 import { Text } from '@/components/design/Text';
 import { joinInviteMessage } from '@/utils/joinCode';
 import { openTripExpense } from '@/utils/openExpense';
@@ -267,8 +267,8 @@ export default function TripExpensesScreen() {
   }
 
   const tripPeople = sortWithMeFirst(trip.people ?? [], myName);
-  const handleSaveTrip = (data: { name: string; emoji: string; startDate: string; endDate: string; people: string[]; currencies: string[]; budget?: number; groupBudget?: number; households: string[][] }) => {
-    updateTrip(trip.id, data.name, data.emoji, data.startDate, data.endDate, data.people, data.currencies[0], data.currencies, data.budget, data.groupBudget, data.households);
+  const handleSaveTrip = (data: { name: string; emoji: string; startDate: string; endDate: string; people: string[]; currencies: string[]; budget?: number; groupBudget?: number; households: string[][]; defaultSplit: DefaultSplit | null }) => {
+    updateTrip(trip.id, data.name, data.emoji, data.startDate, data.endDate, data.people, data.currencies[0], data.currencies, data.budget, data.groupBudget, data.households, data.defaultSplit);
   };
 
   return (

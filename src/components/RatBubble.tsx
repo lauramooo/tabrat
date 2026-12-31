@@ -7,10 +7,11 @@ import { PressBtn } from '@/components/PressBtn';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { CheckMark } from '@/components/design/CircleButtons';
+import { ROW_BADGE } from '@/components/design/RowBadge';
 import { Type } from '@/constants/typography';
 
 /** The one size of a rat's bubble, wherever rats sit side by side (Assign's Splitting with, the Split tab's Balances, the share sheet). */
-export const RAT_BUBBLE = 52;
+export const RAT_BUBBLE = ROW_BADGE;
 /** The picked rat's ring: how thick, and how far out from the circle (a 2pt gap, then the stroke). */
 export const RING_W = 3;
 const RING_OUT = RING_W + 2;
