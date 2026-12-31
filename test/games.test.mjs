@@ -1,4 +1,4 @@
-// The hidden games' rules: Rat pack's line moves, grows and crashes as it should and takes turns in order; Trap
+// The hidden games' rules: Rat conga's line moves, grows and crashes as it should and takes turns in order; Trap
 // dodge always leaves somewhere to hop, warns less and traps more as it goes; and a swipe reads by its longer side.
 
 import { describe, it } from 'node:test';
@@ -9,7 +9,7 @@ import { makeWave, MOST_TRAPS, TILES } from '@/utils/trapDodge';
 import { swipeWay } from '@/utils/swipe';
 import { seeded } from '@/utils/seeded';
 
-describe('rat pack', () => {
+describe('rat conga', () => {
   it('starts with three rats in a row, heading right, the cheese off the line', () => {
     const p = newPack(12, 14, seeded(1));
     assert.equal(p.rats.length, START_RATS);

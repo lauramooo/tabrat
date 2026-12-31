@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { Pressable, type StyleProp, StyleSheet, type TextStyle, useWindowDimensions, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { AvatarStrip } from '@/components/AvatarStrip';
 import { COIN_RAT, CoinRatArt, RAT_PEEK, RatPeekBodyArt } from '@/components/FigmaIcons';
-import { Button, Card } from '@/components/design';
+import { Button, Card, fitAmount } from '@/components/design';
 import { WALLET_INSET, WALLET_LIFT, WALLET_MOVE } from '@/components/design/WalletStack';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
@@ -44,8 +44,9 @@ export const balanceBg = (side: BalanceSide) => SIDES[side].bg;
  * print under it. Tapping anywhere on the card opens what it's for; on Home it's full size and also shows a
  * button saying what that is (`compact`, the trip and home pages' shorter one, has no button).
  */
-/** Home's line for it, as words (what a screen reader says): "2 rats owe you", "You owe 1 rat". */
-function ratsLine(side: BalanceSide, rats: number) {
+/** Home's line for it: "2 rats owe you", "You owe 2 rats"; a single rat by name, "Sam owes you", "You owe Sam". */
+function ratsLine(side: BalanceSide, rats: number, who?: string) {
+  if (who) return side === 'owed' ? `${who} owes you` : `You owe ${who}`;
   const n = `${rats} ${rats === 1 ? 'rat' : 'rats'}`;
   return side === 'owed' ? `${n} ${rats === 1 ? 'owes' : 'owe'} you` : `You owe ${n}`;
 }
@@ -54,43 +55,16 @@ function ratsLine(side: BalanceSide, rats: number) {
 const WORDS_SHARE = 0.58;
 
 /**
- * The amount's size, a step down when it's too long for its room. Worked out here rather than with
- * `adjustsFontSizeToFit`: on iOS that also has to fit the text's height, which a set lineHeight doesn't let it do
- * when the box comes out a hair short, and then it ignores minimumFontScale and drops to 4pt.
- * A wide figure in Poppins Black is about 0.7 of its size; never under 60% of the size.
- */
-function fitAmount(text: string, style: { fontSize: number; lineHeight: number }, room: number) {
-  const scale = Math.max(0.6, Math.min(1, room / (text.length * style.fontSize * 0.7)));
-  return scale < 1 ? { fontSize: Math.floor(style.fontSize * scale), lineHeight: Math.ceil(style.lineHeight * scale) } : null;
-}
-
-// The rats' bubbles in that line, about as tall as its words.
-const LINE_BUBBLE = 24;
-
-/** Home's line as it's drawn: the rats' own bubbles in place of the count — [bubbles] owe you, You owe [bubbles]. */
-function RatsLine({ side, names, rats, bg, style }: { side: BalanceSide; names: string[]; rats: number; bg: string; style: StyleProp<TextStyle> }) {
-  if (!names.length) return <Text style={style} numberOfLines={1}>{ratsLine(side, rats)}</Text>;
-  const bubbles = <AvatarStrip names={names} colorOrder={names} size={LINE_BUBBLE} max={4} align="left" ringColor={bg} avoid={bg} />;
-  return (
-    <View style={s.ratsLine} accessible accessibilityLabel={ratsLine(side, names.length)}>
-      {side === 'owed' ? (
-        <>{bubbles}<Text style={style} numberOfLines={1}>{names.length === 1 ? 'owes you' : 'owe you'}</Text></>
-      ) : (
-        <><Text style={style} numberOfLines={1}>You owe</Text>{bubbles}</>
-      )}
-    </View>
-  );
-}
-
-/**
  * Home's two cards when you're owed and owe too, stacked as Wallet stacks its passes: the one behind shows its top
  * strip (what it is, and the amount) above the one in front; tapping it brings it to the front, every card gliding
- * to its place, and the other goes behind.
+ * to its place, and the other goes behind. What you owe is in front to begin with.
  */
 export function BalanceStack({ cards, currency }: {
-  cards: (Pick<BalanceCardProps, 'action' | 'note' | 'names'> & { side: BalanceSide; amount: number; rats: number; onPress: () => void })[]; currency: string;
+  cards: (Pick<BalanceCardProps, 'action' | 'who'> & { side: BalanceSide; amount: number; rats: number; onPress: () => void })[]; currency: string;
 }) {
-  const [front, setFront] = useState(cards[cards.length - 1]?.side);
+  const [front, setFront] = useState<BalanceSide>('owe');
+  // Leaving the page puts it back, so coming back always starts on what you owe.
+  useFocusEffect(useCallback(() => () => setFront('owe'), []));
   const ordered = [...cards.filter((c) => c.side !== front), ...cards.filter((c) => c.side === front)];
   return (
     <View>
@@ -101,10 +75,10 @@ export function BalanceStack({ cards, currency }: {
             {c.side === front ? (
               <BalanceCard {...c} currency={currency} />
             ) : (
-              <Pressable accessibilityRole="button" accessibilityLabel={`${ratsLine(c.side, c.rats)} ${fmt(c.amount, currency)}`}
+              <Pressable accessibilityRole="button" accessibilityLabel={`${ratsLine(c.side, c.rats, c.who)} ${fmt(c.amount, currency)}`}
                 onPress={() => { lightHaptic(); setFront(c.side); }}
                 style={({ pressed }) => [s.behind, { backgroundColor: bg }, pressed && { borderColor: fg }]}>
-                <RatsLine side={c.side} names={c.names ?? []} rats={c.rats} bg={bg} style={s.behindLabel} />
+                <Text style={s.behindLabel} numberOfLines={1}>{ratsLine(c.side, c.rats, c.who)}</Text>
                 <Text style={s.behindAmount} numberOfLines={1}>{fmt(c.amount, currency)}</Text>
               </Pressable>
             )}
@@ -117,19 +91,15 @@ export function BalanceStack({ cards, currency }: {
 
 type BalanceCardProps = {
   side: BalanceSide; amount: number; currency: string; rats?: number;
-  /** Home's: who's on the other end, drawn as their bubbles in its line. */
-  names?: string[];
-  /** One rat's name in place of the count (a rat's page): "You're owed from Sam". */
+  /** One rat's name in place of the count (Home's when it's just one, a rat's page): "You're owed from Sam". */
   who?: string;
   /** Tapping the card itself. */
   onPress?: () => void; compact?: boolean;
   /** Home's button on it (Nudge, Settle up), which does its own thing rather than what the card does. */
-  action?: { label: string; icon?: React.ReactNode; onPress: () => void };
-  /** A line beside the button (when the last nudge went, and when the next can). */
-  note?: string;
+  action?: { label: string; icon?: React.ReactNode; onPress: () => void; disabled?: boolean };
 };
 
-export function BalanceCard({ side, amount, currency, rats = 0, names = [], who, onPress, compact, action, note }: BalanceCardProps) {
+export function BalanceCard({ side, amount, currency, rats = 0, who, onPress, compact, action }: BalanceCardProps) {
   const { width } = useWindowDimensions();
   const height = compact ? COMPACT_HEIGHT : HEIGHT;
   // Never wider than half a phone-width card, so the text keeps its room.
@@ -162,7 +132,7 @@ export function BalanceCard({ side, amount, currency, rats = 0, names = [], who,
   // Home's: the card's own press is a layer behind everything rather than round it, so its button takes its own
   // taps (a button inside a pressable card loses them to it); the words and the rat let taps through to it.
   return (
-    // At least its usual height, taller when a nudge line under the button needs the room — never squeezing the amount.
+    // At least its usual height, taller when larger text needs the room — never squeezing the amount.
     <View style={[s.card, s.full, { minHeight: height, backgroundColor: bg }]}>
       <Card row={false} radius={Radius.lg} strokeOver pressBorderColor={fg} onPress={press}
         style={[StyleSheet.absoluteFill, { backgroundColor: bg }]}>{null}</Card>
@@ -171,15 +141,14 @@ export function BalanceCard({ side, amount, currency, rats = 0, names = [], who,
       </View>
       {/* What it is ("You owe 1 rat"), then the amount, big. */}
       <View style={s.words} pointerEvents="none">
-        <RatsLine side={side} names={names} rats={rats} bg={bg} style={s.lead} />
+        <Text style={s.lead} numberOfLines={1}>{ratsLine(side, rats, who)}</Text>
         <Text style={[s.amount, fitAmount(fmt(amount, currency), s.amount, (width - Spacing.screen * 2 - Spacing.lg * 2) * WORDS_SHARE)]} numberOfLines={1}>
           {fmt(amount, currency)}
         </Text>
       </View>
-      {(!!action || !!note) && (
+      {!!action && (
         <View style={[s.text, s.actionRow]} pointerEvents="box-none">
-          {action && <Button variant="black" size="small" label={action.label} icon={action.icon} onPress={() => { selectionHaptic(); action.onPress(); }} />}
-          {!!note && <Text pointerEvents="none" style={[s.meta, s.note, { color: fg }]} numberOfLines={2}>{note}</Text>}
+          <Button variant="black" size="small" label={action.label} icon={action.icon} disabled={action.disabled} onTint style={s.action} onPress={() => { selectionHaptic(); action.onPress(); }} />
         </View>
       )}
     </View>
@@ -195,16 +164,18 @@ const s = StyleSheet.create({
   text: { maxWidth: '58%' },
   words: { width: `${WORDS_SHARE * 100}%`, flexShrink: 0 },
   // Home's card styles: the greeting's size for the amount, with a tight line box so it sits close to the lines around
-  // it (the compact one is the group cards' amount) …
-  amount: { ...Type.display, color: C.text, lineHeight: 42 },
+  // it (the compact one is the group cards' amount)
+  // (the space over it and the button's under it just fit in HEIGHT: more of one is less of the other; a line box any
+  // tighter cuts the top off the figures) …
+  amount: { ...Type.display, color: C.text, lineHeight: 44, marginTop: 5 },
   // The line over Home's amount, and the strip of a card behind another (its words and its amount, on one line).
   lead: { ...Type.labelMedium, color: C.text },
-  ratsLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, flexShrink: 1 },
   stacked: { borderRadius: Radius.lg },
   behind: {
     height: HEIGHT, borderRadius: Radius.lg, borderWidth: 2, borderColor: 'transparent',
-    flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: Spacing.md,
-    paddingHorizontal: Spacing.lg, paddingTop: Spacing.lg,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.md,
+    // Centred in the strip that shows, not in the whole card: the rest is behind the one in front.
+    paddingHorizontal: Spacing.lg, paddingBottom: HEIGHT - STACK_PEEK,
   },
   behindLabel: { ...Type.cardTitle, fontSize: 16, color: C.text, flexShrink: 1 },
   behindAmount: { ...Type.cardTitle, fontSize: 16, color: C.text },
@@ -214,8 +185,8 @@ const s = StyleSheet.create({
   meta: { ...Type.caption },
   // Home's card: its own padding, now that the press is a layer inside it.
   full: { padding: Spacing.lg, borderRadius: Radius.lg },
-  // The button with the nudge line beside it.
-  actionRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginTop: Spacing.md },
-  note: { flexShrink: 1 },
+  // The button.
+  actionRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginTop: 7 },
+  action: { flexShrink: 1 },
   // Over the card's top right corner, clear of the rat's ear.
 });

@@ -4,7 +4,7 @@ import { BorderlessButton } from 'react-native-gesture-handler';
 import { interpolate, Extrapolation } from 'react-native-reanimated';
 import { PinIcon } from '@/components/FigmaIcons';
 import { GroupArt } from '@/components/GroupArt';
-import type { GroupKind } from '@/types';
+import type { GroupKind, GroupRatId } from '@/types';
 import { groupLook } from '@/utils/groupKinds';
 import { Card, SnapCarousel } from '@/components/design';
 import { Text } from '@/components/design/Text';
@@ -40,11 +40,13 @@ function PinButton({ color, pinned, onToggle, style }: {
 }
 
 // A group carousel card as a polaroid: its photo inset in the card, or its kind's colour and picture when it has none
-// (`GroupArt`: an event's party rat, the colour alone for the rest); the pin in the photo's corner; then
+// (`GroupArt`); the pin in the photo's corner; then
 // the name, and where the user stands beside their amount.
-export function CoverCard({ title, kind, photoUri, balance, width, pinned, onTogglePin, onPress }: {
+export function CoverCard({ title, kind, rat, photoUri, balance, width, pinned, onTogglePin, onPress }: {
   title: string;
   kind: GroupKind;
+  /** A couple's picture. */
+  rat?: GroupRatId;
   photoUri?: string | null;
   balance: ItemBalance; width: number;
   pinned: boolean; onTogglePin: () => void; onPress: () => void;
@@ -64,7 +66,7 @@ export function CoverCard({ title, kind, photoUri, balance, width, pinned, onTog
       <View style={[s.photo, { height: photoH, backgroundColor: bg }]}>
         {showPhoto
           ? <Image source={{ uri: photoUri! }} style={StyleSheet.absoluteFill} onError={() => setFailedPhoto(photoUri!)} />
-          : <View style={s.coverArt} pointerEvents="none"><GroupArt kind={kind} width={photoW} height={photoH} /></View>}
+          : <View style={s.coverArt} pointerEvents="none"><GroupArt kind={kind} rat={rat} width={photoW} height={photoH} /></View>}
       </View>
       <View style={s.body}>
         <Text style={s.name} numberOfLines={1}>{title}</Text>

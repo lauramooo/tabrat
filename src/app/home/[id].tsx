@@ -378,8 +378,8 @@ export default function HomeExpensesScreen() {
         <EditHomeModal
           home={home}
           onClose={() => setEditVisible(false)}
-          onSave={(name, emoji, members, startDate, endDate, households) => {
-            updateHome(home.id, name, emoji, members, startDate || undefined, endDate || undefined, households);
+          onSave={(name, emoji, members, startDate, endDate, households, defaultSplit) => {
+            updateHome(home.id, name, emoji, members, startDate || undefined, endDate || undefined, households, defaultSplit);
             setEditVisible(false);
           }}
         />

@@ -204,7 +204,8 @@ const s = StyleSheet.create({
   root: { flex: 0 },
   // The swipe's root and the view it watches pass the card's sizing straight through: no flex of their own beyond
   // shrinking, so a card sized to what's in it stays so, and one given a height keeps it.
-  swipeRoot: { flex: 0, flexShrink: 1 },
+  // The basis is spelled out for web, where `flex: 0` makes it 0 and the card collapses behind what's in it.
+  swipeRoot: { flex: 0, flexShrink: 1, flexBasis: 'auto' },
   swipeBody: { flexGrow: 1, flexShrink: 1 },
   // Up into the card's top padding, so the bar sits near its edge and the strip it drags by is generous.
   zone: { marginTop: -Spacing.md, paddingTop: Spacing.xs, gap: Spacing.lg },

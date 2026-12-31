@@ -74,7 +74,7 @@ export function useActivity() {
     target: { type: c.group.type, id: c.group.id },
   }));
 
-  const items: ActivityItem[] = activity ?? [];
+  const items: ActivityItem[] = (activity ?? []).filter((a) => !a.hidden);
   const isNew = (a: ActivityItem) => a.at > (activitySeenAt ?? 0);
   const isUnseen = (a: ActivityItem) => a.tier === 'involves' && isNew(a);
   const unseen = items.filter(isUnseen).length;

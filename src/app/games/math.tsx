@@ -2,16 +2,20 @@ import { Stack } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CheeseIcon } from '@/components/FigmaIcons';
+import { Avatar } from '@/components/Avatar';
+import { CheeseIcon, ClockIcon } from '@/components/FigmaIcons';
 import { BlinkingCursor, Confetti, PeekCard, StatTile, HeaderChip } from '@/components/GameParts';
+import { pageHeaderOptions } from '@/components/PageHeader';
 import { PressBtn } from '@/components/PressBtn';
 import { Button, CheckMark, FooterBar } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { getBest, recordScore } from '@/lib/games';
+import { fetchTopRat, getBest, recordScore, type TopRat } from '@/lib/games';
+import { useSplitStore } from '@/store/useSplitStore';
 import { errorHaptic, lightHaptic, selectionHaptic, successHaptic } from '@/utils/haptics';
+import { useMyName } from '@/utils/sortPeople';
 import { LEVEL_COUNT, PASS_MARK, PER_LEVEL, hasNegatives, levelInfo, makeSet, type Problem } from '@/utils/mathLevels';
 
 // The level path: five to a row, snaking back and forth, dotted between.
@@ -20,6 +24,9 @@ const DOT = 48;
 const SLOT = DOT + 10;
 const ROW_GAP = 26;
 const KEY_HEIGHT = 56;
+// The track over a set: the bubbles on it, and the cheese at its end.
+const RACER = 32;
+const TRACK_CHEESE = 30;
 // How long a right answer shows green, and a wrong one shows the right answer, before the next problem.
 const RIGHT_MS = 250;
 const WRONG_MS = 1100;
@@ -33,10 +40,11 @@ const secondsSince = (from: number) => Math.floor((Date.now() - from) / 1000);
  * Rat math, behind Home's cheese: Kumon-style sets of ten over 100 levels. The levels are one path, the cheese on
  * the one you're up to; tap any level to see what it is, and play any you've reached. Answers go in on the keypad
  * (each is checked once it has as many digits as the right one), and `PASS_MARK` right unlocks the next level.
- * Lavender while you play, yellow when you win. Your score on the leaderboard is the highest level you've passed.
+ * While you play, a track shows how far you are from the top one of your own rats. Lavender while you play, yellow when you win. Your score on the leaderboard is the highest level you've passed.
  */
 export default function MathGameScreen() {
   const [best, setBest] = useState(0);
+  const [topRat, setTopRat] = useState<TopRat | null>(null);
   const [level, setLevel] = useState(1);
   const [phase, setPhase] = useState<Phase>('pick');
   const [set, setSet] = useState<Problem[]>([]);
@@ -51,6 +59,8 @@ export default function MathGameScreen() {
 
   useEffect(() => {
     void getBest('math').then((b) => { setBest(b); setLevel(Math.min(b + 1, LEVEL_COUNT)); });
+    // Without a connection the track is just you and the cheese.
+    fetchTopRat('math').then(setTopRat).catch(() => {});
     return () => { if (timer.current) clearTimeout(timer.current); };
   }, []);
 
@@ -58,7 +68,11 @@ export default function MathGameScreen() {
   useEffect(() => {
     if (phase !== 'play') return;
     const tick = setInterval(() => setSeconds(secondsSince(startedAt)), 250);
-    return () => clearInterval(tick);
+    return () => {
+      clearInterval(tick);
+      // Closed with an answer still showing: it mustn't move the set on after that.
+      if (timer.current) clearTimeout(timer.current);
+    };
   }, [phase, startedAt]);
 
   const start = (n: number) => {
@@ -73,6 +87,9 @@ export default function MathGameScreen() {
     setSeconds(0);
     setPhase('play');
   };
+
+  // Out of a level, back to the path.
+  const leave = () => { selectionHaptic(); setPhase('pick'); };
 
   const finish = (all: boolean[]) => {
     setSeconds(secondsSince(startedAt));
@@ -119,10 +136,11 @@ export default function MathGameScreen() {
 
   return (
     <SafeAreaView style={s.safe} edges={['bottom']}>
-      <Stack.Screen options={{
-        title: 'Rat math', headerTransparent: false, headerStyle: { backgroundColor: C.bg },
-        headerRight: phase === 'play' ? () => <HeaderChip label={`${seconds}s`} /> : undefined,
-      }} />
+      <Stack.Screen options={pageHeaderOptions({
+        title: phase === 'play' ? `Level ${level}` : 'Rat math', headerTransparent: false, headerStyle: { backgroundColor: C.bg },
+        headerRight: phase === 'play' ? () => <HeaderChip label={`${seconds}s`} icon={<ClockIcon size={16} color={C.text} />} /> : undefined,
+        headerClose: phase === 'play' ? leave : undefined,
+      })} />
 
       {phase === 'pick' && (
         <>
@@ -152,22 +170,26 @@ export default function MathGameScreen() {
 
       {phase === 'play' && set[index] && (
         <View style={s.play}>
-          <View style={s.progress}>
-            {set.map((_, i) => (
-              <View key={i} style={[s.step,
-                i < results.length && (results[i] ? s.stepRight : s.stepWrong),
-                i === index && results.length === index && s.stepNow]} />
-            ))}
-          </View>
+          {/* A new level moves you on with every right answer; one you've passed before can't. */}
+          <RaceTrack mine={level > best ? best + right / PER_LEVEL : best} topRat={topRat} />
 
-          <PeekCard bg={C.purpleBg} style={s.problemCard} cardStyle={s.problemInner}>
-            <Text style={s.problem} adjustsFontSizeToFit numberOfLines={2}>{set[index].text}</Text>
-            <View style={[s.answer, showing === 'right' && s.answerRight, showing === 'wrong' && s.answerWrong]}>
-              <Text style={s.answerText}>{minus(typed)}</Text>
-              {!showing && <BlinkingCursor />}
+          <View style={s.problemCard}>
+            <View style={s.progress}>
+              {set.map((_, i) => (
+                <View key={i} style={[s.step,
+                  i < results.length && (results[i] ? s.stepRight : s.stepWrong),
+                  i === index && results.length === index && s.stepNow]} />
+              ))}
             </View>
-            <Text style={s.correction}>{showing === 'wrong' ? `It’s ${minus(set[index].answer)}` : ' '}</Text>
-          </PeekCard>
+            <View style={s.problemInner}>
+              <Text style={s.problem} adjustsFontSizeToFit numberOfLines={2}>{set[index].text}</Text>
+              <View style={[s.answer, showing === 'right' && s.answerRight, showing === 'wrong' && s.answerWrong]}>
+                <Text style={s.answerText}>{minus(typed)}</Text>
+                {!showing && <BlinkingCursor />}
+              </View>
+              <Text style={s.correction}>{showing === 'wrong' ? `It’s ${minus(set[index].answer)}` : ' '}</Text>
+            </View>
+          </View>
 
           <View style={s.keypad}>
             {[['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], hasNegatives(set) ? ['−', '0', 'del'] : ['0', 'del']].map((row, r) => (
@@ -215,6 +237,42 @@ export default function MathGameScreen() {
         </>
       )}
     </SafeAreaView>
+  );
+}
+
+/**
+ * You and the top one of your own rats on one track, by levels passed, so you can see when you'll go past them. It
+ * runs to the next ten levels beyond you both (the cheese), as over all hundred you'd barely move.
+ */
+function RaceTrack({ mine, topRat }: { mine: number; topRat: TopRat | null }) {
+  const myName = useMyName();
+  const nickname = useSplitStore((st) => st.friends.find((f) => !!topRat && f.userId === topRat.userId)?.nickname);
+  const theirs = topRat?.score ?? 0;
+  const end = Math.min(LEVEL_COUNT, (Math.floor(Math.max(mine, theirs) / 10) + 1) * 10);
+  const at = (n: number) => `${Math.min(100, (n / end) * 100)}%` as const;
+  const name = nickname || topRat?.name;
+  return (
+    <View>
+      <View style={s.track}>
+        <View style={s.trackLine} />
+        {/* Inset by half a bubble, so one at either end stays on the line. */}
+        <View style={s.trackRun}>
+          <View style={[s.trackDone, { right: `${100 - Math.min(100, (mine / end) * 100)}%` }]} />
+          {topRat && (
+            <View style={[s.racer, { left: at(theirs) }]}>
+              <View style={theirs > mine && s.racerAhead}><Avatar name={topRat.name} index={1} photoUri={topRat.photoUrl} size={RACER} /></View>
+            </View>
+          )}
+          <View style={[s.racer, { left: at(mine) }]}><Avatar name={myName || 'You'} index={0} size={RACER} /></View>
+        </View>
+        <View style={s.trackCheese}><CheeseIcon size={TRACK_CHEESE} filled fillColor={C.yellow} color={C.text} /></View>
+      </View>
+      {topRat && (
+        <Text style={s.trackNote} numberOfLines={1}>
+          {theirs > mine ? `Top rat: ${name}, level ${theirs}` : theirs === mine ? `You’re level with ${name}, on ${theirs}` : `You’re ahead of ${name}, level ${theirs}`}
+        </Text>
+      )}
+    </View>
   );
 }
 
@@ -303,12 +361,23 @@ const s = StyleSheet.create({
 
   play: { flex: 1, paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm },
   progress: { flexDirection: 'row', gap: Spacing.xs },
-  step: { flex: 1, height: 7, borderRadius: Radius.pill, backgroundColor: C.card },
+  step: { flex: 1, height: 7, borderRadius: Radius.pill, backgroundColor: C.purpleSoft },
   stepNow: { backgroundColor: C.text },
   stepRight: { backgroundColor: C.yellow },
   stepWrong: { backgroundColor: C.error },
-  problemCard: { marginTop: Spacing.md },
-  problemInner: { alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xxl },
+  track: { height: RACER, justifyContent: 'center' },
+  trackLine: { position: 'absolute', left: 0, right: TRACK_CHEESE + Spacing.xs, height: 8, borderRadius: Radius.pill, backgroundColor: C.card },
+  trackRun: { position: 'absolute', left: RACER / 2, right: TRACK_CHEESE + Spacing.xs + RACER / 2, top: 0, bottom: 0, justifyContent: 'center' },
+  // Runs back past the inset to the line's own start.
+  trackDone: { position: 'absolute', height: 8, left: -RACER / 2, borderTopLeftRadius: Radius.pill, borderBottomLeftRadius: Radius.pill, backgroundColor: C.text },
+  racer: { position: 'absolute', top: 0, marginLeft: -RACER / 2, borderRadius: RACER / 2, backgroundColor: C.bg },
+  // Still to be passed.
+  racerAhead: { opacity: 0.5 },
+  trackCheese: { position: 'absolute', right: 0 },
+  trackNote: { ...Type.caption, color: C.textSub, marginTop: Spacing.xs },
+  // Takes all the room between the track and the keypad.
+  problemCard: { flex: 1, marginVertical: Spacing.md, borderRadius: Radius.xl, padding: Spacing.xl, backgroundColor: C.purpleBg },
+  problemInner: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.md },
   problem: { ...Type.hero, color: C.text, textAlign: 'center' },
   answer: { flexDirection: 'row', minWidth: 110, height: 60, paddingHorizontal: Spacing.lg, borderRadius: Radius.lg, borderWidth: 2, borderColor: C.text, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
   answerRight: { backgroundColor: C.successSoft, borderColor: C.success },
@@ -316,7 +385,7 @@ const s = StyleSheet.create({
   answerText: { ...Type.h1, color: C.text },
   correction: { ...Type.pillLabel, color: C.errorText, marginTop: -Spacing.xs },
 
-  keypad: { flex: 1, justifyContent: 'flex-end', gap: Spacing.sm, paddingBottom: Spacing.md },
+  keypad: { gap: Spacing.sm, paddingBottom: Spacing.md },
   keyRow: { flexDirection: 'row', gap: Spacing.sm },
   // A key stands on a darker edge, and sinks onto it when pressed.
   key: { flex: 1, height: KEY_HEIGHT, borderRadius: Radius.md, backgroundColor: C.card, borderBottomWidth: 3, borderBottomColor: C.border, alignItems: 'center', justifyContent: 'center' },

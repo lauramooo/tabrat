@@ -111,7 +111,8 @@ export interface PayCard {
  * A wallet of pay apps — yours in Settings → Money, a rat's on their page — as Apple Pay shows bank cards: a
  * `PayPassCard` per app side by side (the shared `SnapCarousel`), the one in focus in the middle of the screen. The
  * preferred one sits in the middle of the row with the others either side of it, and starts in focus; swipe to bring
- * another in, or tap one at the side. `actions` are the ways of the card in focus, centred under it. Runs edge to edge,
+ * another in, or tap one at the side. `actions` are the ways of the card in focus, centred under it: Edit on the left,
+ * the main one, Share, last on the right. Runs edge to edge,
  * past the page's own margins (`Spacing.screen` — a parent with other padding would be off-centre).
  */
 export function PayWallet({ cards, actions }: { cards: PayCard[]; actions?: (app: PayAppLogoId) => React.ReactNode }) {

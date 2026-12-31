@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Chevron, ChevronSize, HEADER_TITLE_GAP, HeaderSubtitle, HeaderTitle } from '@/components/design';
+import { Chevron, ChevronSize, CloseButton, HEADER_TITLE_GAP, HeaderSubtitle, HeaderTitle } from '@/components/design';
 import { C } from '@/constants/colors';
 import { Spacing } from '@/constants/spacing';
 
@@ -21,6 +21,8 @@ type HeaderOptions = {
   /** A line under the title (a date): under the bar, so the bar keeps its height. '' holds the line open. */
   headerSubtitle?: string;
   headerRight?: (props: { tintColor?: string; canGoBack: boolean }) => React.ReactNode;
+  /** A close X in the back button's place, for a page's own step that closes back to the page (a Rat math level). */
+  headerClose?: () => void;
   headerTransparent?: boolean;
   headerStyle?: { backgroundColor?: string } | any;
 };
@@ -46,7 +48,7 @@ export function PageHeader({ options, back }: { options: HeaderOptions; back?: u
   return (
     <View style={{ paddingTop: top, backgroundColor: bg }}>
       <View style={s.bar}>
-        <BackButton />
+        {options.headerClose ? <CloseButton onPress={options.headerClose} /> : <BackButton />}
         <View style={s.title}>
           <HeaderTitle>{titleText}</HeaderTitle>
         </View>

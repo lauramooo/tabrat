@@ -3,7 +3,7 @@ import { getStorageItem, setStorageItem } from '@/utils/profileStorage';
 
 /**
  * The hidden games behind Home's cheese: Rat math (scored by the highest level passed), Sewer surfer,
- * Rat pack (the most rats in one line) and Trap dodge — each the best you've done. A score is kept on the phone
+ * Rat conga (the most rats in one line) and Trap dodge — each the best you've done. A score is kept on the phone
  * first and sent up after; `submit_game_score` (migration 0036) only ever raises a best, so sending it again — each
  * time the games page opens — is safe and catches up a score made offline.
  */
@@ -50,6 +50,15 @@ export async function fetchLeaderboard(game: GameId): Promise<LeaderRow[]> {
     .map((r) => ({ rank: Number(r.rank), name: r.name, photoUrl: r.photo_url, score: r.score, isMe: r.is_me }));
 }
 
-/** A best as a game's card says it: Rat math's a level, Rat pack's rats, the others a number. */
+/** The best score among your own rats (`top_rat_score`, migration 0044), or null when none of them has played. */
+export type TopRat = { userId: string; name: string; photoUrl: string | null; score: number };
+export async function fetchTopRat(game: GameId): Promise<TopRat | null> {
+  const { data, error } = await supabase.rpc('top_rat_score', { p_game: game });
+  if (error) throw error;
+  const r = ((data ?? []) as { user_id: string; name: string; photo_url: string | null; score: number }[])[0];
+  return r ? { userId: r.user_id, name: r.name, photoUrl: r.photo_url, score: r.score } : null;
+}
+
+/** A best as a game's card says it: Rat math's a level, Rat conga's rats, the others a number. */
 export const bestLabel = (game: GameId, score: number) =>
   game === 'math' ? `Level ${score}` : game === 'pack' ? `${score} rats` : score.toLocaleString();

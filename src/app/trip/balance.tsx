@@ -24,7 +24,7 @@ import { joinInviteMessage } from '@/utils/joinCode';
 import { openTripExpense } from '@/utils/openExpense';
 import { useServerRefresh } from '@/utils/useServerRefresh';
 import { usePullToRefresh } from '@/utils/usePullToRefresh';
-import { groupLook, tripKind } from '@/utils/groupKinds';
+import { groupLook, groupRat, tripKind } from '@/utils/groupKinds';
 
 export default function TripBalanceScreen() {
   const { tripId: id, openRat } = useLocalSearchParams<{ tripId: string; openRat?: string }>();
@@ -124,7 +124,7 @@ export default function TripBalanceScreen() {
             </>
           ) : (
             <EveryoneRows
-              heading={heading} kind={tripKind(trip)} photoUri={trip.photoUri}
+              heading={heading} kind={tripKind(trip)} rat={groupRat(tripKind(trip), trip)} photoUri={trip.photoUri}
               title={trip.name}
               subtitle={dates}
               people={tripPeople} myName={myName} currency={tripCurrency}
@@ -145,7 +145,7 @@ export default function TripBalanceScreen() {
         settlement={settlement} payments={myTripPayments}
         onPay={(debt, amount, method) => addTripPayment(id!, debt.from, debt.to, toOwn(amount), myName, method)}
         onRemovePayment={(pid) => removeTripPayment(pid)}
-        receipts={{ kind: 'Trip', groupKind: tripKind(trip), photoUri: trip.photoUri, people: tripPeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myTripPayments, person, members(person)) }} />
+        receipts={{ kind: 'Trip', groupKind: tripKind(trip), rat: groupRat(tripKind(trip), trip), photoUri: trip.photoUri, people: tripPeople, byPerson: receipts, ledgerOf: (person) => personLedger(records, myTripPayments, person, members(person)) }} />
 
       {personSheet && (
         <PayModal

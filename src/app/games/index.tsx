@@ -1,60 +1,49 @@
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Avatar } from '@/components/Avatar';
-import { CheeseIcon, RatIcon } from '@/components/FigmaIcons';
-import { MouseTrap, PeekingRat, PlayChevron, peekSize } from '@/components/GameParts';
+import { CONTROLLER_HANDS, ControllerHandsArt, TrophyIcon } from '@/components/FigmaIcons';
+import { GameArt } from '@/components/GameParts';
 import { PressBtn } from '@/components/PressBtn';
-import { SectionHeading, SegmentedToggle } from '@/components/design';
+import { Button } from '@/components/design';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
-import { bestLabel, fetchLeaderboard, GAME_IDS, getBest, sendBest, type GameId, type LeaderRow } from '@/lib/games';
+import { bestLabel, GAME_IDS, getBest, sendBest, type GameId } from '@/lib/games';
 import { selectionHaptic } from '@/utils/haptics';
-import { LEVEL_COUNT, makeSet } from '@/utils/mathLevels';
+import { LEVEL_COUNT } from '@/utils/mathLevels';
 
-// The rat grips the top of the first card, beside the title.
-const RAT_W = 150;
-const RAT = peekSize(RAT_W);
+// The rat's hands hold a controller up from behind the first card, beside the title.
+const HANDS_W = 150;
+// Sunk this far behind the card, so it's mostly the controller that shows, not the arms.
+const HANDS_DOWN = 28;
+const HANDS_ABOVE = (HANDS_W * CONTROLLER_HANDS.edge) / CONTROLLER_HANDS.w - HANDS_DOWN;
+const HANDS_TOP = 5;
 const CARD_HEIGHT = 128;
 
 type Bests = Record<GameId, number>;
 const NO_BESTS: Bests = { math: 0, sewer: 0, pack: 0, traps: 0 };
 
 /**
- * The surprise behind the cheese on Home: four game cards, one on another, then the leaderboard — everyone who's
- * played, by first name and photo (`game_leaderboard`), never a username, a board per game. The top rat gets a
- * card of their own.
+ * The surprise behind the cheese on Home: four game cards, one on another, and the way to the leaderboard
+ * (`leaderboard.tsx`) in the header.
  */
 export default function GamesScreen() {
   const router = useRouter();
   const [best, setBest] = useState<Bests>(NO_BESTS);
-  const [board, setBoard] = useState<GameId>('math');
-  const [rows, setRows] = useState<Record<GameId, LeaderRow[] | null>>({ math: null, sewer: null, pack: null, traps: null });
-  const [failed, setFailed] = useState(false);
-  // A problem from your Rat math level, on its card.
-  const [sample, setSample] = useState('3 + 7');
 
-  // Each time the page shows (back from a game too): your bests, sent up again in case one was made offline, then
-  // every board.
+  // Each time the page shows (back from a game too): your bests, sent up again in case one was made offline.
   useFocusEffect(useCallback(() => {
     let live = true;
     const loadBests = async () => {
       const scores = await Promise.all(GAME_IDS.map(getBest));
       const next = Object.fromEntries(GAME_IDS.map((g, i) => [g, scores[i]])) as Bests;
-      if (live) { setBest(next); setSample(makeSet(Math.min(next.math + 1, LEVEL_COUNT))[0]?.text ?? '3 + 7'); }
+      if (live) setBest(next);
     };
     void (async () => {
       await loadBests();
       await Promise.all(GAME_IDS.map(sendBest));
-      try {
-        const boards = await Promise.all(GAME_IDS.map(fetchLeaderboard));
-        if (live) { setRows(Object.fromEntries(GAME_IDS.map((g, i) => [g, boards[i]])) as Record<GameId, LeaderRow[]>); setFailed(false); }
-      } catch {
-        if (live) setFailed(true);
-      }
       // A best taken down from the server (played on another phone) shows too.
       await loadBests();
     })();
@@ -62,153 +51,71 @@ export default function GamesScreen() {
   }, []));
 
   const open = (route: string) => { selectionHaptic(); router.push(route as any); };
-  const shown = rows[board];
-  const [top, ...rest] = shown ?? [];
 
   return (
     <SafeAreaView style={s.safe} edges={['bottom']}>
-      <Stack.Screen options={{ title: 'Games', headerTransparent: false, headerStyle: { backgroundColor: C.bg } }} />
+      <Stack.Screen options={{
+        title: 'Games', headerTransparent: false, headerStyle: { backgroundColor: C.bg },
+        headerRight: () => (
+          <Button variant="secondary" size="small" label="Leaderboard" icon={<TrophyIcon size={16} color={C.text} />}
+            onPress={() => open('/games/leaderboard')} style={s.boardButton} />
+        ),
+      }} />
       <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-        {/* The title, and the rat over the top card, its paws on the card's top edge. */}
+        {/* The title, and the hands coming up from behind the top card, the arms cut off at its edge. */}
+        {/* Cut, not just covered: the card can turn see-through (as the page changes), and they'd show in it. */}
         <View style={s.titleRow}>
-          <Text style={s.title}>{'You found\nthe cheese'}</Text>
-          <PeekingRat width={RAT_W} style={s.rat} />
+          <Text style={s.title}>{'You found\nthe cheese!'}</Text>
+          <View pointerEvents="none" style={s.hands}><ControllerHandsArt width={HANDS_W} color={C.text} /></View>
         </View>
 
         <View style={s.cards}>
           <GameCard bg={C.purpleBg} title="Rat math" sub={`Level ${Math.min(best.math + 1, LEVEL_COUNT)} of ${LEVEL_COUNT}`}
-            art={<Text style={s.sample} numberOfLines={1} adjustsFontSizeToFit>{sample.replace(/ /g, '')}</Text>}
-            onPress={() => open('/games/math')} />
+            game="math" onPress={() => open('/games/math')} />
           <GameCard bg={C.homeBg} title="Sewer surfer" sub={best.sewer > 0 ? `Best: ${bestLabel('sewer', best.sewer)}` : 'Run, jump and slide the sewer'}
-            art={<GrateArt />} onPress={() => open('/games/sewer')} />
-          <GameCard bg={C.tripBg} title="Rat pack" sub={best.pack > 0 ? `Best: ${bestLabel('pack', best.pack)}` : 'Grow the line of rats'}
-            art={<PackArt />} onPress={() => open('/games/pack')} />
+            game="sewer" onPress={() => open('/games/sewer')} />
+          <GameCard bg={C.tripBg} title="Rat conga" sub={best.pack > 0 ? `Best: ${bestLabel('pack', best.pack)}` : 'Grow the line of rats'}
+            game="pack" onPress={() => open('/games/pack')} />
           <GameCard bg={C.successBg} title="Trap dodge" sub={best.traps > 0 ? `Best: ${bestLabel('traps', best.traps)}` : 'Hop before they snap'}
-            art={<MouseTrap width={52} />} onPress={() => open('/games/traps')} />
+            game="traps" onPress={() => open('/games/traps')} />
         </View>
-
-        <View style={s.boardHead}>
-          <SectionHeading>Leaderboard</SectionHeading>
-          <SegmentedToggle value={board} onChange={setBoard}
-            options={[{ key: 'math', label: 'Math' }, { key: 'sewer', label: 'Surf' }, { key: 'pack', label: 'Pack' }, { key: 'traps', label: 'Traps' }]} />
-        </View>
-
-        {shown == null ? (
-          failed ? <Text style={s.note}>Couldn’t load the leaderboard. Check your connection.</Text>
-            : <ActivityIndicator color={C.textDim} style={s.loading} />
-        ) : !top ? (
-          <Text style={s.note}>No one’s played yet. Be the first.</Text>
-        ) : (
-          <>
-            {/* The top rat, on a yellow card. */}
-            <View style={s.topCard}>
-              <Avatar name={top.name} index={0} photoUri={top.photoUrl} size={56} />
-              <View style={s.topText}>
-                <Text style={s.topName} numberOfLines={1}>{top.isMe ? 'You' : top.name}</Text>
-                <Text style={s.topSub}>Top rat</Text>
-              </View>
-              <Text style={s.topScore} numberOfLines={1}>{top.score.toLocaleString()}</Text>
-            </View>
-            <View style={s.rows}>
-              {rest.map((row, i) => (
-                <View key={row.rank}>
-                  {/* Your own row, when you're further down than the top: after a gap in the ranks. */}
-                  {row.rank > (i === 0 ? top.rank : rest[i - 1].rank) + 1 && <Text style={s.gap}>…</Text>}
-                  <View style={s.row}>
-                    <Text style={s.rank}>{row.rank}</Text>
-                    <Avatar name={row.name} index={row.rank - 1} photoUri={row.photoUrl} />
-                    <Text style={s.rowName} numberOfLines={1}>{row.isMe ? 'You' : row.name}</Text>
-                    <Text style={s.rowScore}>{row.score.toLocaleString()}</Text>
-                  </View>
-                </View>
-              ))}
-            </View>
-          </>
-        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-// A game's card: its name and a line over it, its picture bottom left and the play chevron bottom right.
-function GameCard({ bg, title, sub, art, onPress }: {
-  bg: string; title: string; sub: string; art: React.ReactNode; onPress: () => void;
+// A game's card: its name and a line over it, its picture (`GameArt`) standing on the
+// bottom edge, and Play bottom right. The whole card opens the game too.
+function GameCard({ bg, title, sub, game, onPress }: {
+  bg: string; title: string; sub: string; game: GameId; onPress: () => void;
 }) {
   return (
-    <PressBtn activeOpacity={0.85} onPress={onPress} accessibilityRole="button" accessibilityLabel={title}
+    <PressBtn activeOpacity={1} onPress={onPress} accessibilityRole="button" accessibilityLabel={title}
       style={[s.card, { backgroundColor: bg }]}>
+      <GameArt game={game} />
       <View>
         <Text style={s.cardTitle} numberOfLines={1}>{title}</Text>
         <Text style={s.cardSub} numberOfLines={1}>{sub}</Text>
       </View>
-      <View style={s.cardFoot}>
-        <View style={s.cardArt}>{art}</View>
-        <PlayChevron />
-      </View>
+      <Button variant="primary" size="small" label="Play" onPress={onPress} />
     </PressBtn>
-  );
-}
-
-/** Sewer surfer's picture: a grate across the water, the cheese in its gap. */
-function GrateArt() {
-  return (
-    <View style={s.grateArt}>
-      <View style={[s.grateBar, s.grateLeft]} />
-      <CheeseIcon size={22} filled fillColor={C.yellow} color={C.text} />
-      <View style={[s.grateBar, s.grateRight]} />
-    </View>
-  );
-}
-
-/** Rat pack's picture: three rats in a line, the leader in front. */
-function PackArt() {
-  return (
-    <View style={s.packArt}>
-      <RatIcon size={24} color={C.text} weight={2} />
-      <RatIcon size={24} color={C.text} weight={2} />
-      <RatIcon size={30} color={C.text} weight={2} />
-    </View>
   );
 }
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.bg },
-  content: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.sm, paddingBottom: 32 },
+  content: { paddingHorizontal: Spacing.screen, paddingTop: Spacing.lg, paddingBottom: 32 },
 
-  titleRow: { height: RAT.above, justifyContent: 'flex-end', zIndex: 2 },
+  titleRow: { height: HANDS_ABOVE, justifyContent: 'flex-end' },
   title: { ...Type.h1, color: C.text, lineHeight: 32, paddingBottom: Spacing.md },
-  // Over the right card, its paws hanging onto it.
-  rat: { position: 'absolute', right: Spacing.sm, top: 0 },
+  // In from the card's rounded corner, so the arm meets its straight edge.
+  hands: { position: 'absolute', right: Radius.xl, top: HANDS_TOP, height: HANDS_ABOVE - HANDS_TOP, overflow: 'hidden' },
 
   // One card on top of the next, each the page's width.
   cards: { gap: Spacing.md },
-  card: { height: CARD_HEIGHT, borderRadius: Radius.xl, padding: Spacing.lg, justifyContent: 'space-between' },
+  card: { height: CARD_HEIGHT, borderRadius: Radius.xl, padding: Spacing.lg, justifyContent: 'space-between', overflow: 'hidden' },
   cardTitle: { ...Type.h3, color: C.text },
   cardSub: { ...Type.caption, color: C.text },
-  cardFoot: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: Spacing.sm },
-  cardArt: { flexShrink: 1 },
-  sample: { ...Type.h2, color: C.text },
 
-  boardHead: { gap: Spacing.md, marginTop: Spacing.section, marginBottom: Spacing.md },
-
-  grateArt: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  grateBar: { width: 34, height: 12, backgroundColor: C.homeFg, borderWidth: 2, borderColor: C.text },
-  grateLeft: { borderTopRightRadius: Radius.pill, borderBottomRightRadius: Radius.pill },
-  grateRight: { borderTopLeftRadius: Radius.pill, borderBottomLeftRadius: Radius.pill },
-  packArt: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.xs },
-
-  topCard: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, backgroundColor: C.yellow, borderRadius: Radius.xl, padding: Spacing.lg },
-  topText: { flex: 1 },
-  topName: { ...Type.h3, color: C.text },
-  topSub: { ...Type.cardDesc, color: C.text },
-  topScore: { ...Type.h1, color: C.text },
-
-  rows: { marginTop: Spacing.md, gap: Spacing.md },
-  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingHorizontal: Spacing.xs },
-  rank: { ...Type.cardTitle, color: C.text, width: 20 },
-  rowName: { ...Type.cardTitle, color: C.text, flex: 1 },
-  rowScore: { ...Type.cardTitle, color: C.text },
-  gap: { ...Type.cardTitle, color: C.textDim, textAlign: 'center' },
-  note: { ...Type.note, color: C.textDim, textAlign: 'center', paddingVertical: Spacing.lg },
-  loading: { paddingVertical: Spacing.lg },
+  boardButton: { alignSelf: 'center' },
 });

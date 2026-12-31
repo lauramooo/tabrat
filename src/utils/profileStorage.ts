@@ -20,6 +20,9 @@ export const NOTIFY_INVITES_KEY = 'notify_invites';
 export const NOTIFY_SCAN_KEY = 'notify_scan';
 // profiles.notify_nudges (migration 0035): a nudge about money you owe buzzes the phone.
 export const NOTIFY_NUDGES_KEY = 'notify_nudges';
+// profiles.auto_remind / auto_remind_me (migrations 0045, 0046): Tab Rat's weekly nudges to rats who owe you, and to you about what you owe.
+export const AUTO_REMIND_KEY = 'auto_remind';
+export const AUTO_REMIND_ME_KEY = 'auto_remind_me';
 
 // Bring-your-own-key scanning was removed for the testing phase (everyone scans via the shared
 // key — see supabase/migrations/0008). Kept only so Delete account still clears a key saved by an

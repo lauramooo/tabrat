@@ -306,9 +306,10 @@ export default function RootLayout() {
           <Stack.Screen name="contact" options={ROUTE_MODAL} />
           {/* The games behind Home's cheese. */}
           <Stack.Screen name="games/index" options={{ title: 'Games' }} />
+          <Stack.Screen name="games/leaderboard" options={{ title: 'Leaderboard' }} />
           <Stack.Screen name="games/math" options={{ title: 'Rat math' }} />
           <Stack.Screen name="games/sewer" options={{ title: 'Sewer surfer', gestureEnabled: false }} />
-          <Stack.Screen name="games/pack" options={{ title: 'Rat pack', gestureEnabled: false }} />
+          <Stack.Screen name="games/pack" options={{ title: 'Rat conga', gestureEnabled: false }} />
           <Stack.Screen name="games/traps" options={{ title: 'Trap dodge' }} />
           {/* A bill's four steps are tabs of one page, not four pages: moving between them
               replaces the screen, so without animation: 'none' each tap slid in like a whole new screen.

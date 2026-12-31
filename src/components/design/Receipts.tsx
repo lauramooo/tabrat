@@ -20,7 +20,7 @@ import { shareText } from '@/utils/share';
 import { HouseholdAvatar } from '@/components/HouseholdAvatar';
 import { fromNames, owesText, toNames, togetherName } from '@/utils/households';
 import { andList, sameName, useMyName } from '@/utils/sortPeople';
-import type { GroupKind, SettlePayment } from '@/types';
+import type { GroupKind, GroupRatId, SettlePayment } from '@/types';
 import { AskHowToPayButton } from './AskHowToPayButton';
 import { useShowToast } from './CopiedToast';
 import { useCopy } from './CopiedTag';
@@ -400,9 +400,11 @@ const standingNote = (r: PersonReceipt, currency?: string) => [
 /** The rats summary, set like a bill's all-rats receipt: the group's picture over its name, a line
  *  per rat with their share (and what they paid and where they stand under it), the group total, then
  *  every debt still open with where to send it. */
-export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settlements, currency, title, subtitle }: {
+export function EveryoneReceiptContent({ kind, rat, photoUri, people, receipts, settlements, currency, title, subtitle }: {
   /** What the group is: its colour and picture when it has no photo. */
   kind: GroupKind;
+  /** A couple's picture. */
+  rat?: GroupRatId;
   /** The group's cover photo. */
   photoUri?: string | null;
   people: string[];
@@ -423,7 +425,7 @@ export function EveryoneReceiptContent({ kind, photoUri, people, receipts, settl
   return (
     <>
       <View style={s.personHead}>
-        <GroupBadge kind={kind} photoUri={photoUri} size={52} />
+        <GroupBadge kind={kind} rat={rat} photoUri={photoUri} size={52} />
       </View>
       <ShareCardHeader mono spaced title={title} date={subtitle} />
 

@@ -4,12 +4,13 @@ import { Button, EditSheet, ConfirmModal, DateRangeField, FieldLabel, KeyboardAw
 import { Text } from '@/components/design/Text';
 import { CategoriesField, RatsField } from '@/components/GroupEditFields';
 import { HouseholdsField } from '@/components/HouseholdsField';
+import { UsualSplitField } from '@/components/UsualSplitField';
 import { keepHouseholds } from '@/utils/households';
 import { GroupNameField } from '@/components/GroupPhotoButton';
 import type { PickedPhoto } from '@/components/PhotoSourceModal';
 import { saveHomePhoto } from '@/lib/accountPhotos';
-import type { HomeKind } from '@/types';
-import { homeKind } from '@/utils/groupKinds';
+import type { DefaultSplit, GroupRatId, HomeKind } from '@/types';
+import { evenPercents, groupRat, type Percents, percentsError, percentsFrom, splitFromPercents, homeKind } from '@/utils/groupKinds';
 import { C } from '@/constants/colors';
 import { Type } from '@/constants/typography';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -30,32 +31,40 @@ export function EditHomeModal({
   onClose,
   onSave,
 }: {
-  home: { id: string; name: string; emoji: string; kind?: HomeKind; photoUri?: string | null; members: string[]; createdAt: string; endDate?: string; personLinks?: Record<string, string>; households?: string[][] };
+  home: { id: string; name: string; emoji: string; kind?: HomeKind; rat?: GroupRatId; photoUri?: string | null; members: string[]; createdAt: string; endDate?: string; personLinks?: Record<string, string>; households?: string[][]; defaultSplit?: DefaultSplit };
   onClose: () => void;
-  onSave: (name: string, emoji: string, members: string[], startDate: string, endDate: string, households: string[][]) => void;
+  onSave: (name: string, emoji: string, members: string[], startDate: string, endDate: string, households: string[][], defaultSplit: DefaultSplit | null) => void;
 }) {
-  const { history, homeExpenseCategories, addHomeExpenseCategory, updateHomeExpenseCategory, removeHomeExpenseCategory } = useSplitStore();
+  const { history, homeExpenseCategories, addHomeExpenseCategory, updateHomeExpenseCategory, removeHomeExpenseCategory, setGroupRat } = useSplitStore();
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState('🏠');
   const [members, setMembers] = useState<string[]>([]);
   const [households, setHouseholds] = useState<string[][]>([]);
+  // The usual split: each rat's percent, or null for equally.
+  const [percents, setPercents] = useState<Percents | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [deleteCatConfirm, setDeleteCatConfirm] = useState<string | null>(null);
   // A photo picked (or deleted, null) here, kept on Save; undefined = the group's own.
   const [photo, setPhoto] = useState<PickedPhoto | null | undefined>(undefined);
 
+  // A rat picked here, kept on Save too.
+  const [rat, setRat] = useState<GroupRatId>(groupRat(homeKind(home), home));
+  const ratChanged = rat !== groupRat(homeKind(home), home);
+
   useEffect(() => {
     setName(home.name ?? '');
     setEmoji(home.emoji ?? '🏠');
     setMembers([...home.members]);
     setHouseholds(home.households ?? []);
+    setPercents(percentsFrom(home.defaultSplit, home.members));
     setStartDate(home.createdAt ? toDay(home.createdAt) : '');
     setEndDate(home.endDate ? toDay(home.endDate) : '');
   }, []);
 
-  const changed = photo !== undefined || JSON.stringify([name, emoji, members, startDate, endDate, households]) !== JSON.stringify([
-    home.name ?? '', home.emoji ?? '🏠', home.members, home.createdAt ? toDay(home.createdAt) : '', home.endDate ? toDay(home.endDate) : '', home.households ?? [],
+  const changed = photo !== undefined || ratChanged || JSON.stringify([name, emoji, members, startDate, endDate, households, percents]) !== JSON.stringify([
+    home.name ?? '', home.emoji ?? '🏠', home.members, home.createdAt ? toDay(home.createdAt) : '', home.endDate ? toDay(home.endDate) : '', home.households ?? [], percentsFrom(home.defaultSplit, home.members),
   ]);
 
   const requestDeleteCategory = (cat: string) => {
@@ -72,15 +81,17 @@ export function EditHomeModal({
     <>
     <EditSheet visible onClose={onClose} title={<Text style={s.title}>Edit group</Text>}>
       <KeyboardAwareScrollView revealBelow={DROPDOWN_REVEAL} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ maxHeight: SCREEN_H * 0.6 }}>
-        <GroupNameField kind={homeKind(home)} photoUri={photo === undefined ? home.photoUri : photo?.uri}
+        <GroupNameField kind={homeKind(home)} rat={rat} onRat={setRat} photoUri={photo === undefined ? home.photoUri : photo?.uri}
           onPhoto={setPhoto} name={name} onChangeName={setName} />
 
         <FieldLabel>DATES</FieldLabel>
         <DateRangeField startDate={startDate} endDate={endDate} onChange={(st, en) => { setStartDate(st); setEndDate(en); }} style={s.field} />
 
         <FieldLabel>MEMBERS</FieldLabel>
-        <RatsField names={members} onChange={(next) => { setMembers(next); setHouseholds((prev) => keepHouseholds(prev, next) ?? []); }} links={home.personLinks} />
+        <RatsField names={members} onChange={(next) => { setMembers(next); setHouseholds((prev) => keepHouseholds(prev, next) ?? []); if (percents) setPercents(evenPercents(next)); setError(null); }} links={home.personLinks} />
         <HouseholdsField people={members} households={households} onChange={setHouseholds} />
+
+        <UsualSplitField people={members} percents={percents} onChange={(next) => { setPercents(next); setError(null); }} />
 
         <FieldLabel>CATEGORIES</FieldLabel>
         <CategoriesField
@@ -92,10 +103,11 @@ export function EditHomeModal({
         />
         <View style={{ height: 4 }} />
       </KeyboardAwareScrollView>
+      {!!error && <Text style={s.error}>{error}</Text>}
       <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
         <Button variant="secondary" size="small" label="Cancel" onPress={onClose} />
         <Button variant="primary" size="small" label="Save" disabled={!changed}
-          onPress={() => { if (!name.trim()) return; mediumHaptic(); if (photo !== undefined) saveHomePhoto(home.id, photo); onSave(name.trim(), emoji, members, startDate !== toDay(home.createdAt ?? '') ? startDate : '', endDate, households); onClose(); }}
+          onPress={() => { if (!name.trim()) return; const splitError = percentsError(percents, members); if (splitError) { setError(splitError); return; } mediumHaptic(); if (ratChanged) setGroupRat('home', home.id, rat); if (photo !== undefined) saveHomePhoto(home.id, photo); onSave(name.trim(), emoji, members, startDate !== toDay(home.createdAt ?? '') ? startDate : '', endDate, households, splitFromPercents(percents, members) ?? null); onClose(); }}
         />
       </View>
     </EditSheet>
@@ -119,5 +131,6 @@ export function EditHomeModal({
 
 const s = StyleSheet.create({
   title: { ...Type.h3, color: C.text },
+  error: { ...Type.cardDesc, color: C.errorText },
   field: { marginBottom: 16 },
 });

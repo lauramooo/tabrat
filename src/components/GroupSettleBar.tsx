@@ -4,7 +4,7 @@ import { SettleFooter, SettleSheet, type SheetRow } from '@/components/BillActio
 import { NudgeSheet, SettleUpSheet } from '@/components/BalanceDetailsModal';
 import { EveryoneReceiptContent, everyoneReceiptText, PersonReceiptContent, personReceiptText } from '@/components/design/Receipts';
 import { ShareImageModal } from '@/components/design/ShareImageModal';
-import type { GroupKind, PaymentMethod, SettlePayment } from '@/types';
+import type { GroupKind, GroupRatId, PaymentMethod, SettlePayment } from '@/types';
 import type { LedgerLine, PersonReceipt, Settlement } from '@/utils/calculator';
 import { owesText, togetherName } from '@/utils/households';
 import { useMyBalances } from '@/utils/useMyBalances';
@@ -30,6 +30,8 @@ type Props = {
     kind: 'Trip' | 'Home';
     /** What the group is (its receipt's picture). */
     groupKind: GroupKind;
+    /** A couple's picture. */
+    rat?: GroupRatId;
     photoUri?: string | null;
     /** Everyone shown in the Balance section, in avatar-color order. */
     people: string[];
@@ -122,7 +124,7 @@ export function GroupSettleBar(props: Props) {
           variants={[
             {
               key: '', label: 'All',
-              content: <EveryoneReceiptContent kind={receipts.groupKind} photoUri={receipts.photoUri} people={receipts.people} receipts={receipts.byPerson} settlements={settlement} currency={currency} title={title} subtitle={subtitle} />,
+              content: <EveryoneReceiptContent kind={receipts.groupKind} rat={receipts.rat} photoUri={receipts.photoUri} people={receipts.people} receipts={receipts.byPerson} settlements={settlement} currency={currency} title={title} subtitle={subtitle} />,
               text: everyoneReceiptText(receipts.people, receipts.byPerson, settlement, currency, title, subtitle),
             },
             ...shareable.map((p) => ({

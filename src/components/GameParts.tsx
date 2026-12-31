@@ -1,12 +1,14 @@
 import { useEffect, type ReactNode } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming, ZoomIn } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 import { PEEKING_RAT, PeekingRatArt } from '@/components/FigmaIcons';
-import { Chevron } from '@/components/design';
+import { GAME_CARD_WIDTH, GAME_RAT_HEIGHT, GAME_RATS } from '@/components/gameRats';
 import { Text } from '@/components/design/Text';
 import { C } from '@/constants/colors';
 import { Radius, Spacing } from '@/constants/spacing';
 import { Type } from '@/constants/typography';
+import type { GameId } from '@/lib/games';
 
 /**
  * The pieces the games behind Home's cheese share, so the games page and every game read as one set: a card with onboarding's peeking rat gripping its top edge, the stat tiles inside it, the confetti
@@ -16,13 +18,13 @@ import { Type } from '@/constants/typography';
 // The peeking rat drawing is 623×467 and its paws start at y=405: above that line it sits over the card, below
 // it its paws hang onto the card's face.
 const PAWS_AT = 405;
-export const peekSize = (width: number) => {
+const peekSize = (width: number) => {
   const height = (width * PEEKING_RAT.h) / PEEKING_RAT.w;
   return { height, above: (width * PAWS_AT) / PEEKING_RAT.w };
 };
 
-/** The peeking rat alone, for a card it grips that isn't a `PeekCard` (the games page's first card). */
-export function PeekingRat({ width, style }: { width: number; style?: StyleProp<ViewStyle> }) {
+/** The peeking rat alone, as `PeekCard` has it. */
+function PeekingRat({ width, style }: { width: number; style?: StyleProp<ViewStyle> }) {
   return (
     <View pointerEvents="none" style={[{ zIndex: 2 }, style]}>
       <PeekingRatArt width={width} color={C.text} fillColor={C.bg} filled />
@@ -59,9 +61,19 @@ export function HeaderChip({ label, icon }: { label: string; icon?: ReactNode })
   return <View style={[s.timer, icon != null && s.timerWithIcon]}>{icon}<Text style={s.timerText}>{label}</Text></View>;
 }
 
-/** A game card's play button: the chevron, its black stroke alone — no fill, no circle behind it. */
-export function PlayChevron() {
-  return <Chevron direction="right" />;
+/** A game's picture on its card, standing on the card's bottom edge: a piece of the rat, in the group rats' see-through black. */
+export function GameArt({ game }: { game: GameId }) {
+  const { w, at, ink } = GAME_RATS[game];
+  const { width } = useWindowDimensions();
+  // Smaller on a phone narrower than they were placed on, so they keep clear of Play.
+  const k = Math.min(1, (width - 2 * Spacing.screen) / GAME_CARD_WIDTH);
+  return (
+    <View pointerEvents="none" style={[s.gameArt, 'left' in at ? { left: at.left * k } : { right: at.right * k }]}>
+      <Svg width={w * k} height={GAME_RAT_HEIGHT * k} viewBox={`0 0 ${w} ${GAME_RAT_HEIGHT}`}>
+        <Path d={ink} fill={C.groupInk} fillRule="evenodd" />
+      </Svg>
+    </View>
+  );
 }
 
 // Where the confetti sits, as fractions of the area, with its colour and shape — fixed, so it always looks placed.
@@ -109,6 +121,15 @@ export function MouseTrap({ width, snapped = false }: { width: number; snapped?:
   );
 }
 
+/** The top rat's crown on the leaderboard: a plain shape until there's a drawing of one. */
+export function Crown({ width }: { width: number }) {
+  return (
+    <Svg width={width} height={(width * 24) / 30} viewBox="0 0 30 24">
+      <Path d="M5 21L3 7L10 12L15 3L20 12L27 7L25 21Z" fill={C.yellow} stroke={C.text} strokeWidth={1.75} strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
 /** Fades a game's overlay in. */
 export const overlayIn = FadeIn.duration(180);
 
@@ -124,6 +145,8 @@ const s = StyleSheet.create({
   timerWithIcon: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   timerText: { ...Type.pillLabel, color: C.text },
 
+
+  gameArt: { position: 'absolute', bottom: 0 },
 
   bit: { position: 'absolute' },
   square: { width: 11, height: 11, borderRadius: 3, transform: [{ rotate: '18deg' }] },

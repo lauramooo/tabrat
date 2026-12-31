@@ -5,7 +5,7 @@ import { BalanceCard } from '@/components/BalanceCard';
 import { GroupCover } from '@/components/GroupCover';
 import { groupActionItems, type GroupActions } from '@/components/GroupActionsMenu';
 import { GroupArt } from '@/components/GroupArt';
-import { groupLook, kindOf } from '@/utils/groupKinds';
+import { groupLook, groupRat, kindOf } from '@/utils/groupKinds';
 import { NudgeSheet } from '@/components/BalanceDetailsModal';
 import { ShareLinkModal } from '@/components/ShareLinkModal';
 import { useSplitStore } from '@/store/useSplitStore';
@@ -78,7 +78,7 @@ export function GroupPageTop({ kind, name, dateText, subtitle, people, photoUri,
     <>
       <GroupCover kind={label} name={name} dateText={dateText} subtitle={subtitle} people={people}
         photoUri={photoUri} bg={bg} fg={fg}
-        art={<GroupArt kind={groupKind} width={coverWidth} height={coverHeight} cover />} onBack={onBack} moreItems={items} />
+        art={<GroupArt kind={groupKind} rat={groupRat(groupKind, group)} width={coverWidth} height={coverHeight} cover />} onBack={onBack} moreItems={items} />
       <GroupTabs active={active} onSelect={selectTab} />
       {side && (
         <View style={s.balance}>

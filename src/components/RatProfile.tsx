@@ -8,7 +8,7 @@ import { Avatar } from '@/components/Avatar';
 import { useOpenBill } from '@/components/BillPeek';
 import { BellIcon, LinkIcon, SendIcon, WalletPaidIcon } from '@/components/FigmaIcons';
 import { homeMonthTotal } from '@/components/GroupCard';
-import { homeKind, tripKind } from '@/utils/groupKinds';
+import { groupRat, homeKind, tripKind } from '@/utils/groupKinds';
 import { displayHandle } from '@/components/PayPreferences';
 import { BillListRow, GroupListRow } from '@/components/TabRow';
 import { payShareMessage, PayWallet, SharePayPill } from '@/components/PayPass';
@@ -171,7 +171,7 @@ export function RatProfile({ rat, onBack, moreItems }: { rat: Person; onBack: ()
       </Modal>
 
       {linking && <LinkRatSheet friend={rat} onClose={() => setLinking(false)} />}
-      {sheet === 'remind' && <NudgeSheet debts={owedToMe} onClose={() => setSheet(null)} />}
+      {sheet === 'remind' && <NudgeSheet debts={owedToMe} onClose={() => setSheet(null)} onOpen={(d) => openDebtStatement(router, d, myName)} />}
       {/* Home's Settle up sheet, on what's between you two; View receipt opens the debt's statement. */}
       {sheet === 'settle' && <SettleUpOn owedToMe={owedToMe} iOwe={iOwe} onClose={() => setSheet(null)} onOpen={(d) => openDebtStatement(router, d, myName)} />}
     </ScrollView>
@@ -199,12 +199,12 @@ function SharedTabs({ rat }: { rat: Person }) {
   const openGroups: Entry[] = [
     ...trips.filter(({ trip }) => ids.has(trip.id)).map(({ trip, ...balance }) => ({
       id: trip.id, ms: dateMs(trip.createdAt), kind: 'trip' as const,
-      row: () => <GroupListRow key={trip.id} kind={tripKind(trip)} title={trip.name} photoUri={trip.photoUri} people={trip.people ?? []}
+      row: () => <GroupListRow key={trip.id} kind={tripKind(trip)} rat={groupRat(tripKind(trip), trip)} title={trip.name} photoUri={trip.photoUri} people={trip.people ?? []}
         balance={balance} total={tripTotal(trip.id)} onPress={() => openTrip(trip.id)} />,
     })),
     ...homes.filter(({ home }) => ids.has(home.id)).map(({ home, ...balance }) => ({
       id: home.id, ms: dateMs(home.createdAt), kind: 'home' as const,
-      row: () => <GroupListRow key={home.id} kind={homeKind(home)} title={home.name} photoUri={home.photoUri} people={home.members}
+      row: () => <GroupListRow key={home.id} kind={homeKind(home)} rat={groupRat(homeKind(home), home)} title={home.name} photoUri={home.photoUri} people={home.members}
         balance={balance} total={homeMonthTotal(history, home)} onPress={() => openHome(home.id)} />,
     })),
   ];
@@ -220,12 +220,12 @@ function SharedTabs({ rat }: { rat: Person }) {
   const closedList: Entry[] = [
     ...tripsTogether.filter((x) => x.status === 'closed' && !openIds.has(x.id)).map((trip) => ({
       id: trip.id, ms: dateMs(trip.createdAt), kind: 'trip' as const,
-      row: (closed: boolean) => <GroupListRow key={trip.id} kind={tripKind(trip)} title={trip.name} photoUri={trip.photoUri} people={trip.people ?? []}
+      row: (closed: boolean) => <GroupListRow key={trip.id} kind={tripKind(trip)} rat={groupRat(tripKind(trip), trip)} title={trip.name} photoUri={trip.photoUri} people={trip.people ?? []}
         total={tripTotal(trip.id)} closed={closed} onPress={() => openTrip(trip.id)} />,
     })),
     ...homesTogether.filter((x) => x.status === 'closed' && !openIds.has(x.id)).map((home) => ({
       id: home.id, ms: dateMs(home.createdAt), kind: 'home' as const,
-      row: (closed: boolean) => <GroupListRow key={home.id} kind={homeKind(home)} title={home.name} photoUri={home.photoUri} people={home.members}
+      row: (closed: boolean) => <GroupListRow key={home.id} kind={homeKind(home)} rat={groupRat(homeKind(home), home)} title={home.name} photoUri={home.photoUri} people={home.members}
         total={homeMonthTotal(history, home)} closed={closed} onPress={() => openHome(home.id)} />,
     })),
     ...billsTogether.filter((x) => x.status === 'closed' && !openIds.has(x.id)).map((bill) => ({
@@ -281,7 +281,7 @@ function ActivityTogether({ rat }: { rat: Person }) {
   const activity = useSplitStore((st) => st.activity);
   const named = new RegExp(`\\b${escape(rat.name.trim())}\\b`, 'i');
   const about = (a: ActivityItem) => (!!a.who && sameName(a.who, rat.name)) || named.test(a.title ?? '') || named.test(a.text);
-  const items = (activity ?? []).filter(about);
+  const items = (activity ?? []).filter((a) => !a.hidden && about(a));
   return (
     <View style={s.pad}>
       {items.length === 0

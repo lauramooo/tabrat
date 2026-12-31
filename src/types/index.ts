@@ -130,6 +130,8 @@ export interface PersonSplit {
 export type TripKind = 'trip' | 'event' | 'other';
 export type HomeKind = 'home' | 'couple' | 'other';
 export type GroupKind = TripKind | HomeKind;
+/** The rat pictures a group can show while it has no photo, any of them on any kind (`GROUP_RAT_CHOICES`). Saved as the number: never renumber or reuse (5 and 6 were home rats since taken out; a group still on one shows its kind's own). */
+export type GroupRatId = 1 | 2 | 3 | 4 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
 /** How a new expense is split: each rat's weight by name (60 / 40, 1 / 1). Unset = equally. */
 export type DefaultSplit = Record<string, number>;
 
@@ -137,6 +139,8 @@ export interface Trip {
   id: string;
   /** Unset = 'trip'. */
   kind?: TripKind;
+  /** The rat picked for its picture; unset = its kind's own (`groupRat` in utils/groupKinds.ts). */
+  rat?: GroupRatId;
   defaultSplit?: DefaultSplit;
   /** Rats whose money is shared, by name: each household settles up as one (utils/households.ts). */
   households?: string[][];
@@ -163,6 +167,8 @@ export interface Home {
   id: string;
   /** Unset = 'home'. */
   kind?: HomeKind;
+  /** The rat picked for its picture; unset = its kind's own (`groupRat` in utils/groupKinds.ts). */
+  rat?: GroupRatId;
   /** Per month, in `currency`. */
   budget?: number;
   groupBudget?: number;
@@ -258,4 +264,6 @@ export interface ActivityItem {
   incoming?: boolean;
   /** A nudge to you: a Settle up button in place of the amount. */
   settle?: boolean;
+  /** Swiped away on Activity. Kept in the log, not shown: it's also how the app knows who's been nudged or asked lately. */
+  hidden?: boolean;
 }

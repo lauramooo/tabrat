@@ -1,7 +1,7 @@
 import type { Rand } from './seeded';
 
 /**
- * Rat pack: a line of rats on a grid, led by the first. It moves one cell a step the way it's heading; a cheese
+ * Rat conga: a line of rats on a grid, led by the first. It moves one cell a step the way it's heading; a cheese
  * picked up adds a rat at the back; running into the edge or into the line itself ends it. No drawing here (the
  * screen is `app/games/pack.tsx`).
  */

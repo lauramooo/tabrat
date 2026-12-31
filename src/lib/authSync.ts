@@ -1,7 +1,7 @@
 import { AppState } from 'react-native';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
-import { DEFAULT_PAY_APP_KEY, getStorageItem, NOTIFY_INVITES_KEY, NOTIFY_NUDGES_KEY, NOTIFY_SCAN_KEY, PAYMENT_HANDLES_KEY, PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/utils/profileStorage';
+import { AUTO_REMIND_KEY, AUTO_REMIND_ME_KEY, DEFAULT_PAY_APP_KEY, getStorageItem, NOTIFY_INVITES_KEY, NOTIFY_NUDGES_KEY, NOTIFY_SCAN_KEY, PAYMENT_HANDLES_KEY, PROFILE_HANDLE_KEY, PROFILE_PHOTO_KEY, PROFILE_USERNAME_KEY, setStorageItem } from '@/utils/profileStorage';
 import { refreshAccountNames, refreshAccountPhotos } from '@/lib/accountPhotos';
 import { flushOutbox, keepPending, markPulled, pendingRows, useSyncStore } from '@/lib/outbox';
 import { uploadPendingReceiptPhotos } from '@/lib/receiptPhotos';
@@ -123,7 +123,7 @@ export async function pullRemoteStateAndReplace(userId: string) {
     budget: t.budget ?? undefined, groupBudget: t.group_budget ?? undefined,
     joinCode: t.join_code ?? undefined, personLinks: t.person_links ?? undefined, ownerId: t.user_id ?? undefined,
     shareToken: t.share_token ?? undefined,
-    kind: t.kind ?? undefined, defaultSplit: t.default_split ?? undefined, households: t.households ?? undefined,
+    kind: t.kind ?? undefined, defaultSplit: t.default_split ?? undefined, households: t.households ?? undefined, rat: t.rat ?? undefined,
     photoUri: t.photo_url ?? (isUploadedUrl(localTripPhotos.get(t.id)) ? undefined : localTripPhotos.get(t.id)),
   }));
   const localHomePhotos = new Map(useSplitStore.getState().homes.map((h) => [h.id, h.photoUri]));
@@ -133,7 +133,7 @@ export async function pullRemoteStateAndReplace(userId: string) {
     joinCode: h.join_code ?? undefined, personLinks: h.person_links ?? undefined, ownerId: h.user_id ?? undefined,
     shareToken: h.share_token ?? undefined,
     kind: h.kind ?? undefined, budget: h.budget ?? undefined, groupBudget: h.group_budget ?? undefined,
-    defaultSplit: h.default_split ?? undefined, households: h.households ?? undefined,
+    defaultSplit: h.default_split ?? undefined, households: h.households ?? undefined, rat: h.rat ?? undefined,
     photoUri: h.photo_url ?? (isUploadedUrl(localHomePhotos.get(h.id)) ? undefined : localHomePhotos.get(h.id)),
   }));
   const mappedFriends: Person[] = (friends.data ?? []).map((f) => ({ id: f.id, name: f.name, userId: f.linked_user_id ?? undefined, nickname: f.nickname ?? undefined }));
@@ -212,6 +212,8 @@ export async function pullRemoteStateAndReplace(userId: string) {
       if (typeof profileRes.data.notify_invites === 'boolean') await setStorageItem(NOTIFY_INVITES_KEY, profileRes.data.notify_invites ? '1' : '0');
       if (typeof profileRes.data.notify_scan === 'boolean') await setStorageItem(NOTIFY_SCAN_KEY, profileRes.data.notify_scan ? '1' : '0');
       if (typeof profileRes.data.notify_nudges === 'boolean') await setStorageItem(NOTIFY_NUDGES_KEY, profileRes.data.notify_nudges ? '1' : '0');
+      if (typeof profileRes.data.auto_remind === 'boolean') await setStorageItem(AUTO_REMIND_KEY, profileRes.data.auto_remind ? '1' : '0');
+      if (typeof profileRes.data.auto_remind_me === 'boolean') await setStorageItem(AUTO_REMIND_ME_KEY, profileRes.data.auto_remind_me ? '1' : '0');
     }
   }
 

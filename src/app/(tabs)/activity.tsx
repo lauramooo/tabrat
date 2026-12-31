@@ -21,7 +21,7 @@ export default function ActivityScreen() {
   const { items } = useActivity();
   const notices = usePaymentNotices();
   const refreshControl = usePullToRefresh();
-  const markActivitySeen = useSplitStore((s) => s.markActivitySeen);
+  const { markActivitySeen, setActivityHidden, dismissPaymentNotices, restorePaymentNotice } = useSplitStore();
   // A payment someone else recorded to you is a row like the rest, until answered; tapping it opens the yellow sheet.
   const [sheet, setSheet] = useState<SettleUpStep | null>(null);
   const rows = useMemo(() => [...notices.map(noticeRow), ...items].sort((a, b) => b.at - a.at), [notices, items]);
@@ -29,6 +29,17 @@ export default function ActivityScreen() {
     if (!a.id.startsWith(NOTICE)) return false;
     setSheet({ to: 'notice', ids: [a.id.slice(NOTICE.length)] });
     return true;
+  };
+
+  // Swiped away: a payment notice is closed (the payment still counts), any other row leaves the list. Gives back its undo.
+  const deleteRow = (a: ActivityItem) => {
+    if (a.id.startsWith(NOTICE)) {
+      const id = a.id.slice(NOTICE.length);
+      dismissPaymentNotices([id]);
+      return () => restorePaymentNotice(id);
+    }
+    setActivityHidden(a.id, true);
+    return () => setActivityHidden(a.id, false);
   };
 
   // Opening the page doesn't clear its dots while you're looking at it; leaving (or Mark all read) does.
@@ -52,7 +63,7 @@ export default function ActivityScreen() {
         </ScrollView>
       ) : (
         <ScrollView refreshControl={refreshControl} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
-          <ActivityFeed items={rows} onMarkRead={markActivitySeen} onPressItem={openNotice} />
+          <ActivityFeed items={rows} onMarkRead={markActivitySeen} onPressItem={openNotice} onDelete={deleteRow} />
         </ScrollView>
       )}
       </CopiedToastHost>

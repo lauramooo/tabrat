@@ -24,6 +24,9 @@ export const C = {
   // Quiet text on a coloured card: see-through black, so it takes the card's tint instead of a grey (a rat's real name
   // after their nickname, on their yellow cover).
   textTint: 'rgba(0,0,0,0.45)',
+  // A disabled button on a coloured card, its outline, icon and words alike, and a big amount not typed yet
+  // (BigAmountInput): fainter than textTint.
+  disabledTint: 'rgba(0,0,0,0.32)',
   success: '#57613B',
   successBg: '#B9C886',
   error: '#F2786B',
@@ -48,6 +51,9 @@ export const C = {
   white: '#FFFFFF',
   // The camera window inside the + menu's black scanner card, a shade off it before the camera starts.
   scanWindow: '#2A2A2A',
+  // Every group picture's rat: black at one opacity over its group's light colour, so each is that colour, darker,
+  // and none looks heavier than another.
+  groupInk: 'rgba(0, 0, 0, 0.42)',
   billBg: '#B9C886',
   billFg: '#57613B',
   tripBg: '#F5B8DA',
@@ -58,7 +64,7 @@ export const C = {
   homeFg: '#4F596B',
   // The palettes' peach: a couple's colour.
   peachBg: '#F5C09A',
-  peachFg: '#7A4A28',
+  peachFg: '#A8744C',
   // The palettes' lilac, and its pale fill (like blueSoft for homeBg): joining a tab from the + menu.
   purpleBg: '#C8B8E8',
   purpleFg: '#725D9D',
